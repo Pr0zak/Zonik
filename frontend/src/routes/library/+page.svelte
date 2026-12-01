@@ -1,10 +1,10 @@
 <script>
+	import ScheduleLink from '../../components/ui/ScheduleLink.svelte';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/stores';
 	import { api } from '$lib/api.js';
 	import FormatBadge from '../../components/ui/FormatBadge.svelte';
-	import { createScheduleHelpers } from '$lib/schedule.js';
 	import { currentTrack, addToast, activeJobs, playTrack as storePlayTrack, isMobile } from '$lib/stores.js';
 	import { formatDuration, formatSize, formatRelativeTime, formatDateTime, debounce, coverUrl } from '$lib/utils.js';
 	import {
@@ -21,8 +21,6 @@
 	import Skeleton from '../../components/ui/Skeleton.svelte';
 	import Modal from '../../components/ui/Modal.svelte';
 	import EmptyState from '../../components/ui/EmptyState.svelte';
-	import ScheduleControl from '../../components/ui/ScheduleControl.svelte';
-	import ScheduleSection from '../../components/ui/ScheduleSection.svelte';
 	import StarRating from '../../components/ui/StarRating.svelte';
 	import Pagination from '../../components/ui/Pagination.svelte';
 	import DataTable from '../../components/ui/DataTable.svelte';
@@ -47,7 +45,11 @@
 	}
 	let limit = $state(savedLimit());
 	let loading = $state(true);
-	let viewMode = $state('grid');
+	// Tracks open as a list (format, bitrate and analysis columns matter more here than covers);
+	// the last choice is remembered.
+	const VIEW_KEY = 'zonik.library.view';
+	let viewMode = $state((typeof localStorage !== 'undefined' && localStorage.getItem(VIEW_KEY)) || 'list');
+	$effect(() => { try { localStorage.setItem(VIEW_KEY, viewMode); } catch {} });
 
 	// Column visibility (persisted in localStorage)
 	const ALL_COLUMNS = [
@@ -120,15 +122,7 @@
 	});
 
 	// Schedule state
-	let schedTasks = $state({});
-	let schedRunning = $state({});
-	let schedExpanded = $state(false);
 
-	const { toggleSched, updateSched, runSched, toggleAutoDownload, updateSchedConfig } = createScheduleHelpers(
-		() => schedTasks,
-		(name, val) => { schedTasks[name] = val; },
-		addToast
-	);
 
 	// Select mode (tracks only)
 	let selectMode = $state(false);
@@ -430,10 +424,6 @@
 			const active = await api.getActiveJobs();
 			if (active.some(j => j.type === 'library_scan')) scanTriggered = true;
 		} catch (e) { console.error('Active jobs check failed:', e); }
-		try {
-			const tasks = await fetch('/api/schedule').then(r => r.json());
-			for (const t of tasks) schedTasks[t.task_name] = t;
-		} catch (e) { console.error('Schedule load failed:', e); }
 	});
 
 	function switchTab(newTab) {
@@ -678,44 +668,7 @@
 		{/snippet}
 	</PageHeader>
 
-	{#if schedTasks.library_scan || schedTasks.upgrade_scan}
-		<ScheduleSection bind:expanded={schedExpanded}>
-				{#if schedTasks.library_scan}
-					<ScheduleControl taskName="library_scan" label="Library Scan" enabled={schedTasks.library_scan.enabled} intervalHours={schedTasks.library_scan.interval_hours} runAt={schedTasks.library_scan.run_at} lastRunAt={schedTasks.library_scan.last_run_at} running={schedRunning.library_scan} onToggle={() => toggleSched('library_scan')} onUpdate={(u) => updateSched('library_scan', u)} onRun={() => runSched('library_scan')} />
-				{/if}
-				{#if schedTasks.upgrade_scan}
-					<ScheduleControl taskName="upgrade_scan" label="Quality Upgrade Scan" enabled={schedTasks.upgrade_scan.enabled} intervalHours={schedTasks.upgrade_scan.interval_hours} runAt={schedTasks.upgrade_scan.run_at} lastRunAt={schedTasks.upgrade_scan.last_run_at} count={schedTasks.upgrade_scan.count} running={schedRunning.upgrade_scan} onToggle={() => toggleSched('upgrade_scan')} onUpdate={(u) => updateSched('upgrade_scan', u)} onRun={() => runSched('upgrade_scan')} autoDownload={schedTasks.upgrade_scan.config?.auto_download} onToggleAutoDownload={() => toggleAutoDownload('upgrade_scan')} />
-					<div class="flex items-center gap-4 mt-2 ml-1 text-xs">
-						<label class="flex items-center gap-1.5 text-[var(--text-muted)]">
-							Mode
-							<select
-								value={schedTasks.upgrade_scan.config?.mode || 'low_bitrate'}
-								onchange={(e) => updateSchedConfig('upgrade_scan', { mode: e.target.value })}
-								class="bg-[var(--surface-container)] ghost-border rounded px-2 py-1 text-xs text-[var(--text-body)]"
-							>
-								<option value="low_bitrate">Low Bitrate</option>
-								<option value="lossy_to_lossless">Lossy → Lossless</option>
-								<option value="all_lossy">All Lossy</option>
-								<option value="opus_to_flac">Opus → FLAC</option>
-							</select>
-						</label>
-						{#if (schedTasks.upgrade_scan.config?.mode || 'low_bitrate') === 'low_bitrate'}
-							<label class="flex items-center gap-1.5 text-[var(--text-muted)]">
-								Upgrade Under
-								<input
-									type="number"
-									value={schedTasks.upgrade_scan.config?.max_bitrate || 256}
-									onchange={(e) => updateSchedConfig('upgrade_scan', { max_bitrate: parseInt(e.target.value) || 256 })}
-									min="64" max="512" step="32"
-									class="w-20 bg-[var(--surface-container)] ghost-border rounded px-2 py-1 text-xs text-[var(--text-body)]"
-								/>
-								<span class="text-[var(--text-disabled)]">kbps</span>
-							</label>
-						{/if}
-					</div>
-				{/if}
-		</ScheduleSection>
-	{/if}
+	<ScheduleLink tasks={['library_scan', 'upgrade_scan']} anchor="library" class="mb-4" />
 
 	<!-- Unified Toolbar: Segmented Tabs + Search + Controls -->
 	<div class="flex flex-wrap items-center gap-2 mb-4 bg-[var(--surface-container-low)] p-1.5 rounded-xl ghost-border">
@@ -724,7 +677,7 @@
 			{#each tabs as t}
 				{@const Icon = t.icon}
 				{@const isActive = tab === t.id}
-				<button onclick={() => switchTab(t.id)}
+				<button onclick={() => switchTab(t.id)} aria-pressed={isActive}
 					class="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold transition-all rounded-md whitespace-nowrap
 						{isActive
 							? 'bg-[var(--color-library)] text-[var(--on-fill)] shadow-sm'
@@ -781,11 +734,11 @@
 
 		<!-- View toggle -->
 		<div class="flex bg-[var(--surface-lowest)] p-0.5 rounded-lg ghost-border">
-			<button onclick={() => viewMode = 'grid'} title="Grid view"
+			<button onclick={() => viewMode = 'grid'} title="Grid view" aria-label="Grid view" aria-pressed={viewMode === 'grid'}
 				class="p-1.5 rounded-md transition-colors {viewMode === 'grid' ? 'bg-[var(--surface-container-high)] text-[var(--text-primary)]' : 'text-[var(--text-muted)] hover:text-[var(--text-secondary)]'}">
 				<Grid3x3 class="w-3.5 h-3.5" />
 			</button>
-			<button onclick={() => viewMode = 'list'} title="List view"
+			<button onclick={() => viewMode = 'list'} title="List view" aria-label="List view" aria-pressed={viewMode === 'list'}
 				class="p-1.5 rounded-md transition-colors {viewMode === 'list' ? 'bg-[var(--surface-container-high)] text-[var(--text-primary)]' : 'text-[var(--text-muted)] hover:text-[var(--text-secondary)]'}">
 				<List class="w-3.5 h-3.5" />
 			</button>

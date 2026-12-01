@@ -146,19 +146,15 @@
 			return;
 		}
 
-		// Navigation shortcuts
-		if (key === '1') { goto('/'); return; }
-		if (key === '2') { goto('/library'); return; }
-		if (key === '3') { goto('/discover'); return; }
-		if (key === '4') { goto('/downloads'); return; }
-		if (key === '5') { goto('/playlists'); return; }
-		if (key === '6') { goto('/favorites'); return; }
-		if (key === '7' && isAdmin($currentUser)) { goto('/analysis'); return; }
-		if (key === '8') { goto('/stats'); return; }
-		if (key === '9') { goto('/schedule'); return; }
-		if (key === '0') { goto('/logs'); return; }
-		if (key === 'm') { goto('/map'); return; }
-		if (key === 's' && !ctrl) { goto('/settings'); return; }
+		// Navigation shortcuts: number keys go to the pages used to run the server.
+		const admin = isAdmin($currentUser);
+		const NAV = {
+			'1': '/', '2': '/library', '3': '/discover', '4': '/downloads',
+			'5': admin && '/upgrades', '6': admin && '/duplicates', '7': admin && '/tidy',
+			'8': '/stats', '9': admin && '/schedule', '0': admin && '/logs',
+			a: admin && '/analysis', l: admin && '/lyrics', m: '/map', s: admin && '/settings',
+		};
+		if (!ctrl && !event.altKey && NAV[key]) { goto(NAV[key]); return; }
 
 		// n = next track, p = prev track
 		if (key === 'n' && !ctrl) { playNext(); return; }
@@ -197,12 +193,14 @@
 						['2', 'Library'],
 						['3', 'Discover'],
 						['4', 'Downloads'],
-						['5', 'Playlists'],
-						['6', 'Favorites'],
-						['7', 'Analysis'],
+						['5', 'Upgrades'],
+						['6', 'Duplicates'],
+						['7', 'Library Tidy'],
 						['8', 'Stats'],
 						['9', 'Schedule'],
 						['0', 'Logs'],
+						['A', 'Analysis'],
+						['L', 'Lyrics'],
 						['M', 'Music Map'],
 						['S', 'Settings'],
 					] as [key, desc]}

@@ -19,48 +19,50 @@
 		} catch {}
 	});
 
+	// Grouped for running the server: what's happening, getting music, keeping it tidy, the
+	// machinery. Listening pages sit last; the web UI is mostly an admin console.
 	const navGroups = [
 		{
-			label: 'Library',
+			label: 'Overview',
 			items: [
 				{ href: '/', label: 'Dashboard', icon: LayoutDashboard, color: 'var(--color-dashboard)' },
-				{ href: '/library', label: 'Tracks', icon: Library, color: 'var(--color-library)' },
-				{ href: '/favorites', label: 'Favorites', icon: Heart, color: 'var(--color-favorites)' },
+				{ href: '/library', label: 'Library', icon: Library, color: 'var(--color-library)' },
 				{ href: '/stats', label: 'Stats', icon: BarChart3, color: 'var(--color-stats)' },
-			]
-		},
-		{
-			label: 'Discover',
-			items: [
-				{ href: '/discover', label: 'Discover', icon: Compass, color: 'var(--color-discover)' },
-				{ href: '/map', label: 'Music Map', icon: Network, color: 'var(--color-map)' },
-				{ href: '/analysis', label: 'Analysis', icon: AudioWaveform, color: 'var(--color-analysis)' },
-			]
-		},
-		{
-			label: 'Activity',
-			items: [
 				{ href: '/live', label: 'Live', icon: Radio, color: 'var(--color-live)' },
 			]
 		},
 		{
-			label: 'Manage',
+			label: 'Acquire',
 			items: [
+				{ href: '/discover', label: 'Discover', icon: Compass, color: 'var(--color-discover)' },
 				{ href: '/downloads', label: 'Downloads', icon: Download, color: 'var(--color-downloads)' },
-				{ href: '/playlists', label: 'Playlists', icon: ListMusic, color: 'var(--color-playlists)' },
-				{ href: '/duplicates', label: 'Duplicates', icon: Copy, color: 'var(--color-duplicates)' },
 				{ href: '/upgrades', label: 'Upgrades', icon: ArrowUpCircle, color: 'var(--color-upgrades)' },
+			]
+		},
+		{
+			label: 'Curate',
+			items: [
+				{ href: '/duplicates', label: 'Duplicates', icon: Copy, color: 'var(--color-duplicates)' },
 				{ href: '/tidy', label: 'Library Tidy', icon: FolderTree, color: 'var(--color-tidy)' },
 				{ href: '/lyrics', label: 'Lyrics', icon: Mic2, color: 'var(--color-lyrics)' },
+				{ href: '/analysis', label: 'Analysis', icon: AudioWaveform, color: 'var(--color-analysis)' },
 			]
 		},
 		{
 			label: 'System',
 			items: [
 				{ href: '/schedule', label: 'Schedule', icon: Clock, color: 'var(--color-schedule)' },
-				{ href: '/visualizer', label: 'TV Visualizer', icon: Tv, color: 'var(--color-visualizer)' },
 				{ href: '/logs', label: 'Logs', icon: ScrollText, color: 'var(--color-logs)' },
 				{ href: '/settings', label: 'Settings', icon: Settings, color: 'var(--color-settings)' },
+			]
+		},
+		{
+			label: 'Listening',
+			items: [
+				{ href: '/playlists', label: 'Playlists', icon: ListMusic, color: 'var(--color-playlists)' },
+				{ href: '/favorites', label: 'Favorites', icon: Heart, color: 'var(--color-favorites)' },
+				{ href: '/map', label: 'Music Map', icon: Network, color: 'var(--color-map)' },
+				{ href: '/visualizer', label: 'TV Visualizer', icon: Tv, color: 'var(--color-visualizer)' },
 			]
 		},
 	];
@@ -117,6 +119,7 @@
 						{@const active = isActive($page.url.pathname, item.href)}
 						{@const Icon = item.icon}
 						<a href={item.href}
+							aria-current={active ? 'page' : undefined}
 							onclick={() => { if (window.innerWidth < 768) $sidebarOpen = false; }}
 							class="group flex items-center gap-2.5 px-3 py-1.5 text-[13px] transition-all duration-150 rounded-md relative
 								{active

@@ -1,6 +1,6 @@
 <script>
+	import ScheduleLink from '../../components/ui/ScheduleLink.svelte';
 	import { onMount } from 'svelte';
-	import { createScheduleHelpers } from '$lib/schedule.js';
 	import { addToast, activeJobs } from '$lib/stores.js';
 	import { AudioWaveform, Sparkles, Database, Search } from 'lucide-svelte';
 	import PageHeader from '../../components/ui/PageHeader.svelte';
@@ -8,8 +8,6 @@
 	import Button from '../../components/ui/Button.svelte';
 	import Skeleton from '../../components/ui/Skeleton.svelte';
 	import Badge from '../../components/ui/Badge.svelte';
-	import ScheduleControl from '../../components/ui/ScheduleControl.svelte';
-	import ScheduleSection from '../../components/ui/ScheduleSection.svelte';
 	import Toggle from '../../components/ui/Toggle.svelte';
 	import FormInput from '../../components/ui/FormInput.svelte';
 
@@ -18,9 +16,6 @@
 	let vibeQuery = $state('');
 	let vibeResults = $state([]);
 	let searching = $state(false);
-	let schedTasks = $state({});
-	let schedRunning = $state({});
-	let schedExpanded = $state(false);
 	let startingAnalysis = $state(false);
 	let startingEmbeddings = $state(false);
 	let startingEnrichment = $state(false);
@@ -58,10 +53,6 @@
 		} finally {
 			loading = false;
 		}
-		try {
-			const tasks = await fetch('/api/schedule').then(r => r.json());
-			for (const t of tasks) schedTasks[t.task_name] = t;
-		} catch (e) { console.error('Schedule load failed:', e); }
 	});
 
 	async function pollForJob(type, timeout = 10000) {
@@ -139,20 +130,6 @@
 		}
 	}
 
-	const { toggleSched, updateSched, runSched } = createScheduleHelpers(
-		() => schedTasks,
-		(name, val) => { schedTasks[name] = val; },
-		addToast
-	);
-
-	async function toggleAutoAfterScan(name) {
-		const t = schedTasks[name];
-		if (!t) return;
-		const current = t.config?.auto_after_scan || false;
-		const newConfig = { auto_after_scan: !current };
-		await fetch(`/api/schedule/${name}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ config: newConfig }) });
-		schedTasks[name] = { ...t, config: { ...t.config, ...newConfig } };
-	}
 
 	function progressPct(job) {
 		if (!job || !job.total) return 0;
@@ -176,59 +153,7 @@
 <div class="max-w-6xl">
 	<PageHeader title="Analysis" icon={AudioWaveform} color="var(--color-analysis)" />
 
-	{#if schedTasks.audio_analysis || schedTasks.enrichment}
-		<ScheduleSection bind:expanded={schedExpanded}>
-			{#if schedTasks.audio_analysis}
-				<ScheduleControl
-					taskName="audio_analysis"
-					label="Audio Analysis"
-					enabled={schedTasks.audio_analysis.enabled}
-					intervalHours={schedTasks.audio_analysis.interval_hours}
-					runAt={schedTasks.audio_analysis.run_at}
-					lastRunAt={schedTasks.audio_analysis.last_run_at}
-					running={schedRunning.audio_analysis}
-					onToggle={() => toggleSched('audio_analysis')}
-					onUpdate={(u) => updateSched('audio_analysis', u)}
-					onRun={() => runSched('audio_analysis')}
-				/>
-			{/if}
-			{#if schedTasks.enrichment}
-				<ScheduleControl
-					taskName="enrichment"
-					label="Enrichment"
-					enabled={schedTasks.enrichment.enabled}
-					intervalHours={schedTasks.enrichment.interval_hours}
-					runAt={schedTasks.enrichment.run_at}
-					lastRunAt={schedTasks.enrichment.last_run_at}
-					running={schedRunning.enrichment}
-					onToggle={() => toggleSched('enrichment')}
-					onUpdate={(u) => updateSched('enrichment', u)}
-					onRun={() => runSched('enrichment')}
-				/>
-			{/if}
-
-			<div class="mt-3 pt-3">
-				<span class="text-xs text-[var(--text-muted)] font-mono uppercase tracking-wider">Auto-run after Library Scan</span>
-				<div class="mt-2 space-y-2">
-					{#if schedTasks.audio_analysis}
-						<Toggle
-							checked={!!schedTasks.audio_analysis.config?.auto_after_scan}
-							onchange={() => toggleAutoAfterScan('audio_analysis')}
-							label="Audio Analysis"
-						/>
-					{/if}
-					{#if schedTasks.enrichment}
-						<Toggle
-							checked={!!schedTasks.enrichment.config?.auto_after_scan}
-							onchange={() => toggleAutoAfterScan('enrichment')}
-							label="Metadata Enrichment"
-						/>
-					{/if}
-				</div>
-				<p class="text-xs text-[var(--text-disabled)] mt-1">When enabled, these tasks will automatically run after a library scan finds new tracks.</p>
-			</div>
-		</ScheduleSection>
-	{/if}
+	<ScheduleLink tasks={['audio_analysis', 'vibe_embeddings', 'enrichment']} anchor="analysis" class="mb-4" />
 
 	{#if loading}
 		<div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">

@@ -1,7 +1,7 @@
 <script>
+	import ScheduleLink from '../../components/ui/ScheduleLink.svelte';
 	import { onMount } from 'svelte';
 	import { api } from '$lib/api.js';
-	import { createScheduleHelpers } from '$lib/schedule.js';
 	import { addToast } from '$lib/stores.js';
 	import { inputClass, formatDateTime, formatRelativeTime } from '$lib/utils.js';
 	import { currentUser } from '$lib/auth.js';
@@ -12,7 +12,6 @@
 	import Card from '../../components/ui/Card.svelte';
 	import Button from '../../components/ui/Button.svelte';
 	import Badge from '../../components/ui/Badge.svelte';
-	import ScheduleControl from '../../components/ui/ScheduleControl.svelte';
 
 	// Claude models offered for the AI features, newest generation. Prices are per 1M
 	// input / output tokens, so the cost of a switch is visible where it is made.
@@ -169,11 +168,9 @@
 	let upgrading = $state(false);
 	let restarting = $state(false);
 
-	let schedTasks = $state({});
 	let lastfmSession = $state({ username: '', authenticated: false });
 	let lastfmAuthLoading = $state(false);
 	let lastfmToken = $state('');
-	let schedRunning = $state({});
 	let backups = $state([]);
 	let creatingBackup = $state(false);
 
@@ -209,9 +206,6 @@
 		api.getBackups().then(d => backups = d).catch(() => {});
 		api.getAIUsage().then(d => aiUsage = d).catch(() => {});
 		loadAnalysisStats();
-		api.getSchedule().then(tasks => {
-			for (const t of tasks) schedTasks[t.task_name] = t;
-		}).catch(() => {});
 
 		// Handle Last.fm OAuth redirect
 		const params = new URLSearchParams(window.location.search);
@@ -486,11 +480,6 @@
 		fetch('/api/analysis/stats').then(r => r.json()).then(d => analysisStats = d).catch(() => {});
 	}
 
-	const { toggleSched, updateSched, runSched, updateSchedConfig } = createScheduleHelpers(
-		() => schedTasks,
-		(name, val) => { schedTasks[name] = val; },
-		addToast
-	);
 
 	// inputClass imported from $lib/utils.js
 
@@ -781,12 +770,7 @@
 				<p class="text-xs text-[var(--text-disabled)] mt-1">Click Authenticate, authorize on Last.fm, then copy the <code>token</code> parameter from the redirect URL and paste it above.</p>
 			{/if}
 
-			<!-- Last.fm Favorites Sync Schedule -->
-			{#if schedTasks.lastfm_sync}
-				<div class="mt-4 pt-4 ">
-					<ScheduleControl taskName="lastfm_sync" label="Last.fm Favorites Sync" enabled={schedTasks.lastfm_sync.enabled} intervalHours={schedTasks.lastfm_sync.interval_hours} runAt={schedTasks.lastfm_sync.run_at} lastRunAt={schedTasks.lastfm_sync.last_run_at} running={schedRunning.lastfm_sync} onToggle={() => toggleSched('lastfm_sync')} onUpdate={(u) => updateSched('lastfm_sync', u)} onRun={() => runSched('lastfm_sync')} />
-				</div>
-			{/if}
+			<ScheduleLink tasks={['lastfm_sync']} anchor="lastfm" class="mt-4" />
 		</Card>
 
 		</div>
@@ -1244,39 +1228,7 @@
 
 			<p class="text-xs text-[var(--text-muted)] mb-4">Essentia audio analysis extracts BPM, key, energy, danceability, and loudness from each track. Used by Music Map, vibe search, and AI recommendations.</p>
 
-			<!-- Schedule -->
-			{#if schedTasks.audio_analysis}
-				<div class="space-y-3">
-					<ScheduleControl
-						taskName="audio_analysis"
-						label="Audio Analysis"
-						enabled={schedTasks.audio_analysis.enabled}
-						intervalHours={schedTasks.audio_analysis.interval_hours}
-						runAt={schedTasks.audio_analysis.run_at}
-						lastRunAt={schedTasks.audio_analysis.last_run_at}
-						count={schedTasks.audio_analysis.count}
-						countLabel="Batch Size"
-						running={schedRunning.audio_analysis}
-						onToggle={() => toggleSched('audio_analysis')}
-						onUpdate={(u) => updateSched('audio_analysis', u)}
-						onRun={() => { runSched('audio_analysis'); }}
-					/>
-					<div class="flex items-center gap-4 ml-1 text-xs">
-						<label class="flex items-center gap-1.5 text-[var(--text-muted)]">
-							Batch Size
-							<input
-								type="number"
-								value={schedTasks.audio_analysis.count || 200}
-								onchange={(e) => updateSched('audio_analysis', { count: parseInt(e.target.value) || 200 })}
-								min="10" max="1000" step="10"
-								class="w-20 bg-[var(--surface-container)] ghost-border rounded px-2 py-1 text-xs text-[var(--text-body)]"
-							/>
-							<span class="text-[var(--text-disabled)]">tracks/run</span>
-						</label>
-					</div>
-					<p class="text-xs text-[var(--text-disabled)]">Higher batch sizes use more CPU. 50–100 recommended for low-power servers, 200 for dedicated hardware.</p>
-				</div>
-			{/if}
+			<ScheduleLink tasks={['audio_analysis', 'vibe_embeddings']} anchor="analysis" />
 		</Card>
 
 		</div>

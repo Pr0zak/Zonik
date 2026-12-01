@@ -1,15 +1,13 @@
 <script>
+	import ScheduleLink from '../../components/ui/ScheduleLink.svelte';
 	import { onMount } from 'svelte';
 	import { api } from '$lib/api.js';
-	import { createScheduleHelpers } from '$lib/schedule.js';
 	import { addToast, playTrack as storePlayTrack } from '$lib/stores.js';
 	import { formatDuration, formatRelativeTime, inputClass, coverUrl } from '$lib/utils.js';
 	import { ListMusic, Wand2, Plus, Clock, Play, Music, ArrowLeft, Trash2, ChevronDown, ChevronUp, Sparkles, Import, Search, Download, Check, Loader2, ExternalLink } from 'lucide-svelte';
 	import { currentUser } from '$lib/auth.js';
 	import PageHeader from '../../components/ui/PageHeader.svelte';
 	import Card from '../../components/ui/Card.svelte';
-	import ScheduleControl from '../../components/ui/ScheduleControl.svelte';
-	import ScheduleSection from '../../components/ui/ScheduleSection.svelte';
 	import Button from '../../components/ui/Button.svelte';
 	import Badge from '../../components/ui/Badge.svelte';
 	import Skeleton from '../../components/ui/Skeleton.svelte';
@@ -18,9 +16,6 @@
 
 	let playlists = $state([]);
 	let loading = $state(true);
-	let schedTasks = $state({});
-	let schedRunning = $state({});
-	let schedExpanded = $state(false);
 
 	// Detail view
 	let selectedPlaylist = $state(null);
@@ -242,11 +237,6 @@
 	}
 
 
-	const { toggleSched, updateSched, runSched } = createScheduleHelpers(
-		() => schedTasks,
-		(name, val) => { schedTasks[name] = val; },
-		addToast
-	);
 
 	onMount(async () => {
 		try {
@@ -256,10 +246,6 @@
 		} finally {
 			loading = false;
 		}
-		try {
-			const tasks = await fetch('/api/schedule').then(r => r.json());
-			for (const t of tasks) schedTasks[t.task_name] = t;
-		} catch (e) { console.error('Schedule load failed:', e); }
 	});
 </script>
 
@@ -290,22 +276,7 @@
 		{/snippet}
 	</PageHeader>
 
-	{#if schedTasks.playlist_weekly_top || schedTasks.playlist_weekly_discover || schedTasks.playlist_favorites || schedTasks.playlist_unfavorites}
-		<ScheduleSection bind:expanded={schedExpanded} label="Auto-generate Schedule">
-			{#if schedTasks.playlist_weekly_top}
-				<ScheduleControl taskName="playlist_weekly_top" label="Weekly Top" enabled={schedTasks.playlist_weekly_top.enabled} intervalHours={schedTasks.playlist_weekly_top.interval_hours} runAt={schedTasks.playlist_weekly_top.run_at} dayOfWeek={schedTasks.playlist_weekly_top.day_of_week} count={schedTasks.playlist_weekly_top.count} lastRunAt={schedTasks.playlist_weekly_top.last_run_at} running={schedRunning.playlist_weekly_top} onToggle={() => toggleSched('playlist_weekly_top')} onUpdate={(u) => updateSched('playlist_weekly_top', u)} onRun={() => runSched('playlist_weekly_top')} />
-			{/if}
-			{#if schedTasks.playlist_weekly_discover}
-				<ScheduleControl taskName="playlist_weekly_discover" label="Weekly Discover" enabled={schedTasks.playlist_weekly_discover.enabled} intervalHours={schedTasks.playlist_weekly_discover.interval_hours} runAt={schedTasks.playlist_weekly_discover.run_at} dayOfWeek={schedTasks.playlist_weekly_discover.day_of_week} count={schedTasks.playlist_weekly_discover.count} lastRunAt={schedTasks.playlist_weekly_discover.last_run_at} running={schedRunning.playlist_weekly_discover} onToggle={() => toggleSched('playlist_weekly_discover')} onUpdate={(u) => updateSched('playlist_weekly_discover', u)} onRun={() => runSched('playlist_weekly_discover')} />
-			{/if}
-			{#if schedTasks.playlist_favorites}
-				<ScheduleControl taskName="playlist_favorites" label="Favorites Playlist" enabled={schedTasks.playlist_favorites.enabled} intervalHours={schedTasks.playlist_favorites.interval_hours} runAt={schedTasks.playlist_favorites.run_at} lastRunAt={schedTasks.playlist_favorites.last_run_at} running={schedRunning.playlist_favorites} onToggle={() => toggleSched('playlist_favorites')} onUpdate={(u) => updateSched('playlist_favorites', u)} onRun={() => runSched('playlist_favorites')} />
-			{/if}
-			{#if schedTasks.playlist_unfavorites}
-				<ScheduleControl taskName="playlist_unfavorites" label="Unfavorites Playlist" enabled={schedTasks.playlist_unfavorites.enabled} intervalHours={schedTasks.playlist_unfavorites.interval_hours} runAt={schedTasks.playlist_unfavorites.run_at} lastRunAt={schedTasks.playlist_unfavorites.last_run_at} running={schedRunning.playlist_unfavorites} onToggle={() => toggleSched('playlist_unfavorites')} onUpdate={(u) => updateSched('playlist_unfavorites', u)} onRun={() => runSched('playlist_unfavorites')} />
-			{/if}
-		</ScheduleSection>
-	{/if}
+	<ScheduleLink tasks={['playlist_weekly_top', 'playlist_weekly_discover', 'playlist_favorites', 'playlist_unfavorites']} anchor="playlists" class="mb-4" />
 
 	{#if showImport}
 		<Card padding="p-4" class="mb-6">

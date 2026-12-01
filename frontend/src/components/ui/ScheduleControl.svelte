@@ -103,7 +103,7 @@
 		<input type="time" value={runAt || ''}
 			aria-label="Run time"
 			onchange={(e) => onUpdate({ run_at: e.target.value })}
-			class="bg-[var(--surface-lowest)] ghost-border rounded px-1.5 py-1 text-xs text-[var(--text-body)] w-[70px] focus:outline-none" />
+			class="bg-[var(--surface-lowest)] ghost-border rounded px-1.5 py-1 text-xs text-[var(--text-body)] w-[104px] focus:outline-none" />
 
 		<!-- Day of week (for weekly tasks) -->
 		{#if dayOfWeek !== null && dayOfWeek !== undefined}

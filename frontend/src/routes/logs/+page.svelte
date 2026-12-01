@@ -276,11 +276,11 @@
 	</PageHeader>
 
 	<div class="inline-flex gap-1 mb-4 bg-[var(--surface-container-low)] rounded-xl p-1.5 ghost-border">
-		<button onclick={() => switchView('jobs')}
+		<button onclick={() => switchView('jobs')} aria-pressed={viewMode === 'jobs'}
 			class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all {viewMode === 'jobs' ? 'bg-[var(--color-logs)] text-[var(--on-fill)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}">
 			<ScrollText class="w-3.5 h-3.5 inline -mt-0.5 mr-1.5" />Jobs
 		</button>
-		<button onclick={() => switchView('app')}
+		<button onclick={() => switchView('app')} aria-pressed={viewMode === 'app'}
 			class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all {viewMode === 'app' ? 'bg-[var(--color-logs)] text-[var(--on-fill)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}">
 			<Smartphone class="w-3.5 h-3.5 inline -mt-0.5 mr-1.5" />App Logs
 			{#if appTotal > 0}

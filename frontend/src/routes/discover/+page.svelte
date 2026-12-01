@@ -1,4 +1,5 @@
 <script>
+	import ScheduleLink from '../../components/ui/ScheduleLink.svelte';
 	import { onMount, onDestroy } from 'svelte';
 	import { addToast, discoverTrackStatus } from '$lib/stores.js';
 	import { parseUTC, formatRelativeTime } from '$lib/utils.js';
@@ -11,8 +12,6 @@
 	import Badge from '../../components/ui/Badge.svelte';
 	import Skeleton from '../../components/ui/Skeleton.svelte';
 	import EmptyState from '../../components/ui/EmptyState.svelte';
-	import ScheduleControl from '../../components/ui/ScheduleControl.svelte';
-	import ScheduleSection from '../../components/ui/ScheduleSection.svelte';
 	import DataTable from '../../components/ui/DataTable.svelte';
 	import PlaylistDiscoveryTab from './PlaylistDiscoveryTab.svelte';
 	import NewReleasesTab from './NewReleasesTab.svelte';
@@ -78,11 +77,11 @@
 
 	const sourceFilters = [
 		{ key: 'all', label: 'All' },
-		{ key: 'similar_track', label: 'Similar' },
-		{ key: 'similar_artist', label: 'Artists' },
-		{ key: 'tag', label: 'Genre' },
+		{ key: 'similar_track', label: 'From similar tracks' },
+		{ key: 'similar_artist', label: 'From similar artists' },
+		{ key: 'tag', label: 'Genre match' },
 		{ key: 'trending', label: 'Trending' },
-		{ key: 'claude', label: 'AI' },
+		{ key: 'claude', label: 'AI picks' },
 	];
 
 	// Readable names for recommendation sources; the raw keys (similar_track, …) were shown as-is.
@@ -185,18 +184,29 @@
 	let schedRunning = $state({});
 	let schedExpanded = $state(false);
 
-	const tabs = [
-		{ key: 'foryou', label: 'For You', icon: Sparkles },
-		{ key: 'newreleases', label: 'New Releases', icon: Rocket },
-		{ key: 'weeklyradar', label: 'Radar', title: 'Weekly Radar', icon: Radar },
-		{ key: 'top', label: 'Charts', title: 'Top tracks from the charts', icon: TrendingUp },
-		{ key: 'similar', label: 'Similar', title: 'Tracks similar to your library', icon: Music },
-		{ key: 'artists', label: 'Artists', title: 'Artists similar to yours', icon: Users },
-		{ key: 'remixes', label: 'Remixes', icon: Disc3 },
-		{ key: 'playlists', label: 'Playlists', icon: ListMusic },
-		// Icon-only: the nine full labels overflowed the row even at 1440px.
-		{ key: 'search', label: '', title: 'Search', icon: Search },
+	// Three places to look: what Zonik picked for you, what's new, and sources to dig through.
+	// Each section remembers its last sub-tab.
+	const sections = [
+		{ key: 'foryou', label: 'For You', icon: Sparkles, tabs: [] },
+		{ key: 'releases', label: 'Releases', icon: Rocket, tabs: [
+			{ key: 'newreleases', label: 'New releases', icon: Rocket },
+			{ key: 'weeklyradar', label: 'Weekly radar', icon: Radar },
+		] },
+		{ key: 'explore', label: 'Explore', icon: Compass, tabs: [
+			{ key: 'top', label: 'Charts', title: 'Top tracks from the charts', icon: TrendingUp },
+			{ key: 'similar', label: 'Similar tracks', title: 'Tracks similar to your library', icon: Music },
+			{ key: 'artists', label: 'Similar artists', title: 'Artists similar to yours', icon: Users },
+			{ key: 'remixes', label: 'Remixes', icon: Disc3 },
+			{ key: 'playlists', label: 'Playlists', icon: ListMusic },
+			{ key: 'search', label: 'Search', icon: Search },
+		] },
 	];
+	const sectionOf = (tab) => sections.find((sec) => sec.key === tab || sec.tabs.some((t) => t.key === tab))?.key || 'foryou';
+	let activeSection = $derived(sectionOf(activeTab));
+	let lastTab = { releases: 'newreleases', explore: 'top' };
+	function openSection(key) {
+		switchTab(key === 'foryou' ? 'foryou' : lastTab[key]);
+	}
 
 	let newReleasesLoaded = $state(false);
 	let weeklyRadarLoaded = $state(false);
@@ -286,6 +296,8 @@
 	// Clear sort when switching tabs
 	function switchTab(tab) {
 		activeTab = tab;
+		const sec = sectionOf(tab);
+		if (sec !== 'foryou') lastTab[sec] = tab;
 		sortColumn = null;
 		sortDir = null;
 		if (tab === 'foryou' && !recommendations.length && !recLoading) loadRecommendations();
@@ -820,74 +832,41 @@
 <div class="max-w-6xl">
 	<PageHeader title="Discover" icon={Compass} color="var(--color-discover)" />
 
-	{#if schedTasks.lastfm_top_tracks || schedTasks.discover_similar || schedTasks.recommendation_refresh}
-		<ScheduleSection bind:expanded={schedExpanded}>
-				{#if schedTasks.recommendation_refresh}
-					<ScheduleControl taskName="recommendation_refresh" label="Music Discovery AI" enabled={schedTasks.recommendation_refresh.enabled} intervalHours={schedTasks.recommendation_refresh.interval_hours} runAt={schedTasks.recommendation_refresh.run_at} lastRunAt={schedTasks.recommendation_refresh.last_run_at} running={schedRunning.recommendation_refresh} onToggle={() => toggleSched('recommendation_refresh')} onUpdate={(u) => updateSched('recommendation_refresh', u)} onRun={() => runSched('recommendation_refresh')} autoDownload={schedTasks.recommendation_refresh.config?.auto_download || false} onToggleAutoDownload={() => toggleAutoDownload('recommendation_refresh')} />
-					{#if schedTasks.recommendation_refresh.config?.auto_download}
-						<div class="flex items-center gap-4 ml-6 mt-1 mb-2">
-							<label class="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
-								Min Score
-								<input type="number" min="10" max="100" step="5"
-									value={Math.round((schedTasks.recommendation_refresh.config?.min_score ?? 0.5) * 100)}
-									onchange={(e) => updateSchedConfig('recommendation_refresh', { min_score: parseInt(e.target.value) / 100 })}
-									class="w-16 bg-[var(--surface-lowest)] ghost-border rounded px-2 py-0.5 text-xs text-[var(--text-body)] text-center" />
-							</label>
-							<label class="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
-								Max Downloads
-								<input type="number" min="1" max="50" step="1"
-									value={schedTasks.recommendation_refresh.config?.max_downloads ?? 10}
-									onchange={(e) => updateSchedConfig('recommendation_refresh', { max_downloads: parseInt(e.target.value) })}
-									class="w-16 bg-[var(--surface-lowest)] ghost-border rounded px-2 py-0.5 text-xs text-[var(--text-body)] text-center" />
-							</label>
-						</div>
-					{/if}
-					{#if tasteProfile?.has_claude_key}
-						<label class="flex items-center gap-1.5 ml-6 mt-1 text-xs text-[var(--text-muted)]"
-							title="Each scheduled refresh asks Claude to re-rank the top 50 and suggest more tracks">
-							<input type="checkbox"
-								checked={schedTasks.recommendation_refresh.config?.use_claude ?? true}
-								onchange={(e) => updateSchedConfig('recommendation_refresh', { use_claude: e.target.checked })} />
-							AI re-ranking on scheduled runs
-						</label>
-						<div class="flex items-center gap-2 ml-6 mt-1 mb-2">
-							<Button variant="default" size="sm" onclick={refreshRecsAI} loading={aiRefreshing}
-								title="Run Claude AI re-ranking manually (~$0.01-0.03)">
-								<Sparkles class="w-3.5 h-3.5" />
-								Run AI Re-ranking Now
-							</Button>
-							<span class="text-xs text-[var(--text-disabled)]">~$0.01-0.03 per run</span>
-						</div>
-					{/if}
-				{/if}
-				{#if schedTasks.lastfm_top_tracks}
-					<ScheduleControl taskName="lastfm_top_tracks" label="Top Charts Scan" enabled={schedTasks.lastfm_top_tracks.enabled} intervalHours={schedTasks.lastfm_top_tracks.interval_hours} runAt={schedTasks.lastfm_top_tracks.run_at} count={schedTasks.lastfm_top_tracks.count} lastRunAt={schedTasks.lastfm_top_tracks.last_run_at} running={schedRunning.lastfm_top_tracks} onToggle={() => toggleSched('lastfm_top_tracks')} onUpdate={(u) => updateSched('lastfm_top_tracks', u)} onRun={() => runSched('lastfm_top_tracks')} autoDownload={schedTasks.lastfm_top_tracks.config?.auto_download || false} onToggleAutoDownload={() => toggleAutoDownload('lastfm_top_tracks')} />
-				{/if}
-				{#if schedTasks.discover_similar}
-					<ScheduleControl taskName="discover_similar" label="Similar Tracks Scan" enabled={schedTasks.discover_similar.enabled} intervalHours={schedTasks.discover_similar.interval_hours} runAt={schedTasks.discover_similar.run_at} count={schedTasks.discover_similar.count} lastRunAt={schedTasks.discover_similar.last_run_at} running={schedRunning.discover_similar} onToggle={() => toggleSched('discover_similar')} onUpdate={(u) => updateSched('discover_similar', u)} onRun={() => runSched('discover_similar')} autoDownload={schedTasks.discover_similar.config?.auto_download || false} onToggleAutoDownload={() => toggleAutoDownload('discover_similar')} />
-				{/if}
-				{#if schedTasks.discover_artists}
-					<ScheduleControl taskName="discover_artists" label="Similar Artists Scan" enabled={schedTasks.discover_artists.enabled} intervalHours={schedTasks.discover_artists.interval_hours} runAt={schedTasks.discover_artists.run_at} count={schedTasks.discover_artists.count} lastRunAt={schedTasks.discover_artists.last_run_at} running={schedRunning.discover_artists} onToggle={() => toggleSched('discover_artists')} onUpdate={(u) => updateSched('discover_artists', u)} onRun={() => runSched('discover_artists')} />
-				{/if}
-		</ScheduleSection>
-	{/if}
+	<ScheduleLink tasks={['recommendation_refresh', 'lastfm_top_tracks', 'discover_similar', 'discover_artists']} anchor="discover" class="mb-4" />
 
-	<!-- Tabs -->
-	<div class="inline-flex gap-1 mb-4 bg-[var(--surface-container-low)] p-1.5 rounded-xl ghost-border overflow-x-auto max-w-full">
-		{#each tabs as tab}
-			{@const Icon = tab.icon}
-			{@const isActive = activeTab === tab.key}
-			<button onclick={() => switchTab(tab.key)}
-				title={tab.title || tab.label} aria-label={tab.title || tab.label}
+	<!-- Sections, then the sub-tabs of the open section -->
+	<div class="inline-flex gap-1 mb-3 bg-[var(--surface-container-low)] p-1.5 rounded-xl ghost-border max-w-full" role="tablist" aria-label="Discover">
+		{#each sections as sec}
+			{@const Icon = sec.icon}
+			{@const isActive = activeSection === sec.key}
+			<button onclick={() => openSection(sec.key)} role="tab" aria-selected={isActive}
 				class="flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap
 					{isActive
 						? 'bg-[var(--color-discover)] text-[var(--on-fill)] shadow-sm'
-						: 'text-[var(--text-secondary)] hover:text-white hover:bg-[var(--surface-container-high)]'}">
+						: 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-container-high)]'}">
 				<Icon class="w-3.5 h-3.5" />
-				{tab.label}
+				{sec.label}
 			</button>
 		{/each}
 	</div>
+	{#each sections as sec}
+		{#if sec.key === activeSection && sec.tabs.length}
+			<div class="flex flex-wrap gap-1 mb-4" role="tablist" aria-label={sec.label}>
+				{#each sec.tabs as tab}
+					{@const Icon = tab.icon}
+					{@const isActive = activeTab === tab.key}
+					<button onclick={() => switchTab(tab.key)} role="tab" aria-selected={isActive} title={tab.title || tab.label}
+						class="flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap
+							{isActive
+								? 'bg-[var(--surface-container-high)] text-[var(--text-primary)]'
+								: 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'}">
+						<Icon class="w-3.5 h-3.5" style={isActive ? 'color: var(--color-discover)' : ''} />
+						{tab.label}
+					</button>
+				{/each}
+			</div>
+		{/if}
+	{/each}
 
 	<!-- Search tab: search bar -->
 	{#if activeTab === 'search'}
@@ -1075,6 +1054,13 @@
 							<RefreshCw class="w-3.5 h-3.5" />
 							Refresh
 						</Button>
+						{#if tasteProfile?.has_claude_key}
+							<Button variant="default" size="sm" onclick={refreshRecsAI} loading={aiRefreshing}
+								title="Ask Claude to re-rank the top 50 and suggest more (about $0.01-0.03)">
+								<Sparkles class="w-3.5 h-3.5" />
+								Re-rank with Claude
+							</Button>
+						{/if}
 						{#if recommendations.length}
 							<div class="relative">
 								<Button variant="default" size="sm" onclick={() => showBulkMenu = !showBulkMenu} loading={bulkDownloading}>

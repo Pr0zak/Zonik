@@ -1,4 +1,5 @@
 <script>
+	import ScheduleLink from '../../components/ui/ScheduleLink.svelte';
 	import { onMount } from 'svelte';
 	import { Mic2, Search, RefreshCw, Pencil, X, Clock3, FileText } from 'lucide-svelte';
 	import PageHeader from '../../components/ui/PageHeader.svelte';
@@ -8,8 +9,6 @@
 	import FilterPills from '../../components/ui/FilterPills.svelte';
 	import Pagination from '../../components/ui/Pagination.svelte';
 	import Toggle from '../../components/ui/Toggle.svelte';
-	import ScheduleControl from '../../components/ui/ScheduleControl.svelte';
-	import { createScheduleHelpers } from '$lib/schedule.js';
 	import { addToast } from '$lib/stores.js';
 	import { inputClass } from '$lib/utils.js';
 
@@ -26,8 +25,6 @@
 	let searchTimer = null;
 	let loading = $state(true);
 
-	let schedTasks = $state({});
-	let schedRunning = $state({});
 
 	// The open track
 	let open = $state(null);
@@ -37,11 +34,6 @@
 	let editText = $state('');
 	let savingEdit = $state(false);
 
-	const { toggleSched, updateSched, runSched } = createScheduleHelpers(
-		() => schedTasks,
-		(name, val) => { schedTasks[name] = val; },
-		addToast
-	);
 
 	async function loadStats() {
 		stats = await fetch('/api/lyrics/stats').then((r) => r.json());
@@ -136,8 +128,6 @@
 	onMount(async () => {
 		try {
 			await Promise.all([loadStats(), loadItems()]);
-			const tasks = await fetch('/api/schedule').then((r) => r.json());
-			for (const t of tasks) schedTasks[t.task_name] = t;
 		} catch (e) {
 			console.error('Lyrics load failed', e);
 		} finally {
@@ -190,17 +180,7 @@
 				{/if}
 			</div>
 		</div>
-		{#if schedTasks.lyrics_fetch}
-			<div class="mt-4">
-				<ScheduleControl taskName="lyrics_fetch" label="Lyrics Fetch" countLabel="Tracks per run"
-					enabled={schedTasks.lyrics_fetch.enabled} intervalHours={schedTasks.lyrics_fetch.interval_hours}
-					runAt={schedTasks.lyrics_fetch.run_at} dayOfWeek={schedTasks.lyrics_fetch.day_of_week}
-					count={schedTasks.lyrics_fetch.count} lastRunAt={schedTasks.lyrics_fetch.last_run_at}
-					running={schedRunning.lyrics_fetch}
-					onToggle={() => toggleSched('lyrics_fetch')} onUpdate={(u) => updateSched('lyrics_fetch', u)}
-					onRun={() => runSched('lyrics_fetch')} />
-			</div>
-		{/if}
+		<ScheduleLink tasks={['lyrics_fetch']} anchor="library" class="mt-4" />
 	</Card>
 
 	<div class="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] gap-5">

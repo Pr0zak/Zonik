@@ -1419,6 +1419,11 @@
 		{/snippet}
 	</PageHeader>
 
+	<!-- Pipeline health first, so a search never pushes it off screen. Incident banner only while an un-dismissed restart/outage wave exists. -->
+	<IncidentBanner {incidents} onRetry={isDlAdmin ? retryIncident : null} onDismiss={isDlAdmin ? dismissIncident : null} busy={incidentBusy} now={tick} class="mb-4" />
+	<HealthStrip {status} {summary} backlog={backlogCount} {nextRun}
+		scopeLabel={scope === 'today' ? 'today' : scopeInfo.label} activeFilter={activeTile} onFilter={onTile} now={tick} class="mb-4" />
+
 	<!-- Search Bar -->
 	<div class="flex gap-2.5 mb-6">
 		<div class="flex-1 relative">
@@ -1431,9 +1436,9 @@
 			<Search class="w-3.5 h-3.5" />
 			Search
 		</Button>
-		<Button variant="success" disabled={!searchQuery.trim()} onclick={autoDownload} title="Auto-pick and download best match">
+		<Button variant="default" disabled={!searchQuery.trim()} onclick={autoDownload} title="Pick the best match and download it" aria-label="Download best match">
 			<Zap class="w-3.5 h-3.5" />
-			<span class="hidden sm:inline">Auto-Pick</span>
+			<span class="hidden sm:inline">Download best match</span>
 		</Button>
 	</div>
 
@@ -1648,11 +1653,6 @@
 			{/if}
 		</Card>
 	{/if}
-
-	<!-- Incident banner (only while an un-dismissed restart/outage wave exists) + health strip -->
-	<IncidentBanner {incidents} onRetry={isDlAdmin ? retryIncident : null} onDismiss={isDlAdmin ? dismissIncident : null} busy={incidentBusy} now={tick} class="mb-4" />
-	<HealthStrip {status} {summary} backlog={backlogCount} {nextRun}
-		scopeLabel={scope === 'today' ? 'today' : scopeInfo.label} activeFilter={activeTile} onFilter={onTile} now={tick} class="mb-4" />
 
 	<!-- Downloads card: always mounted; pills, scope and empty states render at 0. The drawer
 	     is a sticky column beside it at >= 1280 px and a bottom sheet below. -->

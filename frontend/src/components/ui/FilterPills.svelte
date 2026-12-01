@@ -25,6 +25,7 @@
 	{#each options as opt}
 		{@const isActive = value === opt.value}
 		<button
+			aria-pressed={isActive}
 			onclick={() => onchange?.(opt.value)}
 			style={isActive ? activeStyle(opt.color || 'accent') : ''}
 			class="px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 whitespace-nowrap flex items-center gap-1.5

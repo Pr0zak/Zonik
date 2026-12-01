@@ -16,6 +16,7 @@
 	Chart.register(...registerables);
 
 	let data = $state(null);
+	let insights = $state(null);
 	let slsk = $state(null);
 	let history = $state(null);
 	let historyHours = $state(24);
@@ -828,6 +829,8 @@
 	}
 
 	onMount(async () => {
+		// The weekly listening summary (moved here from the dashboard); slow, so it loads on its own.
+		api.getInsights().then((d) => insights = d).catch(() => {});
 		try {
 			[data, slsk, jobDashboard] = await Promise.all([
 				fetch('/api/library/stats/detailed').then(r => r.json()),
@@ -897,6 +900,27 @@
 
 <div class="max-w-6xl">
 	<PageHeader title="Library Stats" icon={BarChart3} color="var(--color-stats)" />
+
+	{#if insights && !insights.error && insights.summary}
+		<Card padding="p-4" class="mb-6">
+			<div class="flex items-center justify-between gap-3 mb-2">
+				<h2 class="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
+					<Sparkles class="w-4 h-4 text-amber-400" /> This week's listening
+				</h2>
+				{#if insights.play_count}
+					<span class="text-xs text-[var(--text-muted)]">{insights.play_count} plays</span>
+				{/if}
+			</div>
+			<p class="text-sm text-[var(--text-body)] max-w-prose">{insights.summary}</p>
+			{#if insights.highlights?.length}
+				<ul class="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-1 mt-3 list-disc pl-5 marker:text-amber-400/60">
+					{#each insights.highlights as highlight}
+						<li class="text-xs text-[var(--text-secondary)]">{highlight}</li>
+					{/each}
+				</ul>
+			{/if}
+		</Card>
+	{/if}
 
 	{#if loading}
 		<div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 mb-8">
