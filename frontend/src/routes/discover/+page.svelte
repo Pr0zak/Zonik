@@ -881,7 +881,7 @@
 				title={tab.title || tab.label} aria-label={tab.title || tab.label}
 				class="flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap
 					{isActive
-						? 'bg-[var(--color-discover)] text-white shadow-sm'
+						? 'bg-[var(--color-discover)] text-[var(--on-fill)] shadow-sm'
 						: 'text-[var(--text-secondary)] hover:text-white hover:bg-[var(--surface-container-high)]'}">
 				<Icon class="w-3.5 h-3.5" />
 				{tab.label}
@@ -1124,7 +1124,7 @@
 								<button onclick={() => recFilter = sf.key}
 									class="px-3 py-1 rounded-lg text-xs font-medium transition-colors
 										{recFilter === sf.key
-											? 'bg-[var(--color-discover)] text-white shadow-sm'
+											? 'bg-[var(--color-discover)] text-[var(--on-fill)] shadow-sm'
 											: 'bg-[var(--surface-container-high)] text-[var(--text-secondary)] hover:text-white hover:bg-[var(--surface-container-highest)]'}">
 									{sf.label}
 									<span class="ml-1 font-mono opacity-75">{count}</span>
@@ -1172,7 +1172,7 @@
 											onerror={(e) => { e.currentTarget.style.display = 'none'; }} />
 									{/if}
 									{#if rec.preview_url}
-										<button onclick={() => togglePreview(rec)}
+										<button aria-label={previewKey === rec.id ? 'Stop preview' : 'Play preview'} onclick={() => togglePreview(rec)}
 											class="absolute inset-0 flex items-center justify-center bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity">
 											{#if previewKey === rec.id}
 												<Pause class="w-4 h-4 text-white" />

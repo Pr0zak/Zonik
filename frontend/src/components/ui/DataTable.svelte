@@ -82,10 +82,11 @@
 			{:else}
 				{#each rows as r, i (rowKey(r))}
 					{@const cls = rowClass ? rowClass(r) : ''}
-					<!-- svelte-ignore a11y_click_events_have_key_events -->
 					<!-- svelte-ignore a11y_no_static_element_interactions -->
 					<tr class="transition-colors hover:bg-[var(--surface-container-high)] {onrowclick ? 'cursor-pointer' : ''} {cls}"
-						onclick={onrowclick ? () => onrowclick(r) : null}>
+						tabindex={onrowclick ? 0 : undefined}
+						onclick={onrowclick ? () => onrowclick(r) : null}
+						onkeydown={onrowclick ? (e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onrowclick(r); } } : null}>
 						{#if row}
 							{@render row(r, i)}
 						{:else}

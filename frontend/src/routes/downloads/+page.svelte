@@ -2019,7 +2019,7 @@
 									<span class="text-[var(--text-muted)] text-xs ml-2">({entry.reason})</span>
 								{/if}
 							</div>
-							<button onclick={() => removeBlacklistEntry(entry.id)}
+							<button aria-label="Remove from blacklist" onclick={() => removeBlacklistEntry(entry.id)}
 								class="text-[var(--text-disabled)] hover:text-red-400 transition-colors">
 								<Trash2 class="w-3.5 h-3.5" />
 							</button>

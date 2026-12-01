@@ -58,12 +58,12 @@
 			{#each [[data.play_count, 'plays'], [data.skip_count, 'net skips', 'Skips minus full listens since the last reset'], [ago(data.last_played), 'last played'], [data.first_played ? ago(data.first_played) : '—', 'first play']] as [v, l, t]}
 				<div title={t || ''}>
 					<p class="text-base font-semibold text-[var(--text-primary)] tabular-nums leading-tight">{v}</p>
-					<p class="text-[10px] text-[var(--text-muted)]">{l}</p>
+					<p class="text-[11px] text-[var(--text-muted)]">{l}</p>
 				</div>
 			{/each}
 		</div>
 
-		<p class="mt-3 text-[10px] uppercase tracking-wide text-[var(--text-muted)]">Plays per month</p>
+		<p class="mt-3 text-[11px] uppercase tracking-wide text-[var(--text-muted)]">Plays per month</p>
 		<svg viewBox="0 0 240 64" class="w-full h-16" role="img" aria-label="Plays per month over the last year">
 			<line x1="4" x2="236" y1="48.5" y2="48.5" stroke="var(--border-subtle)" />
 			<path d={spark.area} fill="rgba(34,211,238,0.15)" />
@@ -75,7 +75,7 @@
 		</svg>
 
 		{#if srcTotal}
-			<p class="mt-2 text-[10px] uppercase tracking-wide text-[var(--text-muted)]">Played on</p>
+			<p class="mt-2 text-[11px] uppercase tracking-wide text-[var(--text-muted)]">Played on</p>
 			<div class="flex h-2 rounded overflow-hidden mt-1">
 				{#each sources as [s, n], k}<span style="width:{(n / srcTotal) * 100}%; background:{SRC_COLORS[k % SRC_COLORS.length]}" title="{sourceLabel(s)}: {n}"></span>{/each}
 			</div>
@@ -85,7 +85,7 @@
 		{/if}
 
 		<div class="flex items-center justify-between mt-3">
-			<p class="text-[10px] uppercase tracking-wide text-[var(--text-muted)]">After this you usually play</p>
+			<p class="text-[11px] uppercase tracking-wide text-[var(--text-muted)]">After this you usually play</p>
 			{#if onselect && data.after.length}
 				<button onclick={() => onselect([data.track_id, ...data.after.map((a) => a.track_id)], `After ${data.title}`)}
 					class="flex items-center gap-1 text-[#22d3ee] hover:underline"><ListChecks class="w-3.5 h-3.5" /> Select</button>
@@ -98,7 +98,7 @@
 					<li>
 						<button onclick={() => onpick?.(a.track_id)} disabled={!onpick}
 							class="w-full grid grid-cols-[1fr_72px_24px] items-center gap-2 text-left rounded px-1 py-0.5 hover:bg-[var(--surface-container-high)] disabled:hover:bg-transparent">
-							<span class="min-w-0"><span class="block truncate text-[var(--text-primary)]">{a.title}</span><span class="block truncate text-[10px] text-[var(--text-muted)]">{a.artist || 'Unknown'}</span></span>
+							<span class="min-w-0"><span class="block truncate text-[var(--text-primary)]">{a.title}</span><span class="block truncate text-[11px] text-[var(--text-muted)]">{a.artist || 'Unknown'}</span></span>
 							<span class="h-1.5 rounded bg-[#22d3ee]/70" style="width:{(a.count / mx) * 100}%"></span>
 							<span class="tabular-nums text-[var(--text-muted)] text-right">{a.count}×</span>
 						</button>

@@ -136,7 +136,7 @@
 	{#snippet body()}
 		<div class="flex items-center gap-1.5 min-w-0">
 			<span class="w-2 h-2 rounded-full flex-shrink-0" style="background: {dot}"></span>
-			<span class="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] truncate">{label}</span>
+			<span class="text-[11px] font-mono uppercase tracking-wider text-[var(--text-muted)] truncate">{label}</span>
 		</div>
 		<p class="mt-1 text-2xl font-bold tabular-nums tracking-tight truncate {toneValue[tone] || toneValue.default}">{value}</p>
 		<p class="text-xs text-[var(--text-muted)] whitespace-normal line-clamp-2 min-h-4">{@render detail()}</p>

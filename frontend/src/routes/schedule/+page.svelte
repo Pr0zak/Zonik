@@ -1,6 +1,5 @@
 <script>
 	import { onMount } from 'svelte';
-	import { goto } from '$app/navigation';
 	import { Clock, ExternalLink, Music, AudioWaveform, Compass, ListMusic, Settings, AlertTriangle } from 'lucide-svelte';
 	import PageHeader from '../../components/ui/PageHeader.svelte';
 	import Card from '../../components/ui/Card.svelte';
@@ -106,9 +105,7 @@
 				{@const groupTasks = group.tasks.map(name => taskMap[name]).filter(Boolean)}
 				{#if groupTasks.length > 0}
 					<Card padding="p-0" hover>
-						<!-- svelte-ignore a11y_click_events_have_key_events -->
-						<!-- svelte-ignore a11y_no_static_element_interactions -->
-						<div onclick={() => goto(group.href)} class="cursor-pointer h-full flex flex-col">
+						<a href={group.href} class="h-full flex flex-col rounded-lg">
 							<div class="flex items-center gap-3 px-4 pt-4 pb-2">
 								<div class="w-8 h-8 rounded-lg flex items-center justify-center" style="background: color-mix(in srgb, {group.color} 15%, transparent)">
 									<group.icon class="w-4 h-4" style="color: {group.color}" />
@@ -138,7 +135,7 @@
 									{/each}
 								</div>
 							</div>
-						</div>
+						</a>
 					</Card>
 				{/if}
 			{/each}

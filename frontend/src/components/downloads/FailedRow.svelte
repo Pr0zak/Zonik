@@ -129,7 +129,7 @@
 
 	<div class="min-w-0 flex items-center gap-2 max-md:col-start-2 max-md:row-start-1 max-md:flex-wrap max-md:gap-y-1">
 		<span class="font-medium truncate min-w-0 max-md:whitespace-normal {selected ? 'text-sky-400' : 'text-[var(--text-primary)]'}" title={title}>{title}</span>
-		<span class="px-1.5 py-0.5 rounded bg-[var(--surface-container-high)] text-[var(--text-muted)] text-[10px] font-medium flex-shrink-0 whitespace-nowrap">{sourceLabel(row?.card)}</span>
+		<span class="px-1.5 py-0.5 rounded bg-[var(--surface-container-high)] text-[var(--text-muted)] text-[11px] font-medium flex-shrink-0 whitespace-nowrap">{sourceLabel(row?.card)}</span>
 	</div>
 
 	<p class="min-w-0 whitespace-normal text-[11px] leading-4 text-[var(--text-secondary)] max-md:col-start-2 max-md:row-start-2">

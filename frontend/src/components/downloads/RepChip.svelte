@@ -18,6 +18,6 @@
 </script>
 
 {#if known}
-	<span class="font-mono text-[10px] leading-4 px-1 rounded bg-[var(--surface-container-high)] flex-shrink-0 {tone} {className}"
+	<span class="font-mono text-[11px] leading-4 px-1 rounded bg-[var(--surface-container-high)] flex-shrink-0 {tone} {className}"
 		title="{s ?? 0} good, {f ?? 0} failed transfers with this peer">{s ?? 0}/{f ?? 0}</span>
 {/if}

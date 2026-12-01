@@ -229,7 +229,7 @@
 			</p>
 		{:else if job}
 			<p class="text-xs leading-[1.125rem] text-[var(--text-muted)] mt-1 mb-4 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-				<span class="inline-flex items-center rounded-full px-1.5 text-[10px] leading-4 font-medium bg-[var(--surface-container-high)] text-[var(--text-secondary)]">{sourceLabel(card)}</span>
+				<span class="inline-flex items-center rounded-full px-1.5 text-[11px] leading-4 font-medium bg-[var(--surface-container-high)] text-[var(--text-secondary)]">{sourceLabel(card)}</span>
 				{#each meta as m}
 					<span aria-hidden="true">·</span><span>{m}</span>
 				{/each}

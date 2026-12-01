@@ -17,7 +17,7 @@
 <div class="inline-flex items-center gap-0.5" role="group" aria-label="Rating">
 	{#each [1, 2, 3, 4, 5] as star}
 		{@const filled = star <= (hovered >= 0 ? hovered : rating)}
-		<button
+		<button aria-label={`${star} star${star > 1 ? "s" : ""}`} aria-pressed={star <= rating}
 			onclick={() => handleClick(star)}
 			onmouseenter={() => { if (onrate) hovered = star; }}
 			onmouseleave={() => hovered = -1}

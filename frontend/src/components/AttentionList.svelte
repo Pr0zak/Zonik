@@ -132,7 +132,7 @@
 
 			<div class="flex items-center gap-3 border-t border-[var(--border-subtle)] px-4 py-1.5 text-xs text-[var(--text-muted)]">
 				{#if jobs24}
-					<span class="font-mono uppercase tracking-wider text-[10px] whitespace-nowrap">Jobs 24h</span>
+					<span class="font-mono uppercase tracking-wider text-[11px] whitespace-nowrap">Jobs 24h</span>
 					<div class="flex items-end gap-px h-4 w-24 sm:w-40 flex-shrink-0" role="img"
 						aria-label="Jobs started per hour over the last 24 hours">
 						{#each jobs24.bars as b}

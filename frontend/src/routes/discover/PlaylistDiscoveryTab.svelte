@@ -248,7 +248,7 @@
 					<div class="flex flex-col items-end flex-shrink-0">
 						<span class="text-xs font-mono {pl.ai_score >= 0.7 ? 'text-emerald-400' : pl.ai_score >= 0.4 ? 'text-amber-400' : 'text-[var(--text-muted)]'}">{Math.round(pl.ai_score * 100)}%</span>
 						{#if pl.ai_reason}
-							<span class="text-[9px] text-[var(--text-disabled)] max-w-28 truncate" title={pl.ai_reason}>{pl.ai_reason}</span>
+							<span class="text-[11px] text-[var(--text-disabled)] max-w-28 truncate" title={pl.ai_reason}>{pl.ai_reason}</span>
 						{/if}
 					</div>
 				{:else}
@@ -324,7 +324,7 @@
 								<td class="px-4 py-3 text-[var(--text-disabled)] font-mono text-xs">{i + 1}</td>
 								<td class="px-4 py-3">
 									<div class="flex items-center gap-3">
-										<button onclick={() => playPreview(art?.preview, tKey)}
+										<button aria-label="Play preview" onclick={() => playPreview(art?.preview, tKey)}
 											class="relative w-8 h-8 rounded overflow-hidden flex-shrink-0 group" disabled={!art?.preview}>
 											{#if art?.image}
 												<img src={art.image} alt="" class="w-full h-full object-cover" />

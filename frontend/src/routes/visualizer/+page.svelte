@@ -301,7 +301,7 @@
 					<button class="block w-full aspect-video bg-black relative group" onclick={() => (enlarged = e)} title="Show larger">
 						<canvas width="320" height="180" class="w-full h-full block" use:preview={e.id}></canvas>
 						{#if st?.fps != null}
-							<span class="absolute top-1.5 right-1.5 text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-black/70 backdrop-blur-sm {st.fps < LOW_FPS ? 'text-red-400' : 'text-emerald-400'}">
+							<span class="absolute top-1.5 right-1.5 text-[11px] font-mono font-semibold px-1.5 py-0.5 rounded bg-black/70 backdrop-blur-sm {st.fps < LOW_FPS ? 'text-red-400' : 'text-emerald-400'}">
 								{st.fps} fps
 							</span>
 						{/if}

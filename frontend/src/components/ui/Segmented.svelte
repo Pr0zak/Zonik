@@ -32,7 +32,7 @@
 			type="button"
 			aria-pressed={isActive}
 			onclick={() => { if (!isActive) onchange?.(opt.value); }}
-			class="{sizeClass} rounded-md font-medium whitespace-nowrap transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/50
+			class="{sizeClass} rounded-md font-medium whitespace-nowrap transition-all duration-150
 				{isActive ? 'bg-[var(--surface-container-high)] text-[var(--text-primary)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"
 		>
 			{opt.label}{#if opt.count != null}<span class="ml-1 font-mono text-[11px] text-[var(--text-muted)]">{Number(opt.count).toLocaleString()}</span>{/if}

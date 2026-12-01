@@ -101,12 +101,12 @@
 				placeholder-[var(--text-disabled)] focus:outline-none focus:border-[var(--border-focus)] focus:ring-1 focus:ring-[var(--color-primary)]/15 ghost-border-focus transition-all"
 		/>
 		{#if query}
-			<button onclick={() => { query = ''; showResults = false; }}
+			<button aria-label="Clear search" onclick={() => { query = ''; showResults = false; }}
 				class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-disabled)] hover:text-[var(--text-muted)] transition-colors">
 				<X class="w-3.5 h-3.5" />
 			</button>
 		{:else}
-			<kbd class="hidden sm:inline-flex items-center justify-center absolute right-2.5 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[10px] font-mono text-[var(--text-disabled)] bg-[var(--surface-container)] rounded border border-white/[0.06] pointer-events-none">/</kbd>
+			<kbd class="hidden sm:inline-flex items-center justify-center absolute right-2.5 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[11px] font-mono text-[var(--text-disabled)] bg-[var(--surface-container)] rounded border border-white/[0.06] pointer-events-none">/</kbd>
 		{/if}
 	</div>
 
@@ -145,7 +145,7 @@
 			<div class="absolute top-full right-0 mt-1 w-[calc(100vw-2rem)] sm:w-80 glass rounded-lg shadow-float z-50 overflow-hidden animate-fade-slide-in">
 				<div class="px-3 py-2 flex items-center justify-between">
 					<span class="text-xs font-medium text-[var(--text-primary)] uppercase tracking-wider">Activity</span>
-					<button onclick={() => showNotifications = false} class="text-[var(--text-disabled)] hover:text-[var(--text-muted)]">
+					<button aria-label="Close notifications" onclick={() => showNotifications = false} class="text-[var(--text-disabled)] hover:text-[var(--text-muted)]">
 						<X class="w-3.5 h-3.5" />
 					</button>
 				</div>

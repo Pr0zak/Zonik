@@ -48,7 +48,7 @@
 		{:else}
 			<span class="w-2 h-2 rounded-full flex-shrink-0" style="background: {color}"></span>
 		{/if}
-		<span class="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] truncate">{label}</span>
+		<span class="text-[11px] font-mono uppercase tracking-wider text-[var(--text-muted)] truncate">{label}</span>
 	</div>
 	<p class="mt-1 text-2xl font-bold tabular-nums tracking-tight truncate {toneValue[tone] || toneValue.default}">{value}</p>
 	{#if detail}

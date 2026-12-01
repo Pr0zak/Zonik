@@ -285,9 +285,9 @@
 								<span class="text-xs text-[var(--text-muted)] truncate block">{t.artist || 'Unknown'}</span>
 							</span>
 							{#if i === 0}
-								<span class="text-[10px] uppercase tracking-wide font-medium px-1.5 py-0.5 rounded shrink-0" style="background:{ACCENT}22; color:{ACCENT}">Start</span>
+								<span class="text-[11px] uppercase tracking-wide font-medium px-1.5 py-0.5 rounded shrink-0" style="background:{ACCENT}22; color:{ACCENT}">Start</span>
 							{:else if i === path.length - 1}
-								<span class="text-[10px] uppercase tracking-wide font-medium px-1.5 py-0.5 rounded shrink-0" style="background:{ACCENT}22; color:{ACCENT}">End</span>
+								<span class="text-[11px] uppercase tracking-wide font-medium px-1.5 py-0.5 rounded shrink-0" style="background:{ACCENT}22; color:{ACCENT}">End</span>
 							{/if}
 							<Play class="w-4 h-4 text-[var(--text-muted)] group-hover:text-[var(--text-primary)] shrink-0" />
 						</button>

@@ -538,7 +538,7 @@
 		<nav aria-label="Settings sections"
 			class="md:sticky md:top-0 flex md:flex-col gap-1 overflow-x-auto md:overflow-visible bg-[var(--surface-container-low)] p-2 rounded-xl ghost-border">
 			{#each SECTION_GROUPS as group}
-				<p class="hidden md:block px-2.5 pt-2.5 pb-1 first:pt-1 text-[10px] font-mono font-semibold uppercase tracking-widest text-[var(--text-muted)]/80">{group}</p>
+				<p class="hidden md:block px-2.5 pt-2.5 pb-1 first:pt-1 text-[11px] font-mono font-semibold uppercase tracking-widest text-[var(--text-muted)]/80">{group}</p>
 				{#each SECTIONS.filter(x => x.group === group) as sec (sec.key)}
 					{@const st = sectionStatus(sec.key)}
 					{@const isActive = activeSection === sec.key}
@@ -593,20 +593,20 @@
 
 			<div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
 				<div>
-					<label class="block text-xs text-[var(--text-muted)] mb-1.5 font-mono uppercase tracking-wider">Download Directory</label>
-					<input type="text" bind:value={services.download_dir} oninput={markDirty}
+					<label for="set-download-directory" class="block text-xs text-[var(--text-muted)] mb-1.5 font-mono uppercase tracking-wider">Download Directory</label>
+					<input id="set-download-directory" type="text" bind:value={services.download_dir} oninput={markDirty}
 						placeholder="/music/Downloads" class={inputClass} />
 				</div>
 				<div>
-					<label class="block text-xs text-[var(--text-muted)] mb-1.5 font-mono uppercase tracking-wider">Cover Art Cache</label>
-					<input type="text" bind:value={services.cover_cache_dir} oninput={markDirty}
+					<label for="set-cover-art-cache" class="block text-xs text-[var(--text-muted)] mb-1.5 font-mono uppercase tracking-wider">Cover Art Cache</label>
+					<input id="set-cover-art-cache" type="text" bind:value={services.cover_cache_dir} oninput={markDirty}
 						placeholder="/opt/zonik/cache/covers" class={inputClass} />
 				</div>
 			</div>
 
 			<div class="mt-3.5">
-				<label class="block text-xs text-[var(--text-muted)] mb-1.5 font-mono uppercase tracking-wider">File Naming Scheme</label>
-				<input type="text" bind:value={services.naming_scheme} oninput={markDirty}
+				<label for="set-file-naming-scheme" class="block text-xs text-[var(--text-muted)] mb-1.5 font-mono uppercase tracking-wider">File Naming Scheme</label>
+				<input id="set-file-naming-scheme" type="text" bind:value={services.naming_scheme} oninput={markDirty}
 					placeholder={'{artist}/{album}/{track_number} - {title}'} class={inputClass} />
 				<p class="mt-1.5 text-xs text-[var(--text-disabled)]">
 					Variables: <code class="px-1 py-0.5 rounded bg-[var(--surface-container-high)] text-[var(--color-accent-light)]">{'{artist}'}</code>, <code class="px-1 py-0.5 rounded bg-[var(--surface-container-high)] text-[var(--color-accent-light)]">{'{album}'}</code>, <code class="px-1 py-0.5 rounded bg-[var(--surface-container-high)] text-[var(--color-accent-light)]">{'{track_number}'}</code>, <code class="px-1 py-0.5 rounded bg-[var(--surface-container-high)] text-[var(--color-accent-light)]">{'{title}'}</code> — used by Rename &amp; Sort
@@ -649,16 +649,16 @@
 
 			<div class="grid grid-cols-1 md:grid-cols-3 gap-3">
 				<div>
-					<label class="block text-xs text-[var(--text-muted)] mb-1">Username</label>
-					<input type="text" bind:value={services.slsk_username} oninput={markDirty}
+					<label for="set-username" class="block text-xs text-[var(--text-muted)] mb-1">Username</label>
+					<input id="set-username" type="text" bind:value={services.slsk_username} oninput={markDirty}
 						placeholder="Soulseek username" class={inputClass} />
 				</div>
 				<div>
-					<label class="block text-xs text-[var(--text-muted)] mb-1">Password</label>
+					<label for="set-password" class="block text-xs text-[var(--text-muted)] mb-1">Password</label>
 					<div class="relative">
-						<input type={showField.slsk_pass ? 'text' : 'password'} bind:value={services.slsk_password} oninput={markDirty}
+						<input id="set-password" type={showField.slsk_pass ? 'text' : 'password'} bind:value={services.slsk_password} oninput={markDirty}
 							placeholder={services.has_slsk_password ? SECRET_SET : 'Soulseek password'} class="{inputClass} pr-8" />
-						<button type="button" onclick={() => toggleField('slsk_pass')}
+						<button aria-label="Show value" aria-pressed={!!showField.slsk_pass} type="button" onclick={() => toggleField('slsk_pass')}
 							class="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-disabled)] hover:text-[var(--text-secondary)] transition-colors">
 							{#if showField.slsk_pass}
 								<EyeOff class="w-4 h-4" />
@@ -669,8 +669,8 @@
 					</div>
 				</div>
 				<div>
-					<label class="block text-xs text-[var(--text-muted)] mb-1">Listen Port</label>
-					<input type="number" bind:value={services.slsk_listen_port} oninput={markDirty}
+					<label for="set-listen-port" class="block text-xs text-[var(--text-muted)] mb-1">Listen Port</label>
+					<input id="set-listen-port" type="number" bind:value={services.slsk_listen_port} oninput={markDirty}
 						placeholder="2234" class={inputClass} />
 				</div>
 			</div>
@@ -679,8 +679,8 @@
 
 			<div class="grid grid-cols-1 md:grid-cols-3 gap-3">
 				<div>
-					<label class="block text-xs text-[var(--text-muted)] mb-1">Download Queue</label>
-					<select bind:value={services.slsk_max_concurrent_downloads} onchange={markDirty} class={inputClass}>
+					<label for="set-download-queue" class="block text-xs text-[var(--text-muted)] mb-1">Download Queue</label>
+					<select id="set-download-queue" bind:value={services.slsk_max_concurrent_downloads} onchange={markDirty} class={inputClass}>
 						<option value={1}>1 at a time</option>
 						<option value={2}>2 concurrent</option>
 						<option value={3}>3 concurrent</option>
@@ -691,8 +691,8 @@
 					</select>
 				</div>
 				<div>
-					<label class="block text-xs text-[var(--text-muted)] mb-1">Sources per Track</label>
-					<select bind:value={services.slsk_parallel_sources} onchange={markDirty} class={inputClass}>
+					<label for="set-sources-per-track" class="block text-xs text-[var(--text-muted)] mb-1">Sources per Track</label>
+					<select id="set-sources-per-track" bind:value={services.slsk_parallel_sources} onchange={markDirty} class={inputClass}>
 						<option value={1}>1 (sequential)</option>
 						<option value={2}>2 sources</option>
 						<option value={3}>3 sources</option>
@@ -701,8 +701,8 @@
 					</select>
 				</div>
 				<div>
-					<label class="block text-xs text-[var(--text-muted)] mb-1">Source Strategy</label>
-					<select bind:value={services.slsk_source_strategy} onchange={markDirty} class={inputClass}>
+					<label for="set-source-strategy" class="block text-xs text-[var(--text-muted)] mb-1">Source Strategy</label>
+					<select id="set-source-strategy" bind:value={services.slsk_source_strategy} onchange={markDirty} class={inputClass}>
 						<option value="first">First completed</option>
 						<option value="best">Best quality</option>
 					</select>
@@ -737,11 +737,11 @@
 					{ key: 'lastfm_secret', bind: 'lastfm_write_api_secret', label: 'Write API Secret', placeholder: 'Write API secret' },
 				] as field}
 					<div>
-						<label class="block text-xs text-[var(--text-muted)] mb-1">{field.label}</label>
+						<label for="set-{field.key}" class="block text-xs text-[var(--text-muted)] mb-1">{field.label}</label>
 						<div class="relative">
-							<input type={showField[field.key] ? 'text' : 'password'} bind:value={services[field.bind]} oninput={markDirty}
+							<input id="set-{field.key}" type={showField[field.key] ? 'text' : 'password'} bind:value={services[field.bind]} oninput={markDirty}
 								placeholder={services['has_' + field.bind] ? SECRET_SET : field.placeholder} class="{inputClass} pr-8" />
-							<button type="button" onclick={() => toggleField(field.key)}
+							<button aria-label="Show value" aria-pressed={!!showField[field.key]} type="button" onclick={() => toggleField(field.key)}
 								class="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-disabled)] hover:text-[var(--text-secondary)] transition-colors">
 								{#if showField[field.key]}
 									<EyeOff class="w-4 h-4" />
@@ -819,16 +819,16 @@
 			{#if services.lidarr_enabled}
 				<div class="grid grid-cols-1 md:grid-cols-2 gap-3">
 					<div>
-						<label class="block text-xs text-[var(--text-muted)] mb-1">URL</label>
-						<input type="text" bind:value={services.lidarr_url} oninput={markDirty}
+						<label for="set-url" class="block text-xs text-[var(--text-muted)] mb-1">URL</label>
+						<input id="set-url" type="text" bind:value={services.lidarr_url} oninput={markDirty}
 							placeholder="http://host:8686" class={inputClass} />
 					</div>
 					<div>
-						<label class="block text-xs text-[var(--text-muted)] mb-1">API Key</label>
+						<label for="set-api-key" class="block text-xs text-[var(--text-muted)] mb-1">API Key</label>
 						<div class="relative">
-							<input type={showField.lidarr ? 'text' : 'password'} bind:value={services.lidarr_api_key} oninput={markDirty}
+							<input id="set-api-key" type={showField.lidarr ? 'text' : 'password'} bind:value={services.lidarr_api_key} oninput={markDirty}
 								placeholder={services.has_lidarr_api_key ? SECRET_SET : 'Lidarr API key'} class="{inputClass} pr-8" />
-							<button type="button" onclick={() => toggleField('lidarr')}
+							<button aria-label="Show value" aria-pressed={!!showField.lidarr} type="button" onclick={() => toggleField('lidarr')}
 								class="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-disabled)] hover:text-[var(--text-secondary)] transition-colors">
 								{#if showField.lidarr}
 									<EyeOff class="w-4 h-4" />
@@ -858,14 +858,14 @@
 			<p class="text-xs text-[var(--text-muted)] mb-3">For importing Spotify playlists. Get credentials from <a href="https://developer.spotify.com/dashboard" target="_blank" class="text-green-400 hover:underline">Spotify Developer Dashboard</a>.</p>
 			<div class="grid grid-cols-1 md:grid-cols-2 gap-3">
 				<div>
-					<label class="block text-xs text-[var(--text-muted)] mb-1.5">Client ID</label>
-					<input type="text" bind:value={services.spotify_client_id} oninput={markDirty} placeholder="Spotify Client ID" class={inputClass} />
+					<label for="set-client-id" class="block text-xs text-[var(--text-muted)] mb-1.5">Client ID</label>
+					<input id="set-client-id" type="text" bind:value={services.spotify_client_id} oninput={markDirty} placeholder="Spotify Client ID" class={inputClass} />
 				</div>
 				<div>
-					<label class="block text-xs text-[var(--text-muted)] mb-1.5">Client Secret</label>
+					<label for="set-client-secret" class="block text-xs text-[var(--text-muted)] mb-1.5">Client Secret</label>
 					<div class="relative">
-						<input type={showField.spotify ? 'text' : 'password'} bind:value={services.spotify_client_secret} oninput={markDirty} placeholder={services.has_spotify_client_secret ? SECRET_SET : 'Spotify Client Secret'} class="{inputClass} pr-8" />
-						<button type="button" onclick={() => toggleField('spotify')}
+						<input id="set-client-secret" type={showField.spotify ? 'text' : 'password'} bind:value={services.spotify_client_secret} oninput={markDirty} placeholder={services.has_spotify_client_secret ? SECRET_SET : 'Spotify Client Secret'} class="{inputClass} pr-8" />
+						<button aria-label="Show value" aria-pressed={!!showField.spotify} type="button" onclick={() => toggleField('spotify')}
 							class="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-disabled)] hover:text-[var(--text-secondary)] transition-colors">
 							{#if showField.spotify}<EyeOff class="w-4 h-4" />{:else}<Eye class="w-4 h-4" />{/if}
 						</button>
@@ -887,10 +887,10 @@
 			</div>
 			<p class="text-xs text-[var(--text-muted)] mb-3">For importing Apple Music playlists. Requires a developer token from Apple.</p>
 			<div>
-				<label class="block text-xs text-[var(--text-muted)] mb-1.5">Developer Token</label>
+				<label for="set-developer-token" class="block text-xs text-[var(--text-muted)] mb-1.5">Developer Token</label>
 				<div class="relative">
-					<input type={showField.apple ? 'text' : 'password'} bind:value={services.apple_music_developer_token} oninput={markDirty} placeholder="Apple Music developer JWT" class="{inputClass} pr-8" />
-					<button type="button" onclick={() => toggleField('apple')}
+					<input id="set-developer-token" type={showField.apple ? 'text' : 'password'} bind:value={services.apple_music_developer_token} oninput={markDirty} placeholder="Apple Music developer JWT" class="{inputClass} pr-8" />
+					<button aria-label="Show value" aria-pressed={!!showField.apple} type="button" onclick={() => toggleField('apple')}
 						class="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-disabled)] hover:text-[var(--text-secondary)] transition-colors">
 						{#if showField.apple}<EyeOff class="w-4 h-4" />{:else}<Eye class="w-4 h-4" />{/if}
 					</button>
@@ -1013,7 +1013,7 @@
 								<code class="text-xs font-mono text-[var(--text-muted)] bg-[var(--bg-primary)] px-2 py-0.5 rounded">
 									{showField['apikey_' + user.id] ? user.subsonic_api_key : '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022'}
 								</code>
-								<button class="text-[var(--text-disabled)] hover:text-[var(--text-muted)]" onclick={() => toggleField('apikey_' + user.id)}>
+								<button aria-label="Show value" aria-pressed={!!showField['apikey_' + user.id]} class="text-[var(--text-disabled)] hover:text-[var(--text-muted)]" onclick={() => toggleField('apikey_' + user.id)}>
 									{#if showField['apikey_' + user.id]}
 										<EyeOff class="w-3 h-3" />
 									{:else}
@@ -1075,13 +1075,13 @@
 			<div class="space-y-3">
 				<div class="grid grid-cols-1 md:grid-cols-2 gap-3">
 					<div>
-						<label class="block text-xs text-[var(--text-muted)] mb-1">Claude API Key</label>
+						<label for="set-claude-api-key" class="block text-xs text-[var(--text-muted)] mb-1">Claude API Key</label>
 						<div class="relative">
-							<input type={showField.claude_api_key ? 'text' : 'password'} bind:value={services.claude_api_key}
+							<input id="set-claude-api-key" type={showField.claude_api_key ? 'text' : 'password'} bind:value={services.claude_api_key}
 								oninput={() => dirty = true}
 								placeholder={services.has_claude_api_key ? SECRET_SET : 'sk-ant-...'}
 								class="{inputClass} pr-8" />
-							<button onclick={() => showField.claude_api_key = !showField.claude_api_key}
+							<button aria-label="Show value" aria-pressed={!!showField.claude_api_key} onclick={() => showField.claude_api_key = !showField.claude_api_key}
 								class="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-disabled)] hover:text-[var(--text-secondary)] transition-colors">
 								{#if showField.claude_api_key}
 									<EyeOff class="w-4 h-4" />
@@ -1092,8 +1092,8 @@
 						</div>
 					</div>
 					<div>
-						<label class="block text-xs text-[var(--text-muted)] mb-1">Model</label>
-						<select bind:value={services.claude_model} oninput={() => dirty = true}
+						<label for="set-model" class="block text-xs text-[var(--text-muted)] mb-1">Model</label>
+						<select id="set-model" bind:value={services.claude_model} oninput={() => dirty = true}
 							class={inputClass}>
 							<!-- The current models. A model saved under an id not listed here (an older
 							     or dated one) is shown as-is rather than being silently replaced by the

@@ -727,7 +727,7 @@
 				<button onclick={() => switchTab(t.id)}
 					class="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold transition-all rounded-md whitespace-nowrap
 						{isActive
-							? 'bg-[var(--color-library)] text-white shadow-sm'
+							? 'bg-[var(--color-library)] text-[var(--on-fill)] shadow-sm'
 							: 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'}">
 					<Icon class="w-3.5 h-3.5" />
 					{t.label}
@@ -739,7 +739,7 @@
 		{#if filterArtistId}
 			<span class="inline-flex items-center gap-1 bg-[var(--surface-container-high)] text-xs text-[var(--text-body)] ghost-border rounded-md px-2.5 py-1">
 				Artist: {filterArtistName}
-				<button onclick={() => { filterArtistId = ''; filterArtistName = ''; offset = 0; loadData(); }} class="text-[var(--text-muted)] hover:text-white ml-0.5">
+				<button aria-label="Clear artist filter" onclick={() => { filterArtistId = ''; filterArtistName = ''; offset = 0; loadData(); }} class="text-[var(--text-muted)] hover:text-white ml-0.5">
 					<X class="w-3 h-3" />
 				</button>
 			</span>
@@ -747,7 +747,7 @@
 		{#if filterAlbumId}
 			<span class="inline-flex items-center gap-1 bg-[var(--surface-container-high)] text-xs text-[var(--text-body)] ghost-border rounded-md px-2.5 py-1">
 				Album: {filterAlbumName}
-				<button onclick={() => { filterAlbumId = ''; filterAlbumName = ''; offset = 0; loadData(); }} class="text-[var(--text-muted)] hover:text-white ml-0.5">
+				<button aria-label="Clear album filter" onclick={() => { filterAlbumId = ''; filterAlbumName = ''; offset = 0; loadData(); }} class="text-[var(--text-muted)] hover:text-white ml-0.5">
 					<X class="w-3 h-3" />
 				</button>
 			</span>
@@ -755,7 +755,7 @@
 		{#if flaggedFilter}
 			<span class="inline-flex items-center gap-1 bg-red-500/15 text-xs text-red-400 border border-red-500/30 rounded-md px-2.5 py-1">
 				<Trash2 class="w-3 h-3" /> Flagged for Deletion
-				<button onclick={() => { flaggedFilter = false; offset = 0; loadData(); }} class="text-red-400/60 hover:text-red-300 ml-0.5">
+				<button aria-label="Clear flagged filter" onclick={() => { flaggedFilter = false; offset = 0; loadData(); }} class="text-red-400/60 hover:text-red-300 ml-0.5">
 					<X class="w-3 h-3" />
 				</button>
 			</span>
@@ -900,13 +900,13 @@
 											onerror={(e) => { e.currentTarget.style.display = 'none'; }} />
 									{/if}
 									<div class="absolute inset-0 bg-black/0 group-hover:bg-black/45 transition-colors flex items-center justify-center">
-										<div class="w-11 h-11 rounded-full bg-[var(--color-library)]/90 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 scale-90 group-hover:scale-100 transition-all shadow-lg">
+										<div class="w-11 h-11 rounded-full bg-[var(--color-library)]/90 text-[var(--on-fill)] flex items-center justify-center opacity-0 group-hover:opacity-100 scale-90 group-hover:scale-100 transition-all shadow-lg">
 											<Play class="w-5 h-5 ml-0.5" fill="currentColor" />
 										</div>
 									</div>
 									{#if track.format}
 										<div class="absolute top-1.5 right-1.5">
-											<span class="text-[9px] font-mono font-bold uppercase px-1.5 py-0.5 rounded bg-black/70 backdrop-blur-sm text-white/90 border border-white/10">{track.format}</span>
+											<span class="text-[11px] font-mono font-bold uppercase px-1.5 py-0.5 rounded bg-black/70 backdrop-blur-sm text-white/90 border border-white/10">{track.format}</span>
 										</div>
 									{/if}
 									{#if !track.analyzed}
@@ -928,11 +928,11 @@
 							</button>
 							<div class="flex items-center justify-between gap-1">
 								<p class="text-sm font-medium text-[var(--text-primary)] truncate flex-1">{track.title}</p>
-								<button onclick={(e) => toggleFav('track', track.id, e)}
+								<button aria-label="Favorite" aria-pressed={favTrackIds.has(track.id)} onclick={(e) => toggleFav('track', track.id, e)}
 									class="p-0.5 flex-shrink-0 transition-colors {favTrackIds.has(track.id) ? 'text-red-400' : 'text-[var(--text-disabled)] hover:text-red-400'}">
 									<Heart class="w-3.5 h-3.5" fill={favTrackIds.has(track.id) ? 'currentColor' : 'none'} />
 								</button>
-								<button onclick={(e) => openMenu(track, e)}
+								<button aria-label="More actions" onclick={(e) => openMenu(track, e)}
 									class="p-0.5 flex-shrink-0 text-[var(--text-disabled)] hover:text-[var(--text-primary)] transition-colors">
 									<MoreVertical class="w-3.5 h-3.5" />
 								</button>
@@ -944,7 +944,7 @@
 							{#if trackMoods[track.id]}
 								<div class="flex gap-1 flex-wrap mt-0.5">
 									{#each trackMoods[track.id].moods?.slice(0, 2) || [] as mood}
-										<span class="text-[9px] px-1.5 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30">{mood}</span>
+										<span class="text-[11px] px-1.5 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30">{mood}</span>
 									{/each}
 								</div>
 							{/if}
@@ -980,17 +980,17 @@
 								</div>
 								<div class="flex items-center gap-1 flex-shrink-0">
 									{#if track.format}
-										<FormatBadge format={track.format} class="text-[9px]" />
+										<FormatBadge format={track.format} class="text-[11px]" />
 									{/if}
 									<span class="text-xs text-[var(--text-muted)] font-mono w-10 text-right">{formatDuration(track.duration)}</span>
 								</div>
 							</button>
 							<div class="flex items-center justify-end gap-0 -mt-1 pr-1">
-								<button onclick={(e) => { e.stopPropagation(); toggleFav('track', track.id, e); }}
+								<button aria-label="Favorite" aria-pressed={favTrackIds.has(track.id)} onclick={(e) => { e.stopPropagation(); toggleFav('track', track.id, e); }}
 									class="min-w-[44px] min-h-[44px] flex items-center justify-center transition-colors {favTrackIds.has(track.id) ? 'text-red-400' : 'text-[var(--text-disabled)] hover:text-red-400'}">
 									<Heart class="w-3.5 h-3.5" fill={favTrackIds.has(track.id) ? 'currentColor' : 'none'} />
 								</button>
-								<button onclick={(e) => { e.stopPropagation(); openMenu(track, e); }}
+								<button aria-label="More actions" onclick={(e) => { e.stopPropagation(); openMenu(track, e); }}
 									class="min-w-[44px] min-h-[44px] flex items-center justify-center text-[var(--text-disabled)] hover:text-[var(--text-primary)] transition-colors">
 									<MoreVertical class="w-3.5 h-3.5" />
 								</button>
@@ -1107,11 +1107,11 @@
 							{/if}
 							<td class="px-3 py-2 w-20">
 								<div class="flex items-center gap-0.5">
-									<button onclick={(e) => toggleFav('track', track.id, e)}
+									<button aria-label="Favorite" aria-pressed={favTrackIds.has(track.id)} onclick={(e) => toggleFav('track', track.id, e)}
 										class="min-w-[44px] min-h-[44px] flex items-center justify-center transition-colors {favTrackIds.has(track.id) ? 'text-red-400' : 'text-[var(--text-disabled)] hover:text-red-400'}">
 										<Heart class="w-3.5 h-3.5" fill={favTrackIds.has(track.id) ? 'currentColor' : 'none'} />
 									</button>
-									<button onclick={(e) => openMenu(track, e)}
+									<button aria-label="More actions" onclick={(e) => openMenu(track, e)}
 										class="min-w-[44px] min-h-[44px] flex items-center justify-center text-[var(--text-disabled)] hover:text-[var(--text-primary)] transition-colors">
 										<MoreVertical class="w-3.5 h-3.5" />
 									</button>
@@ -1201,11 +1201,11 @@
 									<span class="text-xs text-[var(--text-muted)] font-mono">{formatDuration(track.duration)}</span>
 								</button>
 								<div class="flex items-center gap-0.5">
-									<button onclick={(e) => toggleFav('track', track.id, e)}
+									<button aria-label="Favorite" aria-pressed={favTrackIds.has(track.id)} onclick={(e) => toggleFav('track', track.id, e)}
 										class="p-1 transition-colors {favTrackIds.has(track.id) ? 'text-red-400' : 'text-[var(--text-disabled)] hover:text-red-400'}">
 										<Heart class="w-3.5 h-3.5" fill={favTrackIds.has(track.id) ? 'currentColor' : 'none'} />
 									</button>
-									<button onclick={(e) => openMenu(track, e)}
+									<button aria-label="More actions" onclick={(e) => openMenu(track, e)}
 										class="p-1 text-[var(--text-disabled)] hover:text-[var(--text-primary)] transition-colors">
 										<MoreVertical class="w-3.5 h-3.5" />
 									</button>
@@ -1244,7 +1244,7 @@
 							</button>
 							<div class="flex items-center justify-center gap-1">
 								<p class="text-sm font-medium text-[var(--text-primary)] truncate">{artist.name}</p>
-								<button onclick={(e) => toggleFav('artist', artist.id, e)}
+								<button aria-label="Favorite" aria-pressed={favArtistIds.has(artist.id)} onclick={(e) => toggleFav('artist', artist.id, e)}
 									class="p-0.5 flex-shrink-0 transition-colors {favArtistIds.has(artist.id) ? 'text-red-400' : 'text-[var(--text-disabled)] hover:text-red-400'}">
 									<Heart class="w-3 h-3" fill={favArtistIds.has(artist.id) ? 'currentColor' : 'none'} />
 								</button>
@@ -1271,7 +1271,7 @@
 									</div>
 									<span class="text-xs text-[var(--text-muted)] font-mono">{artist.track_count} tracks</span>
 								</button>
-								<button onclick={(e) => toggleFav('artist', artist.id, e)}
+								<button aria-label="Favorite" aria-pressed={favArtistIds.has(artist.id)} onclick={(e) => toggleFav('artist', artist.id, e)}
 									class="p-1 flex-shrink-0 transition-colors {favArtistIds.has(artist.id) ? 'text-red-400' : 'text-[var(--text-disabled)] hover:text-red-400'}">
 									<Heart class="w-3.5 h-3.5" fill={favArtistIds.has(artist.id) ? 'currentColor' : 'none'} />
 								</button>
@@ -1315,14 +1315,14 @@
 									<div class="absolute inset-0 bg-black/0 group-hover:bg-black/30 transition-colors"></div>
 									{#if album.year}
 										<div class="absolute top-1.5 right-1.5">
-											<span class="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-black/60 text-white/80">{album.year}</span>
+											<span class="text-[11px] font-mono font-bold px-1.5 py-0.5 rounded bg-black/60 text-white/80">{album.year}</span>
 										</div>
 									{/if}
 								</div>
 							</button>
 							<div class="flex items-center justify-between">
 								<p class="text-sm font-medium text-[var(--text-primary)] truncate flex-1">{album.title}</p>
-								<button onclick={(e) => toggleFav('album', album.id, e)}
+								<button aria-label="Favorite" aria-pressed={favAlbumIds.has(album.id)} onclick={(e) => toggleFav('album', album.id, e)}
 									class="p-0.5 flex-shrink-0 transition-colors {favAlbumIds.has(album.id) ? 'text-red-400' : 'text-[var(--text-disabled)] hover:text-red-400'}">
 									<Heart class="w-3.5 h-3.5" fill={favAlbumIds.has(album.id) ? 'currentColor' : 'none'} />
 								</button>
@@ -1353,7 +1353,7 @@
 										<p class="text-xs text-[var(--text-disabled)]">{album.track_count} tracks</p>
 									</div>
 								</button>
-								<button onclick={(e) => toggleFav('album', album.id, e)}
+								<button aria-label="Favorite" aria-pressed={favAlbumIds.has(album.id)} onclick={(e) => toggleFav('album', album.id, e)}
 									class="p-1 flex-shrink-0 transition-colors {favAlbumIds.has(album.id) ? 'text-red-400' : 'text-[var(--text-disabled)] hover:text-red-400'}">
 									<Heart class="w-3.5 h-3.5" fill={favAlbumIds.has(album.id) ? 'currentColor' : 'none'} />
 								</button>
@@ -1419,27 +1419,27 @@
 	{#snippet children()}
 		<div class="space-y-3">
 			<div>
-				<label class="block text-xs text-[var(--text-muted)] mb-1">Title</label>
-				<input type="text" bind:value={editForm.title}
+				<label for="lib-edit-title" class="block text-xs text-[var(--text-muted)] mb-1">Title</label>
+				<input id="lib-edit-title" type="text" bind:value={editForm.title}
 					class="w-full bg-[var(--surface-lowest)] ghost-border rounded-md px-3 py-2 text-sm
 						focus:outline-none focus:ring-1 focus:border-[var(--color-accent)]/50 focus:ring-[var(--color-accent)]/20" />
 			</div>
 			<div class="grid grid-cols-3 gap-3">
 				<div>
-					<label class="block text-xs text-[var(--text-muted)] mb-1">Genre</label>
-					<input type="text" bind:value={editForm.genre}
+					<label for="lib-edit-genre" class="block text-xs text-[var(--text-muted)] mb-1">Genre</label>
+					<input id="lib-edit-genre" type="text" bind:value={editForm.genre}
 						class="w-full bg-[var(--surface-lowest)] ghost-border rounded-md px-3 py-2 text-sm
 							focus:outline-none focus:ring-1 focus:border-[var(--color-accent)]/50 focus:ring-[var(--color-accent)]/20" />
 				</div>
 				<div>
-					<label class="block text-xs text-[var(--text-muted)] mb-1">Year</label>
-					<input type="number" bind:value={editForm.year}
+					<label for="lib-edit-year" class="block text-xs text-[var(--text-muted)] mb-1">Year</label>
+					<input id="lib-edit-year" type="number" bind:value={editForm.year}
 						class="w-full bg-[var(--surface-lowest)] ghost-border rounded-md px-3 py-2 text-sm
 							focus:outline-none focus:ring-1 focus:border-[var(--color-accent)]/50 focus:ring-[var(--color-accent)]/20" />
 				</div>
 				<div>
-					<label class="block text-xs text-[var(--text-muted)] mb-1">Track #</label>
-					<input type="number" bind:value={editForm.track_number}
+					<label for="lib-edit-track" class="block text-xs text-[var(--text-muted)] mb-1">Track #</label>
+					<input id="lib-edit-track" type="number" bind:value={editForm.track_number}
 						class="w-full bg-[var(--surface-lowest)] ghost-border rounded-md px-3 py-2 text-sm
 							focus:outline-none focus:ring-1 focus:border-[var(--color-accent)]/50 focus:ring-[var(--color-accent)]/20" />
 				</div>
@@ -1504,7 +1504,7 @@
 		<div class="flex gap-1 mb-4">
 			<button onclick={() => switchSimilarTab('lastfm')}
 				class="px-3 py-1 rounded-md text-xs font-medium transition-colors
-					{similarTab === 'lastfm' ? 'bg-[var(--color-accent)] text-white' : 'bg-[var(--surface-container-high)] text-[var(--text-secondary)] hover:text-white'}">
+					{similarTab === 'lastfm' ? 'bg-[var(--color-accent)] text-[var(--on-fill)]' : 'bg-[var(--surface-container-high)] text-[var(--text-secondary)] hover:text-white'}">
 				Last.fm
 			</button>
 			<button onclick={() => switchSimilarTab('vibe')}

@@ -316,9 +316,9 @@
 
 			<!-- URL import -->
 			<div class="mb-4">
-				<label class="block text-xs text-[var(--text-muted)] mb-1.5">Paste a Spotify, Apple Music, or Deezer playlist URL</label>
+				<label for="pl-paste-a-spotify-apple-mu" class="block text-xs text-[var(--text-muted)] mb-1.5">Paste a Spotify, Apple Music, or Deezer playlist URL</label>
 				<div class="flex gap-2">
-					<input type="text" bind:value={importUrl} placeholder="https://open.spotify.com/playlist/..." class="{inputClass} flex-1"
+					<input id="pl-paste-a-spotify-apple-mu" type="text" bind:value={importUrl} placeholder="https://open.spotify.com/playlist/..." class="{inputClass} flex-1"
 						onkeydown={(e) => { if (e.key === 'Enter') fetchExternalPlaylist(); }} />
 					<Button variant="primary" size="sm" loading={importFetching} onclick={fetchExternalPlaylist} disabled={!importUrl.trim()}>
 						Fetch
@@ -328,9 +328,9 @@
 
 			<!-- Or search -->
 			<div class=" pt-3">
-				<label class="block text-xs text-[var(--text-muted)] mb-1.5">Or search for playlists</label>
+				<label for="pl-or-search-for-playlists" class="block text-xs text-[var(--text-muted)] mb-1.5">Or search for playlists</label>
 				<div class="flex gap-2">
-					<input type="text" bind:value={importSearchQuery} placeholder="Search Spotify & Deezer..." class="{inputClass} flex-1"
+					<input id="pl-or-search-for-playlists" type="text" bind:value={importSearchQuery} placeholder="Search Spotify & Deezer..." class="{inputClass} flex-1"
 						onkeydown={(e) => { if (e.key === 'Enter') searchExternalPlaylists(); }} />
 					<Button variant="secondary" size="sm" loading={importSearching} onclick={searchExternalPlaylists} disabled={!importSearchQuery.trim()}>
 						<Search class="w-3.5 h-3.5" /> Search
@@ -434,18 +434,18 @@
 			<p class="text-xs text-[var(--text-muted)] mb-3">Describe the playlist you want in plain English. AI will pick tracks from your library.</p>
 			<div class="space-y-3">
 				<div>
-					<label class="block text-xs text-[var(--text-muted)] mb-1.5">Prompt</label>
-					<input type="text" bind:value={aiPrompt} placeholder="e.g. Make a playlist for a late night drive" class={inputClass} />
+					<label for="pl-prompt" class="block text-xs text-[var(--text-muted)] mb-1.5">Prompt</label>
+					<input id="pl-prompt" type="text" bind:value={aiPrompt} placeholder="e.g. Make a playlist for a late night drive" class={inputClass} />
 				</div>
 				<div class="grid grid-cols-1 md:grid-cols-2 gap-3">
 					<div>
-						<label class="block text-xs text-[var(--text-muted)] mb-1.5">Name (optional)</label>
-						<input type="text" bind:value={aiName} placeholder="Auto-generated if empty" class={inputClass} />
+						<label for="pl-name-optional" class="block text-xs text-[var(--text-muted)] mb-1.5">Name (optional)</label>
+						<input id="pl-name-optional" type="text" bind:value={aiName} placeholder="Auto-generated if empty" class={inputClass} />
 					</div>
 					<div>
-						<label class="block text-xs text-[var(--text-muted)] mb-1.5">Max Tracks: {aiLimit}</label>
+						<label for="pl-max-tracks" class="block text-xs text-[var(--text-muted)] mb-1.5">Max Tracks: {aiLimit}</label>
 						<div class="flex items-center gap-3">
-							<input type="range" bind:value={aiLimit} min="10" max="100" step="5" class="flex-1 accent-amber-500" />
+							<input id="pl-max-tracks" type="range" bind:value={aiLimit} min="10" max="100" step="5" class="flex-1 accent-amber-500" />
 							<Badge>{aiLimit}</Badge>
 						</div>
 					</div>
@@ -471,13 +471,13 @@
 
 			<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
 				<div>
-					<label class="block text-xs text-[var(--text-muted)] mb-1.5">Playlist Name</label>
-					<input type="text" bind:value={genName} placeholder="My Smart Playlist" class={inputClass} />
+					<label for="pl-playlist-name" class="block text-xs text-[var(--text-muted)] mb-1.5">Playlist Name</label>
+					<input id="pl-playlist-name" type="text" bind:value={genName} placeholder="My Smart Playlist" class={inputClass} />
 				</div>
 
 				<div>
-					<label class="block text-xs text-[var(--text-muted)] mb-1.5">Rule</label>
-					<select bind:value={genRule} class={inputClass}>
+					<label for="pl-rule" class="block text-xs text-[var(--text-muted)] mb-1.5">Rule</label>
+					<select id="pl-rule" bind:value={genRule} class={inputClass}>
 						{#each ruleOptions as opt}
 							<option value={opt.value}>{opt.label}</option>
 						{/each}
@@ -486,15 +486,15 @@
 
 				{#if selectedRule?.needsValue}
 					<div>
-						<label class="block text-xs text-[var(--text-muted)] mb-1.5">Value</label>
-						<input type="text" bind:value={genValue} placeholder={selectedRule.placeholder} class={inputClass} />
+						<label for="pl-value" class="block text-xs text-[var(--text-muted)] mb-1.5">Value</label>
+						<input id="pl-value" type="text" bind:value={genValue} placeholder={selectedRule.placeholder} class={inputClass} />
 					</div>
 				{/if}
 
 				<div>
-					<label class="block text-xs text-[var(--text-muted)] mb-1.5">Track Limit: {genLimit}</label>
+					<label for="pl-track-limit" class="block text-xs text-[var(--text-muted)] mb-1.5">Track Limit: {genLimit}</label>
 					<div class="flex items-center gap-3">
-						<input
+						<input id="pl-track-limit"
 							type="range"
 							bind:value={genLimit}
 							min="10"
@@ -598,9 +598,9 @@
 		<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
 			{#each playlists as playlist}
 				{@const isSmart = /^(Weekly|Favorites|Unfavorites|Daily|Top)/i.test(playlist.name)}
-				<!-- svelte-ignore a11y_click_events_have_key_events -->
-				<!-- svelte-ignore a11y_no_static_element_interactions -->
-				<div onclick={() => openPlaylist(playlist)}>
+				<div role="button" tabindex="0" aria-label="Open {playlist.name}" class="rounded-lg"
+					onclick={() => openPlaylist(playlist)}
+					onkeydown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openPlaylist(playlist); } }}>
 					<Card hover padding="p-4" class="cursor-pointer group">
 						<div class="flex items-center gap-3.5">
 							<div class="relative w-14 h-14 rounded-xl overflow-hidden flex-shrink-0 bg-[var(--surface-container-high)] ghost-border shadow-sm">
@@ -621,12 +621,12 @@
 								<div class="flex items-center gap-2">
 									<h3 class="font-semibold text-sm text-[var(--text-primary)] truncate group-hover:text-white transition-colors">{playlist.name}</h3>
 									{#if sharedBy(playlist)}
-										<span class="text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-400 flex-shrink-0 truncate max-w-[50%]">Shared by {sharedBy(playlist)}</span>
+										<span class="text-[11px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-400 flex-shrink-0 truncate max-w-[50%]">Shared by {sharedBy(playlist)}</span>
 									{:else if playlist.is_public}
-										<span class="text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 flex-shrink-0">Public</span>
+										<span class="text-[11px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 flex-shrink-0">Public</span>
 									{/if}
 									{#if isSmart}
-										<span class="text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 flex-shrink-0">Auto</span>
+										<span class="text-[11px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 flex-shrink-0">Auto</span>
 									{/if}
 								</div>
 								<p class="text-xs text-[var(--text-muted)] mt-0.5 font-mono">

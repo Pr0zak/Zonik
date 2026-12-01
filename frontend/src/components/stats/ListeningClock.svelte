@@ -52,10 +52,10 @@
 		<div class="grid gap-[3px] w-full" style="grid-template-columns: 32px repeat(24, minmax(0, 1fr));">
 			<div></div>
 			{#each Array(24) as _, hr}
-				<div class="text-[9px] text-[var(--text-disabled)] text-center">{hr % 3 === 0 ? hourLabel(hr) : ''}</div>
+				<div class="text-[11px] text-[var(--text-disabled)] text-center">{hr % 3 === 0 ? hourLabel(hr) : ''}</div>
 			{/each}
 			{#each DAYS as day, wd}
-				<div class="text-[10px] text-[var(--text-muted)] flex items-center">{day}</div>
+				<div class="text-[11px] text-[var(--text-muted)] flex items-center">{day}</div>
 				{#each Array(24) as _, hr}
 					<div class="h-6 rounded-sm" style={cellStyle(wd, hr)}
 						title="{day} {hourLabel(hr)} · {clock.grid[wd][hr]} plays{clock.genre_grid[wd][hr] ? ' · mostly ' + clock.genre_grid[wd][hr] : ''}"></div>
@@ -64,7 +64,7 @@
 		</div>
 		<div class="flex items-center justify-between mt-3 flex-wrap gap-2">
 			{#if byGenre}
-				<div class="flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-[var(--text-secondary)]">
+				<div class="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-[var(--text-secondary)]">
 					{#each [...familyColors.entries()] as [g, col]}
 						<span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm" style="background:{col}"></span>{g}</span>
 					{/each}
@@ -72,7 +72,7 @@
 			{:else}
 				<span></span>
 			{/if}
-			<p class="text-[10px] text-[var(--text-disabled)]">Brighter = more plays. Hover a cell for the count.</p>
+			<p class="text-[11px] text-[var(--text-disabled)]">Brighter = more plays. Hover a cell for the count.</p>
 		</div>
 	{/if}
 </div>

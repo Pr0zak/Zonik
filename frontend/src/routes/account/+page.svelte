@@ -80,7 +80,7 @@
 		goto('/login');
 	}
 
-	const th = 'text-left text-[10px] font-semibold uppercase tracking-widest text-[var(--text-muted)] px-3 py-2 whitespace-nowrap';
+	const th = 'text-left text-[11px] font-semibold uppercase tracking-widest text-[var(--text-muted)] px-3 py-2 whitespace-nowrap';
 	const td = 'px-3 py-2 text-sm text-[var(--text-secondary)] whitespace-nowrap';
 </script>
 

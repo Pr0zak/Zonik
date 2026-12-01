@@ -121,7 +121,7 @@
 </script>
 
 {#snippet chip(card)}
-	<span class="px-1.5 py-0.5 rounded bg-[var(--surface-container-high)] text-[var(--text-muted)] text-[10px] font-medium flex-shrink-0 whitespace-nowrap">{sourceLabel(card)}</span>
+	<span class="px-1.5 py-0.5 rounded bg-[var(--surface-container-high)] text-[var(--text-muted)] text-[11px] font-medium flex-shrink-0 whitespace-nowrap">{sourceLabel(card)}</span>
 {/snippet}
 
 {#if bl}
@@ -173,7 +173,7 @@
 			<div class="flex items-center gap-2 min-w-0 overflow-hidden max-md:flex-wrap max-md:gap-y-1">
 				<span class="font-medium truncate {compact ? 'min-w-0' : 'min-w-[min(320px,100%)]'} max-md:min-w-0 max-md:whitespace-normal max-md:basis-full {selected ? 'text-sky-400' : 'text-[var(--text-primary)]'}" title={title}>{title}</span>
 				{@render chip(job.card)}
-				{#if ext}<FormatBadge format={ext} class="!text-[10px] !py-0 flex-shrink-0" />{/if}
+				{#if ext}<FormatBadge format={ext} class="!text-[11px] !py-0 flex-shrink-0" />{/if}
 				{#if (size > 0 || peer) && !compact}
 					<span class="font-mono text-[11px] text-[var(--text-muted)] whitespace-nowrap flex-shrink-0">
 						{#if size > 0}{formatSize(size)}{/if}{#if size > 0 && peer}{' · '}{/if}{#if peer}<span title="from {peer}">{peer}</span>{/if}

@@ -24,13 +24,19 @@
 		--border-subtle: rgba(70, 69, 84, 0.15);
 		--border-interactive: rgba(70, 69, 84, 0.3);
 		--border-focus: rgba(192, 193, 255, 0.4);
+		--focus-ring: #c0c1ff;
 
 		/* Text — no pure white (prevents halation on dark bg) */
 		--text-primary: #e5e2e1;
 		--text-body: #c7c4d7;
 		--text-secondary: #a3a3a3;
 		--text-muted: #908fa0;
-		--text-disabled: #525252;
+		/* Tertiary text (dates, hints, placeholders, bitrate). Was #525252 (2.1-2.5:1); this is
+		   4.5:1 or better on every surface up to --surface-container. */
+		--text-disabled: #8a8a8a;
+		--text-subtle: #8a8a8a;
+		/* Text on a filled section/status colour: dark, since white fails on most of them. */
+		--on-fill: #0e0e0e;
 
 		/* Primary Accent (indigo) */
 		--color-accent: #6366f1;
@@ -101,20 +107,6 @@
 	::selection {
 		background: rgba(192, 193, 255, 0.25);
 		color: var(--text-primary);
-	}
-
-	/* Global focus-visible — indigo glow ring for keyboard nav */
-	:focus-visible {
-		outline: 2px solid rgba(192, 193, 255, 0.4);
-		outline-offset: 2px;
-	}
-
-	/* Override focus-visible on elements that handle their own focus */
-	button:focus-visible,
-	input:focus-visible,
-	select:focus-visible,
-	a:focus-visible {
-		outline: none;
 	}
 
 	/* Scrollbar */
@@ -331,6 +323,20 @@ a, button, input, select, textarea {
 	transition-property: color, background-color, border-color, box-shadow, opacity;
 	transition-duration: 200ms;
 	transition-timing-function: ease;
+}
+
+/* Keyboard focus ring, outside @layer so it beats utilities such as focus:outline-none.
+   Text fields get a tighter offset so the ring hugs their border. Containers focused by script
+   (tabindex="-1", e.g. a dialog panel) get no ring. */
+:focus-visible:not([tabindex="-1"]) {
+	outline: 2px solid var(--focus-ring) !important;
+	outline-offset: 2px;
+}
+
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+	outline-offset: 1px;
 }
 
 /* Scrollbar gutter to prevent layout shift */

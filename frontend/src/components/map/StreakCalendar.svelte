@@ -194,26 +194,26 @@
 				<CalendarDays class="w-4 h-4 text-[#22d3ee] flex-shrink-0" />
 				<div class="leading-tight">
 					<div class="text-base font-semibold text-[var(--text-primary)]">{stats.total.toLocaleString()}</div>
-					<div class="text-[10px] uppercase tracking-wide text-[var(--text-muted)]">Total plays</div>
+					<div class="text-[11px] uppercase tracking-wide text-[var(--text-muted)]">Total plays</div>
 				</div>
 			</div>
 			<div class="flex items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-container)] px-3 py-2">
 				<div class="leading-tight">
 					<div class="text-base font-semibold text-[var(--text-primary)]">{stats.active.toLocaleString()}</div>
-					<div class="text-[10px] uppercase tracking-wide text-[var(--text-muted)]">Active days</div>
+					<div class="text-[11px] uppercase tracking-wide text-[var(--text-muted)]">Active days</div>
 				</div>
 			</div>
 			<div class="flex items-center gap-2 rounded-lg border border-[#22d3ee]/30 bg-[#22d3ee]/5 px-3 py-2">
 				<Flame class="w-4 h-4 text-[#22d3ee] flex-shrink-0" />
 				<div class="leading-tight">
 					<div class="text-base font-semibold text-[var(--text-primary)]">{stats.current}<span class="text-xs text-[var(--text-muted)] font-normal"> d</span></div>
-					<div class="text-[10px] uppercase tracking-wide text-[var(--text-muted)]">Current streak</div>
+					<div class="text-[11px] uppercase tracking-wide text-[var(--text-muted)]">Current streak</div>
 				</div>
 			</div>
 			<div class="flex items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-container)] px-3 py-2">
 				<div class="leading-tight">
 					<div class="text-base font-semibold text-[var(--text-primary)]">{stats.longest}<span class="text-xs text-[var(--text-muted)] font-normal"> d</span></div>
-					<div class="text-[10px] uppercase tracking-wide text-[var(--text-muted)]">Longest streak</div>
+					<div class="text-[11px] uppercase tracking-wide text-[var(--text-muted)]">Longest streak</div>
 				</div>
 			</div>
 		</div>
@@ -224,7 +224,7 @@
 				<!-- month labels row -->
 				<div class="flex" style="margin-left:30px; height:14px; gap:{GAP}px; position:relative;">
 					{#each monthLabels as ml}
-						<span class="absolute text-[10px] text-[var(--text-muted)]"
+						<span class="absolute text-[11px] text-[var(--text-muted)]"
 							style="left:{ml.col * (cellPx + GAP)}px; top:0;">{ml.label}</span>
 					{/each}
 				</div>
@@ -234,7 +234,7 @@
 					<!-- weekday labels column -->
 					<div class="flex flex-col" style="width:30px; gap:{GAP}px;">
 						{#each DOW as _, wd}
-							<div class="text-[9px] text-[var(--text-disabled)] flex items-center justify-end pr-1"
+							<div class="text-[11px] text-[var(--text-disabled)] flex items-center justify-end pr-1"
 								style="height:{cellPx}px;">{WD_LABELS[wd] ?? ''}</div>
 						{/each}
 					</div>
@@ -266,7 +266,7 @@
 		</div>
 
 		<!-- legend -->
-		<div class="flex items-center justify-end gap-1.5 mt-3 text-[10px] text-[var(--text-muted)]">
+		<div class="flex items-center justify-end gap-1.5 mt-3 text-[11px] text-[var(--text-muted)]">
 			<span>Less</span>
 			<span class="rounded-[3px]" style="width:11px;height:11px;background:var(--surface-lowest);box-shadow: inset 0 0 0 1px rgba(255,255,255,0.04);"></span>
 			{#each RAMP as col}

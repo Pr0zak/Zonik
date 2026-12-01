@@ -650,7 +650,7 @@
 								<div class="flex items-center gap-2 flex-wrap">
 									<span class="text-sm font-medium text-[var(--text-primary)] truncate">{it.keepTrack?.artist || it.removeTracks[0]?.artist}</span>
 									{#if it.versionMismatch}
-										<span class="text-[10px] font-bold text-amber-400 bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 rounded uppercase tracking-wide flex items-center gap-1 flex-shrink-0">
+										<span class="text-[11px] font-bold text-amber-400 bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 rounded uppercase tracking-wide flex items-center gap-1 flex-shrink-0">
 											<AlertTriangle class="w-3 h-3" /> Possible different versions
 										</span>
 									{/if}

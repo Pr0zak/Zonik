@@ -79,8 +79,8 @@
 							<span class="text-sm text-[var(--text-primary)] truncate block">{g.title}</span>
 							<span class="text-xs text-[var(--text-muted)] truncate block">{g.artist || 'Unknown'}</span>
 						</span>
-						<span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400">{Math.round((g.match || 0) * 100)}%</span>
-						<span class="text-[10px] font-mono text-[var(--text-disabled)] w-9">{(g.format || '').toUpperCase()}</span>
+						<span class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400">{Math.round((g.match || 0) * 100)}%</span>
+						<span class="text-[11px] font-mono text-[var(--text-disabled)] w-9">{(g.format || '').toUpperCase()}</span>
 						<Play class="w-4 h-4 text-[var(--text-muted)] flex-shrink-0" />
 					</button>
 					<button onclick={() => dismiss(g)} title="Not interested — never suggest again" aria-label="Dismiss {g.title}"

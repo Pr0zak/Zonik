@@ -178,7 +178,7 @@
 		</button>
 		{#if settingsOpen}
 			<div class="mt-4 text-xs">
-				<p class="font-semibold text-[var(--text-secondary)] uppercase tracking-wider text-[10px] mb-2">Mode</p>
+				<p class="font-semibold text-[var(--text-secondary)] uppercase tracking-wider text-[11px] mb-2">Mode</p>
 				<div class="grid sm:grid-cols-2 gap-2">
 					{#each [['reorganise', 'Reorganise', 'Move every file into the layout below: Artist/Album/NN - Title, Singles, compilations.'], ['fix_names', 'Just fix bad names', 'Keep your folder structure. Only repair names that are wrong: odd or reserved characters, underscores, release junk and IDs, symbol-only folders.']] as [v, label, desc]}
 						<button class="text-left rounded-lg border p-3 transition-colors {opts.mode === v ? 'border-[var(--color-tidy)] bg-[var(--surface-container-high)]' : 'border-[var(--border-subtle)] hover:bg-[var(--surface-container-high)]'}" onclick={() => (opts.mode = v)}>
@@ -190,7 +190,7 @@
 			</div>
 			<div class="grid md:grid-cols-2 xl:grid-cols-3 gap-x-8 gap-y-5 mt-5 text-xs">
 				<div class="space-y-2 {fixOnly ? 'opacity-40 pointer-events-none' : ''}" title={fixOnly ? 'Not used when only fixing names' : ''}>
-					<p class="font-semibold text-[var(--text-secondary)] uppercase tracking-wider text-[10px]">Layout</p>
+					<p class="font-semibold text-[var(--text-secondary)] uppercase tracking-wider text-[11px]">Layout</p>
 					<label class="block text-[var(--text-muted)]">Singles folder<input class="{inputClass} mt-1" bind:value={opts.singles_folder} /></label>
 					<label class="block text-[var(--text-muted)]">Compilations folder<input class="{inputClass} mt-1" bind:value={opts.various_folder} /></label>
 					<label class="block text-[var(--text-muted)]">Untagged folder<input class="{inputClass} mt-1" bind:value={opts.untagged_folder} /></label>
@@ -201,12 +201,12 @@
 					<Toggle label="Keep file names that are already fine (06 Dreams stays 06 Dreams)" checked={opts.keep_clean_filenames} color={COLOR} onchange={(v) => (opts.keep_clean_filenames = v)} />
 				</div>
 				<div class="space-y-2 {fixOnly ? 'opacity-40 pointer-events-none' : ''}">
-					<p class="font-semibold text-[var(--text-secondary)] uppercase tracking-wider text-[10px]">Rules</p>
+					<p class="font-semibold text-[var(--text-secondary)] uppercase tracking-wider text-[11px]">Rules</p>
 					<Toggle label="A single tagged as an album of its own name goes to Singles" checked={opts.singles_from_same_name_album} color={COLOR} onchange={(v) => (opts.singles_from_same_name_album = v)} />
 					<Toggle label="Keep compilations together" checked={opts.detect_compilations} color={COLOR} onchange={(v) => (opts.detect_compilations = v)} />
 					<label class="block text-[var(--text-muted)]">Files with no artist tag
 						<select class="{inputClass} mt-1" bind:value={opts.untagged_mode}>{#each SELECTS.untagged_mode as [v, l]}<option value={v}>{l}</option>{/each}</select></label>
-					<p class="font-semibold text-[var(--text-secondary)] uppercase tracking-wider text-[10px] pt-2">Artist folders</p>
+					<p class="font-semibold text-[var(--text-secondary)] uppercase tracking-wider text-[11px] pt-2">Artist folders</p>
 					<Toggle label="Use the album-artist tag" checked={opts.use_album_artist} color={COLOR} onchange={(v) => (opts.use_album_artist = v)} />
 					<Toggle label="Drop featured guests (feat. X)" checked={opts.drop_featured} color={COLOR} onchange={(v) => (opts.drop_featured = v)} />
 					<Toggle label="Merge folders that differ only by capitals" checked={opts.merge_case_variants} color={COLOR} onchange={(v) => (opts.merge_case_variants = v)} />
@@ -214,7 +214,7 @@
 						<select class="{inputClass} mt-1" bind:value={opts.split_artist_lists}>{#each SELECTS.split_artist_lists as [v, l]}<option value={v}>{l}</option>{/each}</select></label>
 				</div>
 				<div class="space-y-2">
-					<p class="font-semibold text-[var(--text-secondary)] uppercase tracking-wider text-[10px]">Names</p>
+					<p class="font-semibold text-[var(--text-secondary)] uppercase tracking-wider text-[11px]">Names</p>
 					<Toggle label="Plain ASCII punctuation (’ “ – to ' &quot; -)" checked={opts.ascii_punctuation} color={COLOR} onchange={(v) => (opts.ascii_punctuation = v)} />
 					<Toggle label="Remove (Official Video) and YouTube IDs from titles" checked={opts.strip_video_clutter} color={COLOR} onchange={(v) => (opts.strip_video_clutter = v)} />
 					<label class="block text-[var(--text-muted)]">Longest name (characters)<input type="number" min="40" max="200" class="{inputClass} mt-1" bind:value={opts.max_name_length} /></label>
@@ -260,7 +260,7 @@
 							<a class="flex items-center gap-1 text-[var(--color-accent)] hover:underline" href={`/api/tidy/backups/${b.name}/${f}`}><Download class="w-3 h-3" />{f}</a>
 						{/each}
 					</div>
-					<p class="mt-1 font-mono text-[10px] text-[var(--text-disabled)] truncate" title="Restore command (run on the server)">python3 {b.path}/tidy-restore.py {b.path}</p>
+					<p class="mt-1 font-mono text-[11px] text-[var(--text-disabled)] truncate" title="Restore command (run on the server)">python3 {b.path}/tidy-restore.py {b.path}</p>
 				</div>
 			{/each}
 		</div>
@@ -339,10 +339,10 @@
 			{#each rows as m (m.track_id)}
 				<div class="text-xs px-3 py-2 rounded-lg bg-[var(--surface-container-high)]/55 hover:bg-[var(--surface-container-high)] transition-colors">
 					<div class="flex items-center gap-2 mb-1">
-						<span class="px-2 py-0.5 rounded-md bg-[var(--surface-lowest)] font-medium text-[10px] text-[var(--text-secondary)]">{RULES[m.rule] ?? m.rule}</span>
-						{#if m.status !== 'move'}<span class="text-[10px] {m.status === 'conflict' ? 'text-amber-400 font-medium' : 'text-[var(--text-muted)]'}">{NOTES[m.status] ?? m.status}{m.note ? ` · ${m.note}` : ''}</span>{/if}
+						<span class="px-2 py-0.5 rounded-md bg-[var(--surface-lowest)] font-medium text-[11px] text-[var(--text-secondary)]">{RULES[m.rule] ?? m.rule}</span>
+						{#if m.status !== 'move'}<span class="text-[11px] {m.status === 'conflict' ? 'text-amber-400 font-medium' : 'text-[var(--text-muted)]'}">{NOTES[m.status] ?? m.status}{m.note ? ` · ${m.note}` : ''}</span>{/if}
 						{#if m.favorite}<Heart class="w-3 h-3 text-red-400 fill-current" />{/if}
-						{#if m.playlists}<span class="text-[10px] text-[var(--text-muted)]">in {m.playlists} playlist{m.playlists > 1 ? 's' : ''}</span>{/if}
+						{#if m.playlists}<span class="text-[11px] text-[var(--text-muted)]">in {m.playlists} playlist{m.playlists > 1 ? 's' : ''}</span>{/if}
 					</div>
 					<div class="flex items-center gap-2 text-red-300/90 font-mono truncate" title={m.from}>
 						<span class="w-3.5 text-center font-bold text-red-400 select-none">−</span>

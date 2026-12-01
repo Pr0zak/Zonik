@@ -167,13 +167,13 @@
 		},
 		scales: {
 			x: {
-				ticks: { color: '#6b7280', font: { size: 10, family: 'Inter' }, maxRotation: 0, maxTicksLimit: 8 },
+				ticks: { color: '#8a8a8a', font: { size: 11, family: 'Inter' }, maxRotation: 0, maxTicksLimit: 8 },
 				grid: { color: 'rgba(255,255,255,0.04)' },
 				border: { color: 'rgba(255,255,255,0.08)' },
 			},
 			y: {
 				beginAtZero: true,
-				ticks: { color: '#6b7280', font: { size: 10, family: 'Inter' } },
+				ticks: { color: '#8a8a8a', font: { size: 11, family: 'Inter' } },
 				grid: { color: 'rgba(255,255,255,0.04)' },
 				border: { color: 'rgba(255,255,255,0.08)' },
 			},
@@ -1116,7 +1116,7 @@
 							{ v: '90d', l: '90d' },
 						] as opt}
 							<button
-								class="px-2.5 py-1 text-xs rounded transition-colors {playPeriod === opt.v ? 'bg-purple-500 text-white' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] bg-[var(--surface-container)]'}"
+								class="px-2.5 py-1 text-xs rounded transition-colors {playPeriod === opt.v ? 'bg-purple-500 text-[var(--on-fill)]' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] bg-[var(--surface-container)]'}"
 								onclick={() => { playPeriod = opt.v; loadPlayHistory(); }}
 							>
 								{opt.l}
@@ -1303,7 +1303,7 @@
 							{ v: 90, l: '90d' },
 						] as opt}
 							<button
-								class="px-2.5 py-1 text-xs rounded transition-colors {aiDays === opt.v ? 'bg-[var(--color-stats)] text-white' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] bg-[var(--surface-container)]'}"
+								class="px-2.5 py-1 text-xs rounded transition-colors {aiDays === opt.v ? 'bg-[var(--color-stats)] text-[var(--on-fill)]' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] bg-[var(--surface-container)]'}"
 								onclick={() => { aiDays = opt.v; loadAIUsage(); }}
 							>
 								{opt.l}
@@ -1812,7 +1812,7 @@
 							{ v: 168, l: '7d' },
 						] as opt}
 							<button
-								class="px-2.5 py-1 text-xs rounded transition-colors {historyHours === opt.v ? 'bg-[var(--color-stats)] text-white' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] bg-[var(--surface-container)]'}"
+								class="px-2.5 py-1 text-xs rounded transition-colors {historyHours === opt.v ? 'bg-[var(--color-stats)] text-[var(--on-fill)]' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] bg-[var(--surface-container)]'}"
 								onclick={() => { historyHours = opt.v; loadHistory(); }}
 							>
 								{opt.l}

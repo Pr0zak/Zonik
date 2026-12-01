@@ -134,7 +134,7 @@
 
 	<div class="min-w-0 flex items-center gap-2 max-md:col-start-2 max-md:row-start-1 max-md:flex-wrap max-md:gap-y-1">
 		<span class="font-medium truncate min-w-0 max-md:whitespace-normal {selected ? 'text-sky-400' : muted ? 'text-[var(--text-muted)]' : 'text-[var(--text-primary)]'}" title={title}>{title}</span>
-		<span class="px-1.5 py-0.5 rounded bg-[var(--surface-container-high)] text-[var(--text-muted)] text-[10px] font-medium flex-shrink-0 whitespace-nowrap">{sourceLabel(job?.card)}</span>
+		<span class="px-1.5 py-0.5 rounded bg-[var(--surface-container-high)] text-[var(--text-muted)] text-[11px] font-medium flex-shrink-0 whitespace-nowrap">{sourceLabel(job?.card)}</span>
 	</div>
 
 	<!-- Metadata cells: grid columns from md up, a wrapped block under the title below md -->
@@ -142,14 +142,14 @@
 		<span class="min-w-0 truncate max-md:basis-full" title={outcome?.label || ''}>
 			{#if outcome}<Badge variant={outcome.badgeVariant}>{outcome.label}</Badge>{/if}
 		</span>
-		<span class="md:text-center">{#if fmt}<FormatBadge format={fmt} class="!text-[10px] !py-0" />{/if}</span>
+		<span class="md:text-center">{#if fmt}<FormatBadge format={fmt} class="!text-[11px] !py-0" />{/if}</span>
 		<span class="font-mono text-[11px] text-[var(--text-muted)] md:text-right whitespace-nowrap truncate">{size > 0 ? formatSize(size) : '—'}</span>
 		<span class="min-w-0 flex flex-col text-[11px] text-[var(--text-muted)] max-md:basis-full">
 			<span class="flex items-center gap-1.5 min-w-0 whitespace-nowrap overflow-hidden">
 				<span class="truncate">{peer || '—'}</span>
 				{#if peer && rep}<RepChip successes={rep.successes} failures={rep.failures} />{/if}
 			</span>
-			{#if fromNote}<small class="text-[10px] leading-3 text-[var(--text-disabled)] whitespace-normal line-clamp-2" title={fromNote}>{fromNote}</small>{/if}
+			{#if fromNote}<small class="text-[11px] leading-3 text-[var(--text-disabled)] whitespace-normal line-clamp-2" title={fromNote}>{fromNote}</small>{/if}
 		</span>
 		<span class="font-mono text-[11px] text-[var(--text-muted)] md:text-right whitespace-nowrap" title={timeIso ? formatDateTime(timeIso) : ''}>{timeIso ? whenShort(timeIso) : '—'}</span>
 		<span class="text-[11px] text-[var(--text-secondary)] truncate">{played}</span>

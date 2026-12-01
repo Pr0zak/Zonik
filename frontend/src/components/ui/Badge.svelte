@@ -16,7 +16,7 @@
 	// Size classes are chosen, not appended, so `sm` never fights the `md` padding/text in the CSS cascade.
 	const sizes = {
 		md: 'px-2 py-0.5 text-xs',
-		sm: 'text-[10px] px-1.5 py-0 leading-4',
+		sm: 'text-[11px] px-1.5 py-0 leading-4',
 	};
 </script>
 

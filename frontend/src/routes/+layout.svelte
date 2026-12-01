@@ -98,11 +98,20 @@
 	function handleKeydown(event) {
 		if (!$currentUser || publicPage) return;
 		// Don't trigger shortcuts when typing in inputs
-		const tag = event.target?.tagName?.toLowerCase();
-		if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+		const target = event.target;
+		const tag = target?.tagName?.toLowerCase();
+		if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) return;
 
 		const key = event.key.toLowerCase();
 		const ctrl = event.ctrlKey || event.metaKey;
+
+		// An open dialog owns the keyboard: only Escape and ? (to close help) pass through.
+		if (document.querySelector('[aria-modal="true"]') && key !== 'escape' && key !== '?') return;
+
+		// Space and Enter activate the focused control; they must not also play/pause.
+		if ((key === ' ' || key === 'enter') && target?.closest?.(
+			'button, a, summary, [role="button"], [role="tab"], [role="checkbox"], [role="switch"], [role="menuitem"], [role="option"], [role="slider"], [tabindex]'
+		)) return;
 
 		// ? = show shortcuts help
 		if (key === '?' || (key === '/' && event.shiftKey)) {
@@ -194,6 +203,7 @@
 						['8', 'Stats'],
 						['9', 'Schedule'],
 						['0', 'Logs'],
+						['M', 'Music Map'],
 						['S', 'Settings'],
 					] as [key, desc]}
 						<div class="flex items-center justify-between text-sm">
@@ -222,7 +232,7 @@
 <div class="h-screen flex flex-col bg-[var(--bg-primary)]">
 	<!-- Mobile header -->
 	<div class="md:hidden flex items-center justify-between px-4 py-3 bg-[var(--surface-base)]">
-		<button onclick={() => $sidebarOpen = !$sidebarOpen} class="text-[var(--text-secondary)] hover:text-white transition-colors">
+		<button onclick={() => $sidebarOpen = !$sidebarOpen} aria-label="Menu" aria-expanded={$sidebarOpen} class="text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors">
 			<Menu class="w-5 h-5" />
 		</button>
 		<div class="flex items-center gap-2">

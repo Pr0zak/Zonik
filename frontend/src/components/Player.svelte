@@ -102,7 +102,23 @@
 		if (!duration) return;
 		const rect = e.currentTarget.getBoundingClientRect();
 		const pct = (e.clientX - rect.left) / rect.width;
-		const time = pct * duration;
+		seekTo(pct * duration);
+	}
+
+	// Arrow keys move 5 s, Page Up/Down 30 s, Home/End to the ends.
+	function seekKey(e) {
+		if (!duration) return;
+		const steps = { ArrowRight: 5, ArrowUp: 5, ArrowLeft: -5, ArrowDown: -5, PageUp: 30, PageDown: -30 };
+		let time;
+		if (e.key in steps) time = currentTime + steps[e.key];
+		else if (e.key === 'Home') time = 0;
+		else if (e.key === 'End') time = duration - 1;
+		else return;
+		e.preventDefault();
+		seekTo(Math.max(0, Math.min(duration, time)));
+	}
+
+	function seekTo(time) {
 		if ($isCasting) {
 			castSeek(time);
 			currentTime = time;
@@ -196,17 +212,17 @@
 				<p class="text-sm font-medium text-[var(--text-primary)] truncate">{$currentTrack.title}</p>
 				<p class="text-xs text-[var(--text-secondary)] truncate">{$currentTrack.artist || 'Unknown'}</p>
 				{#if $isCasting}
-					<p class="text-[10px] text-[var(--color-accent)] truncate">Casting to {$castDeviceName}</p>
+					<p class="text-[11px] text-[var(--color-accent)] truncate">Casting to {$castDeviceName}</p>
 				{/if}
 			</div>
 
 			<!-- Playback controls -->
 			<div class="flex items-center gap-1 sm:gap-3">
-				<button onclick={playPrev} disabled={!hasPrev}
+				<button aria-label="Previous track" onclick={playPrev} disabled={!hasPrev}
 					class="min-w-[44px] min-h-[44px] flex items-center justify-center text-[var(--text-secondary)] hover:text-white transition-colors disabled:opacity-30 disabled:cursor-default">
 					<SkipBack class="w-4 h-4" />
 				</button>
-				<button onclick={togglePlay}
+				<button aria-label={$isPlaying ? 'Pause' : 'Play'} onclick={togglePlay}
 					class="w-10 h-10 sm:w-9 sm:h-9 rounded-full bg-gradient-primary text-[var(--color-on-primary)] flex items-center justify-center hover:scale-105 transition-transform {$isPlaying ? 'animate-glow-pulse' : 'shadow-glow'}">
 					{#if $isPlaying}
 						<Pause class="w-4 h-4" />
@@ -214,7 +230,7 @@
 						<Play class="w-4 h-4 ml-0.5" />
 					{/if}
 				</button>
-				<button onclick={playNext} disabled={!hasNext}
+				<button aria-label="Next track" onclick={playNext} disabled={!hasNext}
 					class="min-w-[44px] min-h-[44px] flex items-center justify-center text-[var(--text-secondary)] hover:text-white transition-colors disabled:opacity-30 disabled:cursor-default">
 					<SkipForward class="w-4 h-4" />
 				</button>
@@ -223,9 +239,10 @@
 			<!-- Desktop: progress bar inline -->
 			<div class="hidden sm:flex flex-1 items-center gap-2 text-xs text-[var(--text-muted)] max-w-md">
 				<span class="font-mono tabular-nums">{formatDuration(currentTime)}</span>
-				<!-- svelte-ignore a11y_click_events_have_key_events -->
-				<!-- svelte-ignore a11y_no_static_element_interactions -->
-				<div class="flex-1 h-1 bg-[var(--surface-container-highest)] rounded-full cursor-pointer group relative" onclick={seek}>
+				<div class="flex-1 h-1 bg-[var(--surface-container-highest)] rounded-full cursor-pointer group relative" onclick={seek}
+					onkeydown={seekKey} role="slider" tabindex="0" aria-label="Seek"
+					aria-valuemin="0" aria-valuemax={Math.round(duration || 0)} aria-valuenow={Math.round(currentTime || 0)}
+					aria-valuetext="{formatDuration(currentTime)} of {formatDuration(duration)}">
 					<div class="h-full bg-[var(--color-primary)] rounded-full transition-all relative"
 						style="width: {duration ? (currentTime / duration * 100) : 0}%">
 						<div class="absolute right-0 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-[var(--color-primary)] opacity-0 group-hover:opacity-100 transition-opacity shadow-glow"></div>
@@ -259,9 +276,10 @@
 		<!-- Mobile: progress bar below -->
 		<div class="sm:hidden flex items-center gap-2 px-3 pb-2 text-xs text-[var(--text-muted)]">
 			<span class="font-mono tabular-nums text-xs">{formatDuration(currentTime)}</span>
-			<!-- svelte-ignore a11y_click_events_have_key_events -->
-			<!-- svelte-ignore a11y_no_static_element_interactions -->
-			<div class="flex-1 h-1.5 bg-[var(--surface-container-highest)] rounded-full cursor-pointer" onclick={seek}>
+			<div class="flex-1 h-1.5 bg-[var(--surface-container-highest)] rounded-full cursor-pointer" onclick={seek}
+				onkeydown={seekKey} role="slider" tabindex="0" aria-label="Seek"
+				aria-valuemin="0" aria-valuemax={Math.round(duration || 0)} aria-valuenow={Math.round(currentTime || 0)}
+				aria-valuetext="{formatDuration(currentTime)} of {formatDuration(duration)}">
 				<div class="h-full bg-[var(--color-primary)] rounded-full transition-all"
 					style="width: {duration ? (currentTime / duration * 100) : 0}%"></div>
 			</div>
@@ -280,27 +298,27 @@
 			<h3 class="text-lg font-semibold text-[var(--text-primary)] mb-4">Edit Track</h3>
 			<div class="space-y-3">
 				<div>
-					<label class="block text-xs text-[var(--text-muted)] mb-1">Title</label>
-					<input type="text" bind:value={editForm.title}
+					<label for="player-edit-title" class="block text-xs text-[var(--text-muted)] mb-1">Title</label>
+					<input id="player-edit-title" type="text" bind:value={editForm.title}
 						class="w-full bg-[var(--surface-lowest)] ghost-border rounded-md px-3 py-2 text-sm
 							focus:outline-none focus:ring-1 focus:border-[var(--color-accent)]/50 focus:ring-[var(--color-accent)]/20" />
 				</div>
 				<div class="grid grid-cols-3 gap-3">
 					<div>
-						<label class="block text-xs text-[var(--text-muted)] mb-1">Genre</label>
-						<input type="text" bind:value={editForm.genre}
+						<label for="player-edit-genre" class="block text-xs text-[var(--text-muted)] mb-1">Genre</label>
+						<input id="player-edit-genre" type="text" bind:value={editForm.genre}
 							class="w-full bg-[var(--surface-lowest)] ghost-border rounded-md px-3 py-2 text-sm
 								focus:outline-none focus:ring-1 focus:border-[var(--color-accent)]/50 focus:ring-[var(--color-accent)]/20" />
 					</div>
 					<div>
-						<label class="block text-xs text-[var(--text-muted)] mb-1">Year</label>
-						<input type="number" bind:value={editForm.year}
+						<label for="player-edit-year" class="block text-xs text-[var(--text-muted)] mb-1">Year</label>
+						<input id="player-edit-year" type="number" bind:value={editForm.year}
 							class="w-full bg-[var(--surface-lowest)] ghost-border rounded-md px-3 py-2 text-sm
 								focus:outline-none focus:ring-1 focus:border-[var(--color-accent)]/50 focus:ring-[var(--color-accent)]/20" />
 					</div>
 					<div>
-						<label class="block text-xs text-[var(--text-muted)] mb-1">Track #</label>
-						<input type="number" bind:value={editForm.track_number}
+						<label for="player-edit-track" class="block text-xs text-[var(--text-muted)] mb-1">Track #</label>
+						<input id="player-edit-track" type="number" bind:value={editForm.track_number}
 							class="w-full bg-[var(--surface-lowest)] ghost-border rounded-md px-3 py-2 text-sm
 								focus:outline-none focus:ring-1 focus:border-[var(--color-accent)]/50 focus:ring-[var(--color-accent)]/20" />
 					</div>

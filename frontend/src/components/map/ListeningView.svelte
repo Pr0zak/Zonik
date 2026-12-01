@@ -295,7 +295,7 @@
 				{:else}
 					<table class="w-full text-sm">
 						<thead>
-							<tr class="text-[10px] uppercase tracking-wide text-[var(--text-muted)] text-left">
+							<tr class="text-[11px] uppercase tracking-wide text-[var(--text-muted)] text-left">
 								<th class="font-medium py-1.5 pl-2">{rotBy === 'tracks' ? 'Track' : 'Artist'}</th>
 								<th class="font-medium text-right px-2">Plays</th>
 								<th class="font-medium px-2">8 weeks</th>
@@ -317,7 +317,7 @@
 											{#if r.family}<span class="w-1 h-7 rounded-full flex-shrink-0" style="background:{familyColor(r.family)}"></span>{/if}
 											<div class="min-w-0">
 												<p class="truncate text-[var(--text-primary)] max-w-[320px]">{r.title || r.artist}
-													{#if r.flag}<span class="ml-1.5 text-[10px] px-1.5 py-0.5 rounded {FLAGS[r.flag][1]}">{FLAGS[r.flag][0]}</span>{/if}</p>
+													{#if r.flag}<span class="ml-1.5 text-[11px] px-1.5 py-0.5 rounded {FLAGS[r.flag][1]}">{FLAGS[r.flag][0]}</span>{/if}</p>
 												{#if r.title}<p class="truncate text-xs text-[var(--text-muted)] max-w-[320px]">{r.artist || 'Unknown'}</p>{/if}
 											</div>
 										</div>

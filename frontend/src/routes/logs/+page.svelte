@@ -277,11 +277,11 @@
 
 	<div class="inline-flex gap-1 mb-4 bg-[var(--surface-container-low)] rounded-xl p-1.5 ghost-border">
 		<button onclick={() => switchView('jobs')}
-			class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all {viewMode === 'jobs' ? 'bg-[var(--color-logs)] text-white shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}">
+			class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all {viewMode === 'jobs' ? 'bg-[var(--color-logs)] text-[var(--on-fill)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}">
 			<ScrollText class="w-3.5 h-3.5 inline -mt-0.5 mr-1.5" />Jobs
 		</button>
 		<button onclick={() => switchView('app')}
-			class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all {viewMode === 'app' ? 'bg-[var(--color-logs)] text-white shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}">
+			class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all {viewMode === 'app' ? 'bg-[var(--color-logs)] text-[var(--on-fill)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}">
 			<Smartphone class="w-3.5 h-3.5 inline -mt-0.5 mr-1.5" />App Logs
 			{#if appTotal > 0}
 				<span class="ml-1 text-[11px] font-mono bg-black/20 px-1.5 py-0.5 rounded-full">{appTotal}</span>
@@ -328,7 +328,7 @@
 								<div class="min-w-0">
 									<div class="flex items-center gap-2">
 										<p class="font-medium text-sm text-[var(--text-primary)]">{formatJobType(job.type)}</p>
-										<span class="hidden md:inline text-[10px] font-mono text-[var(--text-disabled)] px-1.5 py-0.5 rounded bg-[var(--surface-container-high)]">{job.type}</span>
+										<span class="hidden md:inline text-[11px] font-mono text-[var(--text-disabled)] px-1.5 py-0.5 rounded bg-[var(--surface-container-high)]">{job.type}</span>
 									</div>
 									{#if job.description}
 										<p class="text-xs text-[var(--text-muted)] truncate max-w-xs mt-0.5">{job.description}</p>

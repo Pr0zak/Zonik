@@ -229,7 +229,7 @@
 							</svg>
 							<div class="absolute inset-0 flex flex-col items-center justify-center">
 								<span class="text-xl font-bold leading-none {qualityColor(q.score)}">{Math.round(q.score)}</span>
-								<span class="text-[9px] font-mono uppercase text-[var(--text-disabled)] mt-0.5">score</span>
+								<span class="text-[11px] font-mono uppercase text-[var(--text-disabled)] mt-0.5">score</span>
 							</div>
 						</div>
 						<div class="space-y-2 flex-1 min-w-0">

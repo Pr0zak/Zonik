@@ -102,16 +102,16 @@
 		<div class="flex items-baseline justify-between">
 			<h1 class="text-2xl font-bold tracking-editorial"><span class="bg-gradient-primary bg-clip-text text-transparent">Z</span><span class="text-[var(--text-primary)]">ONIK</span></h1>
 			{#if appVersion}
-				<span class="text-[10px] font-mono text-[var(--text-disabled)] px-1.5 py-0.5 rounded bg-[var(--surface-container)]">v{appVersion}</span>
+				<span class="text-[11px] font-mono text-[var(--text-disabled)] px-1.5 py-0.5 rounded bg-[var(--surface-container)]">v{appVersion}</span>
 			{/if}
 		</div>
-		<p class="text-[10px] font-mono text-[var(--text-disabled)] uppercase tracking-wider mt-0.5">Music Backend</p>
+		<p class="text-[11px] font-mono text-[var(--text-disabled)] uppercase tracking-wider mt-0.5">Music Backend</p>
 	</div>
 
 	<nav class="flex-1 px-3 overflow-y-auto space-y-2.5">
 		{#each visibleGroups as group}
 			<div>
-				<p class="px-3 mb-1 text-[10px] font-semibold uppercase tracking-widest text-[var(--text-muted)]/80">{group.label}</p>
+				<p class="px-3 mb-1 text-[11px] font-semibold uppercase tracking-widest text-[var(--text-muted)]/80">{group.label}</p>
 				<div class="space-y-0.5">
 					{#each group.items as item}
 						{@const active = isActive($page.url.pathname, item.href)}
