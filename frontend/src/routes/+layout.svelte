@@ -104,9 +104,12 @@
 
 		const key = event.key.toLowerCase();
 		const ctrl = event.ctrlKey || event.metaKey;
+		// Some layouts report Shift+/ as "/" with Shift held rather than "?".
+		const helpKey = key === '?' || (key === '/' && event.shiftKey);
 
 		// An open dialog owns the keyboard: only Escape and ? (to close help) pass through.
-		if (document.querySelector('[aria-modal="true"]') && key !== 'escape' && key !== '?') return;
+		// (? only to close the help itself, never to open it over another dialog.)
+		if (document.querySelector('[aria-modal="true"]') && key !== 'escape' && !(helpKey && $showShortcuts)) return;
 
 		// Space and Enter activate the focused control; they must not also play/pause.
 		if ((key === ' ' || key === 'enter') && target?.closest?.(
@@ -114,7 +117,7 @@
 		)) return;
 
 		// ? = show shortcuts help
-		if (key === '?' || (key === '/' && event.shiftKey)) {
+		if (helpKey) {
 			event.preventDefault();
 			$showShortcuts = !$showShortcuts;
 			return;
@@ -172,6 +175,7 @@
 				<div class="space-y-1.5">
 					{#each [
 						['?', 'Show shortcuts'],
+						['/', 'Search'],
 						['Space', 'Play / Pause'],
 						['N', 'Next track'],
 						['P', 'Previous track'],
@@ -193,17 +197,17 @@
 						['2', 'Library'],
 						['3', 'Discover'],
 						['4', 'Downloads'],
-						['5', 'Upgrades'],
-						['6', 'Duplicates'],
-						['7', 'Library Tidy'],
+						['5', 'Upgrades', true],
+						['6', 'Duplicates', true],
+						['7', 'Library Tidy', true],
 						['8', 'Stats'],
-						['9', 'Schedule'],
-						['0', 'Logs'],
-						['A', 'Analysis'],
-						['L', 'Lyrics'],
+						['9', 'Schedule', true],
+						['0', 'Logs', true],
+						['A', 'Analysis', true],
+						['L', 'Lyrics', true],
 						['M', 'Music Map'],
-						['S', 'Settings'],
-					] as [key, desc]}
+						['S', 'Settings', true],
+					].filter(([, , adminOnly]) => !adminOnly || isAdmin($currentUser)) as [key, desc]}
 						<div class="flex items-center justify-between text-sm">
 							<span class="text-[var(--text-secondary)]">{desc}</span>
 							<kbd class="px-2 py-0.5 bg-[var(--surface-lowest)] rounded text-xs font-mono text-[var(--text-muted)]">{key}</kbd>

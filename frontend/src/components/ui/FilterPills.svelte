@@ -32,7 +32,7 @@
 				{isActive ? '' : inactiveClasses[variant]}">
 			<span>{opt.label}</span>
 			{#if opt.count != null}
-				<span class="font-mono text-[11px] {isActive ? 'opacity-90 bg-black/15 px-1.5 py-0.2 rounded-full' : 'opacity-65'}">{opt.count.toLocaleString()}</span>
+				<span class="font-mono text-[11px] {isActive ? 'font-semibold' : 'opacity-75'}">{opt.count.toLocaleString()}</span>
 			{/if}
 		</button>
 	{/each}

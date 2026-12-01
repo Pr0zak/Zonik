@@ -46,11 +46,16 @@ async def attention(db: AsyncSession = Depends(get_db)) -> dict:
     # --- Soulseek connection: nothing downloads without it ---
     try:
         from backend.soulseek import get_client
+        from backend.config import get_settings
         client = get_client()
         if client is not None and not client.logged_in:
             items.append(_item("soulseek", "critical", "Soulseek is disconnected",
                                "Downloads and upgrades can't run until it reconnects",
                                "Check connection", "/settings#soulseek"))
+        elif client is None and not get_settings().soulseek.username:
+            items.append(_item("soulseek_setup", "info", "Soulseek isn't set up",
+                               "Downloads, upgrades and sharing need a Soulseek account",
+                               "Set up Soulseek", "/settings#soulseek"))
     except Exception:
         pass
 
@@ -144,7 +149,8 @@ async def attention(db: AsyncSession = Depends(get_db)) -> dict:
         select(ScheduleTask.task_name).where(ScheduleTask.enabled == False)  # noqa: E712
     )).scalars().all()
     if off:
-        names = ", ".join(t.replace("_", " ").capitalize() for t in off[:4])
+        from backend.api.schedule import TASK_LABELS
+        names = ", ".join(TASK_LABELS.get(t, t.replace("_", " ").capitalize()) for t in off[:4])
         items.append(_item("tasks_off", "info",
                            f"{len(off)} scheduled task{'s are' if len(off) != 1 else ' is'} off",
                            names + (f" and {len(off) - 4} more" if len(off) > 4 else ""),

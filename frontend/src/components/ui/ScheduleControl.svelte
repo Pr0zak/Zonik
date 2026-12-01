@@ -40,7 +40,8 @@
 	];
 </script>
 
-<div class="flex items-center gap-3 py-2">
+<!-- Wraps on narrow screens: name on the first line, the controls on a second, indented under it. -->
+<div class="flex flex-wrap items-center gap-x-3 gap-y-2 py-2">
 	<!-- Toggle -->
 	<button
 		type="button"
@@ -50,14 +51,14 @@
 		title={label ? `${enabled ? 'Disable' : 'Enable'} ${label}` : (enabled ? 'Disable schedule' : 'Enable schedule')}
 		onclick={onToggle}
 		class="w-8 h-5 rounded-full transition-colors relative flex-shrink-0
-			{enabled ? 'bg-[var(--color-accent)]' : 'bg-[var(--border-interactive)]'}">
+			{enabled ? 'bg-[var(--color-accent)]' : 'bg-[var(--surface-container-highest)] ring-1 ring-inset ring-[var(--outline)]/50'}">
 		<span class="absolute top-0.5 w-4 h-4 bg-white rounded-full transition-transform shadow-sm
 			{enabled ? 'left-[14px]' : 'left-0.5'}"></span>
 	</button>
 
 	<!-- Label + Last run -->
 	{#if label}
-		<span class="text-xs text-[var(--text-secondary)] font-medium min-w-0 truncate">{label}</span>
+		<span class="text-xs text-[var(--text-secondary)] font-medium min-w-0">{label}</span>
 	{/if}
 	{#if lastRunAt}
 		<span class="text-xs text-[var(--text-muted)] font-mono flex-shrink-0" title="{formatDateTime(lastRunAt)}">
@@ -78,17 +79,18 @@
 	{#if onToggleAutoDownload}
 		<button
 			type="button"
+			aria-pressed={!!autoDownload}
 			onclick={onToggleAutoDownload}
 			class="flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium transition-colors flex-shrink-0
-				{autoDownload ? 'bg-green-500/15 text-green-400' : 'bg-[var(--surface-container-high)] text-[var(--text-disabled)] hover:text-[var(--text-muted)]'}"
+				{autoDownload ? 'bg-green-500/15 text-green-400' : 'bg-[var(--surface-container-high)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'}"
 			title="{autoDownload ? 'Auto-download enabled — missing tracks will be downloaded after scan' : 'Enable auto-download of missing tracks after scan'}"
 			aria-label="{autoDownload ? 'Auto-download enabled — missing tracks will be downloaded after scan' : 'Enable auto-download of missing tracks after scan'}">
 			<Download class="w-3 h-3" />
-			Auto
+			Auto-download
 		</button>
 	{/if}
 
-	<div class="flex items-center gap-2 ml-auto flex-shrink-0">
+	<div class="flex flex-wrap items-center gap-2 w-full pl-11 sm:w-auto sm:pl-0 sm:ml-auto">
 		<!-- Interval -->
 		<select value={intervalHours}
 			aria-label="Interval"
@@ -119,11 +121,12 @@
 
 		<!-- Count -->
 		{#if count !== null && count !== undefined}
-			<input type="number" value={count} min="1" max="1000"
-				onchange={(e) => onUpdate({ count: parseInt(e.target.value) })}
-				class="bg-[var(--surface-lowest)] ghost-border rounded px-1.5 py-1 text-xs text-[var(--text-body)] w-14 focus:outline-none"
-				title={countLabel}
-				aria-label={countLabel} />
+			<label class="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
+				{countLabel}
+				<input type="number" value={count} min="1" max="1000"
+					onchange={(e) => onUpdate({ count: parseInt(e.target.value) })}
+					class="bg-[var(--surface-lowest)] ghost-border rounded px-1.5 py-1 text-xs text-[var(--text-body)] w-16 focus:outline-none" />
+			</label>
 		{/if}
 
 		<!-- Run -->

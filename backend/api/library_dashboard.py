@@ -179,6 +179,7 @@ async def _library_dashboard(db: AsyncSession) -> dict:
     sched_result = await db.execute(
         select(ScheduleTask).where(ScheduleTask.enabled == True)
     )
+    from backend.api.schedule import TASK_LABELS
     upcoming = []
     for task in sched_result.scalars().all():
         next_run = None
@@ -186,6 +187,7 @@ async def _library_dashboard(db: AsyncSession) -> dict:
             next_run = (task.last_run_at + timedelta(hours=task.interval_hours)).isoformat()
         upcoming.append({
             "task_name": task.task_name,
+            "label": TASK_LABELS.get(task.task_name, task.task_name.replace("_", " ").capitalize()),
             "run_at": task.run_at,
             "interval_hours": task.interval_hours,
             "last_run_at": task.last_run_at.isoformat() if task.last_run_at else None,

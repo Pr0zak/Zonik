@@ -34,35 +34,41 @@
 			close();
 			return;
 		}
-		// Keep Tab inside the dialog.
+		// Keep Tab inside the dialog, also when focus sits on the panel itself or got outside.
 		if (e.key === 'Tab' && panel) {
 			const items = [...panel.querySelectorAll(FOCUSABLE)].filter((el) => el.offsetParent !== null);
-			if (!items.length) return;
+			if (!items.length) { e.preventDefault(); panel.focus(); return; }
 			const first = items[0];
 			const last = items[items.length - 1];
-			if (e.shiftKey && (document.activeElement === first || !panel.contains(document.activeElement))) {
+			const active = document.activeElement;
+			const outside = !panel.contains(active) || active === panel;
+			if (e.shiftKey && (active === first || outside)) {
 				e.preventDefault();
 				last.focus();
-			} else if (!e.shiftKey && document.activeElement === last) {
+			} else if (!e.shiftKey && (active === last || outside)) {
 				e.preventDefault();
 				first.focus();
 			}
 		}
 	}
 
+	function restoreFocus() {
+		const el = returnFocus;
+		returnFocus = null;
+		if (el?.isConnected) el.focus?.();
+	}
+
 	$effect(() => {
-		if (open) {
-			returnFocus = document.activeElement;
-			tick().then(() => {
-				// First field if there is one, otherwise the panel itself (not the close button).
-				const field = panel?.querySelector('input:not([disabled]), select:not([disabled]), textarea:not([disabled])');
-				(field ?? panel)?.focus();
-			});
-		} else if (returnFocus) {
-			const el = returnFocus;
-			returnFocus = null;
-			if (el?.isConnected) el.focus?.();
-		}
+		if (!open) return;
+		returnFocus = document.activeElement;
+		tick().then(() => {
+			// First field if there is one, otherwise the panel itself (not the close button).
+			const field = panel?.querySelector('input:not([disabled]), select:not([disabled]), textarea:not([disabled])');
+			(field ?? panel)?.focus();
+		});
+		// Runs when the dialog closes and also when it is unmounted while open
+		// ({#if}-wrapped modals): either way focus goes back where it was.
+		return restoreFocus;
 	});
 </script>
 

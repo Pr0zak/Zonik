@@ -1,5 +1,6 @@
 <script>
-	import { onMount, onDestroy } from 'svelte';
+	import { onMount, onDestroy, tick } from 'svelte';
+	import { currentUser, isAdmin } from '$lib/auth.js';
 	import { api } from '$lib/api.js';
 	import { formatSize, formatRelativeTime, formatDateTime } from '$lib/utils.js';
 	import { activeTransfers, addToast } from '$lib/stores.js';
@@ -28,15 +29,23 @@
 	let loading = $state(true);
 	let transfers = $state([]);
 	let showRunMenu = $state(false);
-	let attentionSummary = $state('');
+	let attention = $state(null);
+	function summarise(a) { attention = a; }
 
-	function summarise(a) {
-		const c = a?.counts || {};
+	// The header line covers everything this page shows, not only the attention list: a red
+	// service or a disconnected Soulseek must never sit under "All clear".
+	let attentionSummary = $derived.by(() => {
+		const c = attention?.counts || {};
 		const parts = [];
 		if (c.critical) parts.push(`${c.critical} problem${c.critical === 1 ? '' : 's'}`);
 		if (c.warning) parts.push(`${c.warning} to review`);
-		attentionSummary = parts.length ? parts.join(' · ') : 'All clear';
-	}
+		const down = Object.entries(health?.services || {}).filter(([, v]) => v.status === 'error').map(([k]) => k);
+		// Only failing services count; "not configured" ones show as notes in the attention list.
+		if (down.length) parts.push(`${down.join(', ')} down`);
+		if (parts.length) return parts.join(' · ');
+		if (!attention) return '';
+		return c.info ? `Nothing urgent · ${c.info} note${c.info === 1 ? '' : 's'}` : 'All clear';
+	});
 
 	const unsubTransfers = activeTransfers.subscribe(v => { transfers = v; });
 	onDestroy(unsubTransfers);
@@ -48,17 +57,19 @@
 		download: 'Download',
 		bulk_download: 'Bulk Download',
 		audio_analysis: 'Audio Analysis',
-		enrichment: 'Enrichment',
+		enrichment: 'Metadata Enrichment',
 
-		recommendation_refresh: 'AI Recommendations',
-		lastfm_top_tracks: 'Top Charts',
-		discover_similar: 'Similar Tracks',
-		lastfm_sync: 'Last.fm Sync',
-		upgrade_scan: 'Upgrade Scan',
+		recommendation_refresh: 'Music Discovery AI',
+		lastfm_top_tracks: 'Top Charts Sync',
+		discover_similar: 'Similar Track Discovery',
+		lastfm_sync: 'Last.fm Love Sync',
+		upgrade_scan: 'Quality Upgrade Scan',
 	};
 
 	function jobLabel(type) {
-		return JOB_LABELS[type] || type;
+		if (JOB_LABELS[type]) return JOB_LABELS[type];
+		const t = (type || '').replace(/_/g, ' ');
+		return t.charAt(0).toUpperCase() + t.slice(1);
 	}
 
 	function statusColor(status) {
@@ -77,34 +88,40 @@
 
 	import { qualityColor, qualityBarColor, FORMAT_HEX } from '$lib/colors.js';
 
-	// Quick actions
+	// Quick actions. Names match the Schedule page, so a task is called the same everywhere.
+	async function startTask(url, label, body = null) {
+		try {
+			const res = await fetch(url, { method: 'POST', ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) });
+			if (!res.ok) throw new Error(res.status === 403 ? 'needs an admin' : `server answered ${res.status}`);
+			addToast(`${label} started`, 'success');
+		} catch (e) {
+			addToast(`${label} didn't start: ${e.message || 'no answer from the server'}`, 'error');
+		}
+	}
 	async function quickScan() {
 		try {
 			await api.scanLibrary();
 			addToast('Library scan started', 'success');
-		} catch { addToast('Failed to start scan', 'error'); }
+		} catch (e) { addToast(`Library scan didn't start: ${e.message || 'no answer from the server'}`, 'error'); }
 	}
-
-	async function quickRefreshRecs() {
-		try {
-			await fetch('/api/recommendations/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ limit: 100 }) });
-			addToast('Generating recommendations...', 'success');
-		} catch { addToast('Failed to start', 'error'); }
+	const RUN_TASKS = [
+		{ label: 'Music Discovery AI', hint: 'Score new music against your taste', run: () => startTask('/api/recommendations/refresh', 'Music Discovery AI', { limit: 100 }) },
+		{ label: 'Top Charts Sync', hint: "Last.fm top tracks you don't have yet", run: () => startTask('/api/schedule/lastfm_top_tracks/run', 'Top Charts Sync') },
+		{ label: 'Audio Analysis', hint: 'Tempo, key and sound of new tracks', run: () => startTask('/api/schedule/audio_analysis/run', 'Audio Analysis') },
+	];
+	let runMenuEl = $state(null);
+	function runMenuKey(e) {
+		const items = [...(runMenuEl?.querySelectorAll('[role="menuitem"]') || [])];
+		const i = items.indexOf(document.activeElement);
+		if (e.key === 'Escape') { e.preventDefault(); showRunMenu = false; runMenuButton?.focus(); }
+		else if (e.key === 'ArrowDown') { e.preventDefault(); items[(i + 1) % items.length]?.focus(); }
+		else if (e.key === 'ArrowUp') { e.preventDefault(); items[(i - 1 + items.length) % items.length]?.focus(); }
+		else if (e.key === 'Tab') { showRunMenu = false; }
 	}
-
-	async function quickAnalysis() {
-		try {
-			await fetch('/api/schedule/audio_analysis/run', { method: 'POST' });
-			addToast('Audio analysis started', 'success');
-		} catch { addToast('Failed to start', 'error'); }
-	}
-
-	async function quickCharts() {
-		try {
-			await fetch('/api/schedule/lastfm_top_tracks/run', { method: 'POST' });
-			addToast('Chart check started', 'success');
-		} catch { addToast('Failed to start', 'error'); }
-	}
+	let runMenuButton = $state(null);
+	$effect(() => {
+		if (showRunMenu) tick().then(() => runMenuEl?.querySelector('[role="menuitem"]')?.focus());
+	});
 
 	const getJson = (url) => fetch(url).then(r => (r.ok ? r.json() : null)).catch(() => null);
 
@@ -130,35 +147,35 @@
 <div class="max-w-6xl">
 	<PageHeader title="Dashboard" icon={LayoutDashboard} color="var(--color-dashboard)" subtitle={attentionSummary}>
 		{#snippet actions()}
-			<div class="flex items-center gap-2">
-				<Button variant="primary" size="sm" onclick={quickScan}>
-					<RefreshCw class="w-3.5 h-3.5" /> Scan library
-				</Button>
-				<div class="relative">
-					<Button size="sm" onclick={() => showRunMenu = !showRunMenu} aria-expanded={showRunMenu} aria-haspopup="menu">
-						Run a task <ChevronDown class="w-3.5 h-3.5" />
+			{#if isAdmin($currentUser)}
+				<div class="flex items-center gap-2">
+					<Button variant="primary" size="sm" onclick={quickScan}>
+						<RefreshCw class="w-3.5 h-3.5" /> Scan library
 					</Button>
-					{#if showRunMenu}
-						<!-- svelte-ignore a11y_click_events_have_key_events -->
-						<!-- svelte-ignore a11y_no_static_element_interactions -->
-						<div class="fixed inset-0 z-30" onclick={() => showRunMenu = false}></div>
-						<div role="menu" class="absolute right-0 top-full mt-1 z-40 w-64 rounded-lg bg-[var(--surface-container-high)] shadow-float p-1">
-							{#each [
-								{ label: 'Refresh recommendations', hint: 'Score new music against your taste', fn: quickRefreshRecs },
-								{ label: 'Check the charts', hint: 'Last.fm top tracks you don\'t have', fn: quickCharts },
-								{ label: 'Analyse audio', hint: 'Tempo, key and sound of new tracks', fn: quickAnalysis },
-							] as item}
-								<button role="menuitem" onclick={() => { showRunMenu = false; item.fn(); }}
-									class="w-full text-left px-3 py-2 rounded-md hover:bg-[var(--surface-container-highest)]">
-									<span class="block text-xs font-medium text-[var(--text-primary)]">{item.label}</span>
-									<span class="block text-[11px] text-[var(--text-muted)]">{item.hint}</span>
-								</button>
-							{/each}
-							<a href="/schedule" role="menuitem" class="block px-3 py-2 rounded-md text-xs text-[var(--text-secondary)] hover:bg-[var(--surface-container-highest)]">All tasks and schedules</a>
-						</div>
-					{/if}
+					<div class="relative">
+						<button bind:this={runMenuButton} onclick={() => showRunMenu = !showRunMenu} aria-expanded={showRunMenu} aria-haspopup="menu"
+							class="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-container-high)]">
+							Run a task <ChevronDown class="w-3.5 h-3.5" />
+						</button>
+						{#if showRunMenu}
+							<!-- svelte-ignore a11y_click_events_have_key_events -->
+							<!-- svelte-ignore a11y_no_static_element_interactions -->
+							<div class="fixed inset-0 z-30" onclick={() => showRunMenu = false}></div>
+							<div bind:this={runMenuEl} role="menu" tabindex="-1" onkeydown={runMenuKey}
+								class="absolute right-0 top-full mt-1 z-40 w-64 rounded-lg bg-[var(--surface-container-high)] shadow-float p-1">
+								{#each RUN_TASKS as item}
+									<button role="menuitem" onclick={() => { showRunMenu = false; item.run(); }}
+										class="w-full text-left px-3 py-2 rounded-md hover:bg-[var(--surface-container-highest)]">
+										<span class="block text-xs font-medium text-[var(--text-primary)]">{item.label}</span>
+										<span class="block text-[11px] text-[var(--text-muted)]">{item.hint}</span>
+									</button>
+								{/each}
+								<a href="/schedule" role="menuitem" class="block px-3 py-2 rounded-md text-xs text-[var(--text-secondary)] hover:bg-[var(--surface-container-highest)]">All tasks on the Schedule page</a>
+							</div>
+						{/if}
+					</div>
 				</div>
-			</div>
+			{/if}
 		{/snippet}
 	</PageHeader>
 
@@ -180,7 +197,7 @@
 			<!-- Active Transfers -->
 			<Card padding="p-4">
 				<div class="flex items-center justify-between mb-3">
-					<h2 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)]">Active Transfers</h2>
+					<h3 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)]">Active Transfers</h3>
 					{#if transfers.length}
 						<Badge variant="info">{transfers.length} active</Badge>
 					{/if}
@@ -224,7 +241,7 @@
 			{#if dashboard?.recent_activity}
 				<Card padding="p-4">
 					<div class="flex items-center justify-between mb-3">
-						<h2 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)]">Recent Activity</h2>
+						<h3 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)]">Recent Activity</h3>
 						<button onclick={() => goto('/logs')} class="text-xs text-blue-400 hover:underline">View all →</button>
 					</div>
 					<div class="space-y-1">
@@ -244,7 +261,7 @@
 		<div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
 			{#if slsk}
 				<Card padding="p-4">
-					<h2 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)] mb-3">Soulseek P2P</h2>
+					<h3 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)] mb-3">Soulseek P2P</h3>
 					<div class="grid grid-cols-2 gap-3">
 						<div class="flex items-center gap-3">
 							<Wifi class="w-4 h-4 flex-shrink-0 {slsk.connected ? 'text-emerald-400' : 'text-red-400'}" />
@@ -293,7 +310,7 @@
 				{#if health}
 					<Card padding="p-4">
 						<div class="flex items-center justify-between mb-3">
-							<h2 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)]">System Health</h2>
+							<h3 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)]">System Health</h3>
 							<Badge variant={health.status === 'ok' ? 'success' : 'warning'}>{health.status}</Badge>
 						</div>
 						<div class="flex flex-wrap gap-3">
@@ -350,7 +367,7 @@
 				{@const q = dashboard.quality}
 				<Card padding="p-4">
 					<div class="flex items-center justify-between mb-3">
-						<h2 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)]">Library Quality</h2>
+						<h3 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)]">Library Quality</h3>
 						<span class="text-[11px] font-mono text-[var(--text-muted)]">{Math.round(q.avg_bitrate / 1000)} kbps avg</span>
 					</div>
 					<div class="flex items-center gap-4">
@@ -401,7 +418,7 @@
 				{@const storage = dashboard.storage}
 				<Card padding="p-4" class="md:col-span-2">
 					<div class="flex items-center justify-between mb-3">
-						<h2 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)]">Storage Usage</h2>
+						<h3 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)]">Storage Usage</h3>
 						<span class="text-sm font-bold text-[var(--text-primary)] font-mono">{formatSize(storage.total_size)}</span>
 					</div>
 					<!-- Stacked bar -->
@@ -434,7 +451,7 @@
 			<!-- Library Growth Chart -->
 			{#if dashboard?.growth?.length}
 				<Card padding="p-4">
-					<h2 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)] mb-3">Library Growth (30 days)</h2>
+					<h3 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)] mb-3">Library Growth (30 days)</h3>
 					{@const maxCount = Math.max(...dashboard.growth.map(d => d.count), 1)}
 					<div class="flex items-end gap-0.5 h-24">
 						{#each dashboard.growth as day}
@@ -458,7 +475,7 @@
 			{#if dashboard?.duplicates}
 				<Card padding="p-4">
 					<div class="flex items-center justify-between mb-3">
-						<h2 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)]">Duplicates</h2>
+						<h3 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)]">Duplicates</h3>
 						{#if dashboard.duplicates.groups > 0}
 							<button onclick={() => goto('/duplicates')} class="text-xs text-blue-400 hover:underline">Manage →</button>
 						{/if}
@@ -487,14 +504,14 @@
 			{#if dashboard?.upcoming_tasks}
 				<Card padding="p-4">
 					<div class="flex items-center justify-between mb-3">
-						<h2 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)]">Scheduled Tasks</h2>
+						<h3 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)]">Scheduled Tasks</h3>
 						<button onclick={() => goto('/schedule')} class="text-xs text-blue-400 hover:underline">Manage →</button>
 					</div>
 					<div class="space-y-1.5">
 						{#each dashboard.upcoming_tasks.slice(0, 6) as task}
 							<div class="flex items-center gap-2 py-1">
 								<div class="w-1.5 h-1.5 rounded-full bg-emerald-400 flex-shrink-0"></div>
-								<span class="text-xs text-[var(--text-secondary)] flex-1 truncate">{jobLabel(task.task_name)}</span>
+								<span class="text-xs text-[var(--text-secondary)] flex-1 truncate">{task.label || jobLabel(task.task_name)}</span>
 								<span class="text-xs text-[var(--text-disabled)] font-mono">
 									{#if task.run_at}{task.run_at}{/if}
 									{#if task.interval_hours <= 24}daily{:else if task.interval_hours <= 48}2d{:else}weekly{/if}

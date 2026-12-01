@@ -8,6 +8,7 @@
 		Loader2, ArrowRight
 	} from 'lucide-svelte';
 	import PageHeader from '../../components/ui/PageHeader.svelte';
+	import ScheduleLink from '../../components/ui/ScheduleLink.svelte';
 	import Button from '../../components/ui/Button.svelte';
 	import Skeleton from '../../components/ui/Skeleton.svelte';
 	import EmptyState from '../../components/ui/EmptyState.svelte';
@@ -254,6 +255,7 @@
 
 <div class="max-w-6xl space-y-6">
 	<PageHeader title="Upgrades" icon={ArrowUpCircle} color="var(--color-upgrades)" />
+	<ScheduleLink tasks={['upgrade_scan']} anchor="library" class="mb-4" />
 
 	{#if stats}
 		<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3">

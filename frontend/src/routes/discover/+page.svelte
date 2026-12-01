@@ -205,6 +205,7 @@
 	let activeSection = $derived(sectionOf(activeTab));
 	let lastTab = { releases: 'newreleases', explore: 'top' };
 	function openSection(key) {
+		if (key === activeSection) return;
 		switchTab(key === 'foryou' ? 'foryou' : lastTab[key]);
 	}
 
@@ -808,7 +809,8 @@
 	onMount(async () => {
 		// Load scheduled task configs
 		try {
-			const tasks = await fetch('/api/schedule').then(r => r.json());
+			const res = await fetch('/api/schedule');
+			const tasks = res.ok ? await res.json() : [];
 			for (const t of tasks) schedTasks[t.task_name] = t;
 			if (schedTasks.lastfm_top_tracks?.count) topLimit = schedTasks.lastfm_top_tracks.count;
 			if (schedTasks.discover_similar?.count) similarLimit = schedTasks.discover_similar.count;
@@ -832,7 +834,7 @@
 <div class="max-w-6xl">
 	<PageHeader title="Discover" icon={Compass} color="var(--color-discover)" />
 
-	<ScheduleLink tasks={['recommendation_refresh', 'lastfm_top_tracks', 'discover_similar', 'discover_artists']} anchor="discover" class="mb-4" />
+	<ScheduleLink tasks={['recommendation_refresh', 'lastfm_top_tracks', 'discover_similar', 'discover_artists', 'remix_discovery']} anchor="discover" class="mb-4" />
 
 	<!-- Sections, then the sub-tabs of the open section -->
 	<div class="inline-flex gap-1 mb-3 bg-[var(--surface-container-low)] p-1.5 rounded-xl ghost-border max-w-full" role="tablist" aria-label="Discover">
@@ -926,7 +928,7 @@
 						{#if scanFn}
 							<Button variant="default" size="sm" onclick={scanFn} loading={isLoading}>
 								<Search class="w-3.5 h-3.5" />
-								{activeTab === 'top' ? 'Check Chart' : 'Discover'}
+								{activeTab === 'top' ? 'Check the chart' : 'Find similar tracks'}
 							</Button>
 						{/if}
 						{#if missingCount > 0}
@@ -1409,7 +1411,11 @@
 				</Card>
 			{:else}
 				<Card>
-					<EmptyState title="No top tracks" description="Click 'Check Chart' to pull the current Last.fm top chart." />
+					<EmptyState title="No chart yet" description="Pull the current Last.fm top chart and see which tracks you're missing.">
+						{#snippet action()}
+							<Button variant="primary" size="sm" onclick={scanTopTracks} loading={topLoading}><TrendingUp class="w-3.5 h-3.5" /> Check the chart</Button>
+						{/snippet}
+					</EmptyState>
 				</Card>
 			{/if}
 
@@ -1524,7 +1530,11 @@
 				</Card>
 			{:else}
 				<Card>
-					<EmptyState title="No similar tracks" description="Click 'Discover' to find tracks similar to your favorites, or star some tracks first." />
+					<EmptyState title="No similar tracks yet" description="Find tracks similar to your favorites. Star some tracks first if you have none.">
+						{#snippet action()}
+							<Button variant="primary" size="sm" onclick={scanSimilarTracks} loading={similarLoading}><Music class="w-3.5 h-3.5" /> Find similar tracks</Button>
+						{/snippet}
+					</EmptyState>
 				</Card>
 			{/if}
 

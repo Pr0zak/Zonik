@@ -1,4 +1,6 @@
 <script>
+	import Button from './ui/Button.svelte';
+	import Modal from './ui/Modal.svelte';
 	import { currentTrack, isPlaying, addToast, playNext, playPrev, trackQueue, queueIndex } from '$lib/stores.js';
 	import { api } from '$lib/api.js';
 	import { formatDuration } from '$lib/utils.js';
@@ -288,14 +290,8 @@
 </div>
 {/if}
 
-{#if showEditModal}
-	<!-- svelte-ignore a11y_click_events_have_key_events -->
-	<!-- svelte-ignore a11y_no_static_element_interactions -->
-	<div class="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center" onclick={() => showEditModal = false}>
-		<!-- svelte-ignore a11y_click_events_have_key_events -->
-		<!-- svelte-ignore a11y_no_static_element_interactions -->
-		<div class="bg-[var(--surface-container)] ghost-border rounded-xl shadow-float p-6 w-full max-w-md mx-4" onclick={(e) => e.stopPropagation()}>
-			<h3 class="text-lg font-semibold text-[var(--text-primary)] mb-4">Edit Track</h3>
+<Modal bind:open={showEditModal} title="Edit track" maxWidth="max-w-md">
+	{#snippet children()}
 			<div class="space-y-3">
 				<div>
 					<label for="player-edit-title" class="block text-xs text-[var(--text-muted)] mb-1">Title</label>
@@ -324,17 +320,14 @@
 					</div>
 				</div>
 			</div>
-			<div class="flex justify-end gap-2 mt-5">
-				<button onclick={() => showEditModal = false}
-					class="px-4 py-2 text-sm text-[var(--text-secondary)] hover:text-white transition-colors">Cancel</button>
-				<button onclick={saveEdit} disabled={editSaving}
-					class="px-4 py-2 text-sm bg-gradient-primary text-[var(--color-on-primary)] rounded-md hover:opacity-90 transition-opacity disabled:opacity-50">
-					{editSaving ? 'Saving...' : 'Save'}
-				</button>
-			</div>
+	{/snippet}
+	{#snippet footer()}
+		<div class="flex justify-end gap-2">
+			<Button variant="ghost" onclick={() => showEditModal = false}>Cancel</Button>
+			<Button variant="primary" onclick={saveEdit} loading={editSaving}>Save</Button>
 		</div>
-	</div>
-{/if}
+	{/snippet}
+</Modal>
 
 <audio bind:this={audio}
 	ontimeupdate={() => { currentTime = audio.currentTime; }}

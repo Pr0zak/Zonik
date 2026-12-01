@@ -23,18 +23,22 @@
 			tasks: ['recommendation_refresh', 'lastfm_top_tracks', 'discover_similar', 'discover_artists', 'remix_discovery'] },
 		{ id: 'playlists', label: 'Playlists', icon: ListMusic, href: '/playlists', color: 'var(--color-playlists)',
 			tasks: ['playlist_weekly_top', 'playlist_weekly_discover', 'playlist_favorites', 'playlist_unfavorites'] },
-		{ id: 'lastfm', label: 'Last.fm', icon: Radio, href: '/settings#lastfm', color: 'var(--color-settings)',
+		{ id: 'lastfm', label: 'Last.fm', link: 'Last.fm settings', icon: Radio, href: '/settings#lastfm', color: 'var(--color-settings)',
 			tasks: ['lastfm_sync'] },
-		{ id: 'housekeeping', label: 'Housekeeping', icon: Trash2, href: '/logs', color: 'var(--color-logs)',
+		{ id: 'housekeeping', label: 'Housekeeping', link: 'Logs', icon: Trash2, href: '/logs', color: 'var(--color-logs)',
 			tasks: ['download_cleanup', 'job_cleanup'] },
 	];
 
 	// Tasks with a "download what's missing" switch, and what the count field means per task.
-	const AUTO_DOWNLOAD = new Set(['upgrade_scan', 'recommendation_refresh', 'lastfm_top_tracks', 'discover_similar']);
+	const AUTO_DOWNLOAD = new Set(['upgrade_scan', 'recommendation_refresh', 'lastfm_top_tracks', 'discover_similar', 'remix_discovery']);
 	const COUNT_LABEL = {
 		lyrics_fetch: 'Tracks per run', audio_analysis: 'Tracks per run', vibe_embeddings: 'Tracks per run',
 		lastfm_top_tracks: 'Chart size', upgrade_scan: 'Tracks per run',
+		discover_similar: 'Tracks per run', discover_artists: 'Artists per run', remix_discovery: 'Tracks per run',
+		playlist_weekly_top: 'Playlist length', playlist_weekly_discover: 'Playlist length',
 	};
+	// Tasks whose batch size the worker reads even when the stored count is empty, and its default.
+	const COUNT_DEFAULT = { audio_analysis: 200 };
 
 	let tasks = $state({});
 	let loading = $state(true);
@@ -96,7 +100,7 @@
 				intervalHours={t.interval_hours}
 				runAt={t.run_at}
 				dayOfWeek={t.day_of_week}
-				count={t.count}
+				count={t.count ?? COUNT_DEFAULT[name] ?? null}
 				countLabel={COUNT_LABEL[name] || 'Limit'}
 				lastRunAt={t.last_run_at}
 				running={isRunning(name)}
@@ -202,7 +206,7 @@
 								</div>
 								<h2 class="text-sm font-semibold text-[var(--text-primary)] flex-1">{group.label}</h2>
 								<a href={group.href} class="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 rounded">
-									Open {group.label} <ArrowRight class="w-3 h-3" />
+									Open {group.link || group.label} <ArrowRight class="w-3 h-3" />
 								</a>
 							</div>
 							<div class="divide-y divide-white/[0.04]">
@@ -228,6 +232,8 @@
 			{/if}
 		</div>
 	{:else}
-		<EmptyState icon={Clock} title="No scheduled tasks" description="The server hasn't set up any background tasks yet." />
+		<EmptyState title="No scheduled tasks" description="The server hasn't set up any background tasks yet.">
+			{#snippet icon()}<Clock class="w-10 h-10" />{/snippet}
+		</EmptyState>
 	{/if}
 </div>
