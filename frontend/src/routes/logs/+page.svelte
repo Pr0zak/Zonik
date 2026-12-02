@@ -311,11 +311,11 @@
 				]}
 				<DataTable columns={jobColumns} rows={jobs} rowKey={(j) => j.id} onrowclick={toggleExpand}>
 					{#snippet header()}
-						<th class="px-4 py-3 font-medium text-xs uppercase tracking-wider">Type</th>
-						<th class="px-4 py-3 font-medium text-xs uppercase tracking-wider">Status</th>
-						<th class="px-4 py-3 font-medium text-xs uppercase tracking-wider hidden sm:table-cell">Progress</th>
-						<th class="px-4 py-3 font-medium text-xs uppercase tracking-wider hidden md:table-cell">Duration</th>
-						<th class="px-4 py-3 font-medium text-xs uppercase tracking-wider hidden sm:table-cell">Started</th>
+						<th class="px-4 py-3 font-medium text-xs">Type</th>
+						<th class="px-4 py-3 font-medium text-xs">Status</th>
+						<th class="px-4 py-3 font-medium text-xs hidden sm:table-cell">Progress</th>
+						<th class="px-4 py-3 font-medium text-xs hidden md:table-cell">Duration</th>
+						<th class="px-4 py-3 font-medium text-xs hidden sm:table-cell">Started</th>
 					{/snippet}
 					{#snippet row(job)}
 						<td class="px-3 sm:px-4 py-3">
@@ -328,7 +328,7 @@
 								<div class="min-w-0">
 									<div class="flex items-center gap-2">
 										<p class="font-medium text-sm text-[var(--text-primary)]">{formatJobType(job.type)}</p>
-										<span class="hidden md:inline text-[11px] font-mono text-[var(--text-disabled)] px-1.5 py-0.5 rounded bg-[var(--surface-container-high)]">{job.type}</span>
+										<span class="hidden md:inline text-[11px] font-code text-[var(--text-disabled)] px-1.5 py-0.5 rounded bg-[var(--surface-container-high)]">{job.type}</span>
 									</div>
 									{#if job.description}
 										<p class="text-xs text-[var(--text-muted)] truncate max-w-xs mt-0.5">{job.description}</p>
@@ -375,22 +375,22 @@
 									<div class="space-y-2 text-xs animate-fade-slide-in">
 										<div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
 											<div class="bg-[var(--bg-primary)] p-2 rounded-md">
-												<span class="text-[var(--text-muted)] font-mono text-xs uppercase">Job ID</span>
-												<p class="text-[var(--text-body)] font-mono text-xs truncate">{jobDetail.id}</p>
+												<span class="text-[var(--text-muted)] font-mono text-xs">Job ID</span>
+												<p class="text-[var(--text-body)] font-code text-xs truncate">{jobDetail.id}</p>
 											</div>
 											<div class="bg-[var(--bg-primary)] p-2 rounded-md">
-												<span class="text-[var(--text-muted)] font-mono text-xs uppercase">Progress</span>
+												<span class="text-[var(--text-muted)] font-mono text-xs">Progress</span>
 												<p class="text-[var(--text-body)] font-mono font-bold">{jobDetail.progress ?? 0} / {jobDetail.total ?? 0}</p>
 											</div>
 											{#if jobDetail.started_at}
 												<div class="bg-[var(--bg-primary)] p-2 rounded-md">
-													<span class="text-[var(--text-muted)] font-mono text-xs uppercase">Started</span>
+													<span class="text-[var(--text-muted)] font-mono text-xs">Started</span>
 													<p class="text-[var(--text-body)] font-mono text-xs">{formatDateTime(jobDetail.started_at)}</p>
 												</div>
 											{/if}
 											{#if jobDetail.finished_at}
 												<div class="bg-[var(--bg-primary)] p-2 rounded-md">
-													<span class="text-[var(--text-muted)] font-mono text-xs uppercase">Finished</span>
+													<span class="text-[var(--text-muted)] font-mono text-xs">Finished</span>
 													<p class="text-[var(--text-body)] font-mono text-xs">{formatDateTime(jobDetail.finished_at)}</p>
 												</div>
 											{/if}
@@ -399,18 +399,18 @@
 										{#if jobDetail.result}
 											{@const parsed = (() => { try { return JSON.parse(jobDetail.result); } catch { return null; } })()}
 											<div>
-												<span class="text-[var(--text-muted)] font-mono uppercase tracking-wider">Result</span>
+												<span class="text-[var(--text-muted)] font-mono">Result</span>
 												{#if parsed && typeof parsed === 'object' && !parsed.error}
 													<div class="mt-1 grid grid-cols-2 sm:grid-cols-4 gap-2">
 														{#each Object.entries(parsed) as [key, value]}
 															<div class="bg-[var(--bg-primary)] p-2 rounded-md">
-																<span class="text-[var(--text-muted)] font-mono text-xs uppercase">{key}</span>
+																<span class="text-[var(--text-muted)] font-mono text-xs">{key}</span>
 																<p class="text-[var(--text-body)] font-mono font-bold">{typeof value === 'number' ? value.toLocaleString() : value}</p>
 															</div>
 														{/each}
 													</div>
 												{:else}
-													<pre class="mt-1 bg-[var(--bg-primary)] text-[var(--text-secondary)] p-3 rounded-md overflow-x-auto font-mono">{jobDetail.result}</pre>
+													<pre class="mt-1 bg-[var(--bg-primary)] text-[var(--text-secondary)] p-3 rounded-md overflow-x-auto font-code">{jobDetail.result}</pre>
 												{/if}
 											</div>
 										{:else if !jobDetail.tracks}
@@ -419,7 +419,7 @@
 										{#if jobDetail.tracks}
 											{@const trackList = (() => { try { return JSON.parse(jobDetail.tracks); } catch { return null; } })()}
 											<div>
-												<span class="text-[var(--text-muted)] font-mono uppercase tracking-wider">Tracks</span>
+												<span class="text-[var(--text-muted)] font-mono">Tracks</span>
 												{#if Array.isArray(trackList)}
 													<div class="mt-1 space-y-1 max-h-48 overflow-y-auto">
 														{#each trackList as t}
@@ -438,7 +438,7 @@
 														{/each}
 													</div>
 												{:else}
-													<pre class="mt-1 bg-[var(--bg-primary)] text-[var(--text-secondary)] p-3 rounded-md overflow-x-auto max-h-48 overflow-y-auto font-mono">{jobDetail.tracks}</pre>
+													<pre class="mt-1 bg-[var(--bg-primary)] text-[var(--text-secondary)] p-3 rounded-md overflow-x-auto max-h-48 overflow-y-auto font-code">{jobDetail.tracks}</pre>
 												{/if}
 											</div>
 										{/if}
@@ -484,12 +484,12 @@
 				]}
 				<DataTable columns={appLogColumns} rows={appLogs} rowKey={(l) => l.id} onrowclick={toggleLogExpand}>
 					{#snippet header()}
-						<th class="px-4 py-3 font-medium text-xs uppercase tracking-wider">Device</th>
-						<th class="px-4 py-3 font-medium text-xs uppercase tracking-wider">Version</th>
-						<th class="px-4 py-3 font-medium text-xs uppercase tracking-wider hidden sm:table-cell">User</th>
-						<th class="px-4 py-3 font-medium text-xs uppercase tracking-wider hidden sm:table-cell">Size</th>
-						<th class="px-4 py-3 font-medium text-xs uppercase tracking-wider hidden md:table-cell">Received</th>
-						<th class="px-4 py-3 font-medium text-xs uppercase tracking-wider w-10"></th>
+						<th class="px-4 py-3 font-medium text-xs">Device</th>
+						<th class="px-4 py-3 font-medium text-xs">Version</th>
+						<th class="px-4 py-3 font-medium text-xs hidden sm:table-cell">User</th>
+						<th class="px-4 py-3 font-medium text-xs hidden sm:table-cell">Size</th>
+						<th class="px-4 py-3 font-medium text-xs hidden md:table-cell">Received</th>
+						<th class="px-4 py-3 font-medium text-xs w-10"></th>
 					{/snippet}
 					{#snippet row(log)}
 						<td class="px-3 sm:px-4 py-3">
@@ -533,27 +533,27 @@
 									<div class="space-y-2 text-xs animate-fade-slide-in">
 										<div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
 											<div class="bg-[var(--bg-primary)] p-2 rounded-md">
-												<span class="text-[var(--text-muted)] font-mono text-xs uppercase">Device</span>
+												<span class="text-[var(--text-muted)] font-mono text-xs">Device</span>
 												<p class="text-[var(--text-body)] text-xs">{logDetail.device}</p>
 											</div>
 											<div class="bg-[var(--bg-primary)] p-2 rounded-md">
-												<span class="text-[var(--text-muted)] font-mono text-xs uppercase">App Version</span>
+												<span class="text-[var(--text-muted)] font-mono text-xs">App Version</span>
 												<p class="text-[var(--text-body)] font-mono font-bold">{logDetail.app_version}</p>
 											</div>
 											<div class="bg-[var(--bg-primary)] p-2 rounded-md">
-												<span class="text-[var(--text-muted)] font-mono text-xs uppercase">Timestamp</span>
+												<span class="text-[var(--text-muted)] font-mono text-xs">Timestamp</span>
 												<p class="text-[var(--text-body)] font-mono text-xs">{formatDateTime(logDetail.timestamp)}</p>
 											</div>
 											{#if logDetail.username}
 												<div class="bg-[var(--bg-primary)] p-2 rounded-md">
-													<span class="text-[var(--text-muted)] font-mono text-xs uppercase">User</span>
+													<span class="text-[var(--text-muted)] font-mono text-xs">User</span>
 													<p class="text-[var(--text-body)] font-mono">{logDetail.username}</p>
 												</div>
 											{/if}
 										</div>
 										<div>
-											<span class="text-[var(--text-muted)] font-mono uppercase tracking-wider">Log Output</span>
-											<pre class="mt-1 bg-[var(--bg-primary)] text-[var(--text-secondary)] p-3 rounded-md overflow-x-auto max-h-96 overflow-y-auto font-mono text-xs whitespace-pre-wrap break-all">{logDetail.logs}</pre>
+											<span class="text-[var(--text-muted)] font-mono">Log Output</span>
+											<pre class="mt-1 bg-[var(--bg-primary)] text-[var(--text-secondary)] p-3 rounded-md overflow-x-auto max-h-96 overflow-y-auto font-code text-xs whitespace-pre-wrap break-all">{logDetail.logs}</pre>
 										</div>
 									</div>
 								</td>

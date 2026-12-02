@@ -194,26 +194,26 @@
 				<CalendarDays class="w-4 h-4 text-[#22d3ee] flex-shrink-0" />
 				<div class="leading-tight">
 					<div class="text-base font-semibold text-[var(--text-primary)]">{stats.total.toLocaleString()}</div>
-					<div class="text-[11px] uppercase tracking-wide text-[var(--text-muted)]">Total plays</div>
+					<div class="text-[11px] tracking-wide text-[var(--text-muted)]">Total plays</div>
 				</div>
 			</div>
 			<div class="flex items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-container)] px-3 py-2">
 				<div class="leading-tight">
 					<div class="text-base font-semibold text-[var(--text-primary)]">{stats.active.toLocaleString()}</div>
-					<div class="text-[11px] uppercase tracking-wide text-[var(--text-muted)]">Active days</div>
+					<div class="text-[11px] tracking-wide text-[var(--text-muted)]">Active days</div>
 				</div>
 			</div>
 			<div class="flex items-center gap-2 rounded-lg border border-[#22d3ee]/30 bg-[#22d3ee]/5 px-3 py-2">
 				<Flame class="w-4 h-4 text-[#22d3ee] flex-shrink-0" />
 				<div class="leading-tight">
 					<div class="text-base font-semibold text-[var(--text-primary)]">{stats.current}<span class="text-xs text-[var(--text-muted)] font-normal"> d</span></div>
-					<div class="text-[11px] uppercase tracking-wide text-[var(--text-muted)]">Current streak</div>
+					<div class="text-[11px] tracking-wide text-[var(--text-muted)]">Current streak</div>
 				</div>
 			</div>
 			<div class="flex items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-container)] px-3 py-2">
 				<div class="leading-tight">
 					<div class="text-base font-semibold text-[var(--text-primary)]">{stats.longest}<span class="text-xs text-[var(--text-muted)] font-normal"> d</span></div>
-					<div class="text-[11px] uppercase tracking-wide text-[var(--text-muted)]">Longest streak</div>
+					<div class="text-[11px] tracking-wide text-[var(--text-muted)]">Longest streak</div>
 				</div>
 			</div>
 		</div>

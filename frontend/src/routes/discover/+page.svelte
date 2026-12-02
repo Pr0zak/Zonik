@@ -975,7 +975,7 @@
 						<div class="mt-3 pt-3  grid grid-cols-1 md:grid-cols-3 gap-4">
 							<!-- Genres -->
 							<div>
-								<span class="text-xs text-[var(--text-muted)] uppercase tracking-wider font-medium">Top Genres</span>
+								<span class="text-xs text-[var(--text-muted)] font-medium">Top Genres</span>
 								<div class="mt-2 space-y-1">
 									{#each Object.entries(tasteProfile.genre_distribution || {}).slice(0, 8) as [genre, pct]}
 										<div class="flex items-center gap-2">
@@ -990,7 +990,7 @@
 							</div>
 							<!-- Top Artists -->
 							<div>
-								<span class="text-xs text-[var(--text-muted)] uppercase tracking-wider font-medium">Top Artists</span>
+								<span class="text-xs text-[var(--text-muted)] font-medium">Top Artists</span>
 								<div class="mt-2 space-y-1">
 									{#each (tasteProfile.top_artists || []).slice(0, 8) as artist}
 										<div class="flex items-center justify-between">
@@ -1002,7 +1002,7 @@
 							</div>
 							<!-- Audio Stats -->
 							<div>
-								<span class="text-xs text-[var(--text-muted)] uppercase tracking-wider font-medium">Audio Profile</span>
+								<span class="text-xs text-[var(--text-muted)] font-medium">Audio Profile</span>
 								<div class="mt-2 space-y-2">
 									{#if tasteProfile.audio?.avg_bpm}
 										<div class="flex justify-between text-xs">
@@ -1328,20 +1328,20 @@
 							return '';
 						}}>
 						{#snippet header()}
-							<th class="px-4 py-3 w-8 font-medium text-xs uppercase tracking-wider text-[var(--text-muted)]">#</th>
-							<th class="px-4 py-3 font-medium text-xs uppercase tracking-wider whitespace-nowrap cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'name' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
+							<th class="px-4 py-3 w-8 font-medium text-xs text-[var(--text-muted)]">#</th>
+							<th class="px-4 py-3 font-medium text-xs whitespace-nowrap cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'name' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
 								onclick={() => toggleSort('name')}>
 								Track {sortIndicator('name')}
 							</th>
-							<th class="px-4 py-3 font-medium text-xs uppercase tracking-wider whitespace-nowrap cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors hidden sm:table-cell {sortColumn === 'artist' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
+							<th class="px-4 py-3 font-medium text-xs whitespace-nowrap cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors hidden sm:table-cell {sortColumn === 'artist' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
 								onclick={() => toggleSort('artist')}>
 								Artist {sortIndicator('artist')}
 							</th>
-							<th class="px-4 py-3 font-medium text-xs uppercase tracking-wider hidden md:table-cell cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'listeners' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
+							<th class="px-4 py-3 font-medium text-xs hidden md:table-cell cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'listeners' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
 								onclick={() => toggleSort('listeners')}>
 								Listeners {sortIndicator('listeners')}
 							</th>
-							<th class="px-4 py-3 font-medium text-xs uppercase tracking-wider text-right cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'status' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
+							<th class="px-4 py-3 font-medium text-xs text-right cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'status' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
 								onclick={() => toggleSort('status')}>
 								Status {sortIndicator('status')}
 							</th>
@@ -1445,19 +1445,19 @@
 							return '';
 						}}>
 						{#snippet header()}
-							<th class="px-4 py-3 font-medium text-xs uppercase tracking-wider whitespace-nowrap cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'name' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
+							<th class="px-4 py-3 font-medium text-xs whitespace-nowrap cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'name' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
 								onclick={() => toggleSort('name')}>
 								Track {sortIndicator('name')}
 							</th>
-							<th class="px-4 py-3 font-medium text-xs uppercase tracking-wider whitespace-nowrap cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors hidden sm:table-cell {sortColumn === 'artist' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
+							<th class="px-4 py-3 font-medium text-xs whitespace-nowrap cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors hidden sm:table-cell {sortColumn === 'artist' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
 								onclick={() => toggleSort('artist')}>
 								Artist {sortIndicator('artist')}
 							</th>
-							<th class="px-4 py-3 font-medium text-xs uppercase tracking-wider hidden md:table-cell cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'source_artist' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
+							<th class="px-4 py-3 font-medium text-xs hidden md:table-cell cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'source_artist' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
 								onclick={() => toggleSort('source_artist')}>
 								Similar to {sortIndicator('source_artist')}
 							</th>
-							<th class="px-4 py-3 font-medium text-xs uppercase tracking-wider text-right cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'status' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
+							<th class="px-4 py-3 font-medium text-xs text-right cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'status' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
 								onclick={() => toggleSort('status')}>
 								Status {sortIndicator('status')}
 							</th>
@@ -1564,19 +1564,19 @@
 							return '';
 						}}>
 						{#snippet header()}
-							<th class="px-4 py-3 font-medium text-xs uppercase tracking-wider whitespace-nowrap cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'name' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
+							<th class="px-4 py-3 font-medium text-xs whitespace-nowrap cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'name' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
 								onclick={() => toggleSort('name')}>
 								Track {sortIndicator('name')}
 							</th>
-							<th class="px-4 py-3 font-medium text-xs uppercase tracking-wider whitespace-nowrap cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors hidden sm:table-cell {sortColumn === 'artist' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
+							<th class="px-4 py-3 font-medium text-xs whitespace-nowrap cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors hidden sm:table-cell {sortColumn === 'artist' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
 								onclick={() => toggleSort('artist')}>
 								Artist {sortIndicator('artist')}
 							</th>
-							<th class="px-4 py-3 font-medium text-xs uppercase tracking-wider hidden md:table-cell cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'listeners' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
+							<th class="px-4 py-3 font-medium text-xs hidden md:table-cell cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'listeners' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
 								onclick={() => toggleSort('listeners')}>
 								Listeners {sortIndicator('listeners')}
 							</th>
-							<th class="px-4 py-3 font-medium text-xs uppercase tracking-wider text-right text-[var(--text-muted)]">Status</th>
+							<th class="px-4 py-3 font-medium text-xs text-right text-[var(--text-muted)]">Status</th>
 						{/snippet}
 						{#snippet row(t)}
 							{@const status = getStatus(t)}
@@ -1736,27 +1736,27 @@
 							return '';
 						}}>
 						{#snippet header()}
-							<th class="px-4 py-3 font-medium text-xs uppercase tracking-wider whitespace-nowrap cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'name' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
+							<th class="px-4 py-3 font-medium text-xs whitespace-nowrap cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'name' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
 								onclick={() => toggleSort('name')}>
 								Track {sortIndicator('name')}
 							</th>
-							<th class="px-4 py-3 font-medium text-xs uppercase tracking-wider whitespace-nowrap cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors hidden sm:table-cell {sortColumn === 'artist' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
+							<th class="px-4 py-3 font-medium text-xs whitespace-nowrap cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors hidden sm:table-cell {sortColumn === 'artist' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
 								onclick={() => toggleSort('artist')}>
 								Artist {sortIndicator('artist')}
 							</th>
-							<th class="px-4 py-3 font-medium text-xs uppercase tracking-wider hidden md:table-cell cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'version_type' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
+							<th class="px-4 py-3 font-medium text-xs hidden md:table-cell cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'version_type' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
 								onclick={() => toggleSort('version_type')}>
 								Type {sortIndicator('version_type')}
 							</th>
-							<th class="px-4 py-3 font-medium text-xs uppercase tracking-wider hidden sm:table-cell cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'source_artist' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
+							<th class="px-4 py-3 font-medium text-xs hidden sm:table-cell cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'source_artist' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
 								onclick={() => toggleSort('source_artist')}>
 								Source {sortIndicator('source_artist')}
 							</th>
-							<th class="px-4 py-3 font-medium text-xs uppercase tracking-wider hidden md:table-cell cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'listeners' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
+							<th class="px-4 py-3 font-medium text-xs hidden md:table-cell cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'listeners' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
 								onclick={() => toggleSort('listeners')}>
 								Listeners {sortIndicator('listeners')}
 							</th>
-							<th class="px-4 py-3 font-medium text-xs uppercase tracking-wider text-right cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'status' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
+							<th class="px-4 py-3 font-medium text-xs text-right cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'status' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
 								onclick={() => toggleSort('status')}>
 								Status {sortIndicator('status')}
 							</th>

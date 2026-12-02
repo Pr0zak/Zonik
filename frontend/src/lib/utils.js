@@ -98,3 +98,39 @@ export function debounce(fn, ms = 300) {
 		timer = setTimeout(() => fn(...args), ms);
 	};
 }
+
+/** A clock time in the viewer's zone, 24 h: "03:00". */
+function clock(d) {
+	return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+}
+
+/** "Today 03:00", "Tomorrow 01:00", "Wed 01:00" (within a week) or "Sun, Dec 7". */
+export function formatWhen(iso) {
+	if (!iso) return '';
+	const d = parseUTC(iso);
+	const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+	const days = Math.round((day(d) - day(new Date())) / 86400000);
+	if (days === 0) return `Today ${clock(d)}`;
+	if (days === 1) return `Tomorrow ${clock(d)}`;
+	if (days === -1) return `Yesterday ${clock(d)}`;
+	if (days > 1 && days < 7) return `${d.toLocaleDateString([], { weekday: 'short' })} ${clock(d)}`;
+	return d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+/**
+ * A countdown that always carries its date (DESIGN.md rule 3): "In 2 h · Today 03:00",
+ * "In 3 days · Sun, Dec 7", "Due now · Today 06:00".
+ */
+export function formatCountdown(iso) {
+	if (!iso) return '';
+	const ms = parseUTC(iso).getTime() - Date.now();
+	const mins = Math.round(ms / 60000);
+	let lead;
+	if (mins <= 1) lead = 'Due now';
+	else if (mins < 60) lead = `In ${mins} min`;
+	else if (mins < 48 * 60) {
+		const h = Math.floor(mins / 60), m = mins % 60;
+		lead = m >= 5 && h < 6 ? `In ${h} h ${m} min` : `In ${Math.round(mins / 60)} h`;
+	} else lead = `In ${Math.round(mins / 1440)} days`;
+	return `${lead} · ${formatWhen(iso)}`;
+}

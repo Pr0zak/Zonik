@@ -56,7 +56,7 @@
 		<div class="text-center mb-8">
 			<img src="/favicon.svg" alt="" class="w-12 h-12 rounded-xl mx-auto mb-4" />
 			<h1 class="text-3xl font-bold tracking-editorial"><span class="bg-gradient-primary bg-clip-text text-transparent">Z</span><span class="text-[var(--text-primary)]">ONIK</span></h1>
-			<p class="text-[11px] font-mono text-[var(--text-disabled)] uppercase tracking-wider mt-1">Music Backend</p>
+			<p class="text-[11px] font-mono text-[var(--text-disabled)] mt-1">Music Backend</p>
 		</div>
 
 		{#if loading}

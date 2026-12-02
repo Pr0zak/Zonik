@@ -416,7 +416,7 @@
 		</div>
 	{:else if searchResults.length}
 		<div class="mb-6">
-			<span class="text-xs font-medium text-[var(--text-muted)] uppercase tracking-wider mb-3 block">
+			<span class="text-xs font-medium text-[var(--text-muted)] mb-3 block">
 				Search Results ({searchResults.length})
 			</span>
 			<div class="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -430,7 +430,7 @@
 	<!-- Popular playlists -->
 	{#if popularLoading && !popularPlaylists.length}
 		<div class="mb-6">
-			<span class="text-xs font-medium text-[var(--text-muted)] uppercase tracking-wider mb-3 block">Popular</span>
+			<span class="text-xs font-medium text-[var(--text-muted)] mb-3 block">Popular</span>
 			<div class="grid grid-cols-1 md:grid-cols-2 gap-3">
 				{#each Array(4) as _}
 					<Skeleton class="h-20 rounded-lg" />
@@ -439,7 +439,7 @@
 		</div>
 	{:else if popularPlaylists.length}
 		<div class="mb-6">
-			<span class="text-xs font-medium text-[var(--text-muted)] uppercase tracking-wider mb-3 block">Popular</span>
+			<span class="text-xs font-medium text-[var(--text-muted)] mb-3 block">Popular</span>
 			<div class="grid grid-cols-1 md:grid-cols-2 gap-3">
 				{#each popularPlaylists as pl}
 					{@render playlistCard(pl)}
@@ -476,7 +476,7 @@
 	<!-- Random / Explore -->
 	<div class="mt-6">
 		<div class="flex items-center justify-between mb-3">
-			<span class="text-xs font-medium text-[var(--text-muted)] uppercase tracking-wider">Explore</span>
+			<span class="text-xs font-medium text-[var(--text-muted)]">Explore</span>
 			<button onclick={loadRandomPlaylists} disabled={randomLoading}
 				class="text-xs text-[var(--text-muted)] hover:text-[var(--text-secondary)] transition-colors flex items-center gap-1">
 				{#if randomLoading}<Loader2 class="w-3 h-3 animate-spin" />{:else}<Shuffle class="w-3 h-3" />{/if}

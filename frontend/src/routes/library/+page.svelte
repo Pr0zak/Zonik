@@ -758,7 +758,7 @@
 					<div class="fixed inset-0 z-20" onclick={() => showColPicker = false}></div>
 					<div class="absolute right-0 top-full mt-1 z-30 glass rounded-lg shadow-float p-2 min-w-[160px]"
 						onclick={(e) => e.stopPropagation()}>
-						<p class="text-xs text-[var(--text-disabled)] uppercase tracking-wider px-2 py-1">Columns</p>
+						<p class="text-xs text-[var(--text-disabled)] px-2 py-1">Columns</p>
 						{#each ALL_COLUMNS as col}
 							<label class="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-[var(--surface-container-high)] cursor-pointer text-xs text-[var(--text-secondary)]">
 								<input type="checkbox" checked={visibleCols.has(col.id)}
@@ -859,7 +859,7 @@
 									</div>
 									{#if track.format}
 										<div class="absolute top-1.5 right-1.5">
-											<span class="text-[11px] font-mono font-bold uppercase px-1.5 py-0.5 rounded bg-black/70 backdrop-blur-sm text-white/90 border border-white/10">{track.format}</span>
+											<span class="text-[11px] font-mono font-bold px-1.5 py-0.5 rounded bg-black/70 backdrop-blur-sm text-white/90 border border-white/10">{track.format}</span>
 										</div>
 									{/if}
 									{#if !track.analyzed}
@@ -967,18 +967,18 @@
 								</th>
 							{/if}
 							<th class="px-3 py-2.5 w-10"></th>
-							<th class="px-3 py-2.5 font-medium text-xs uppercase tracking-wider whitespace-nowrap cursor-pointer hover:text-[var(--text-body)]" onclick={() => toggleSort('title')}>Title {sort === 'title' ? (order === 'asc' ? '↑' : '↓') : ''}</th>
-							{#if colVisible('artist')}<th class="px-3 py-2.5 font-medium text-xs uppercase tracking-wider whitespace-nowrap cursor-pointer hover:text-[var(--text-body)]" onclick={() => toggleSort('artist_id')}>Artist {sort === 'artist_id' ? (order === 'asc' ? '↑' : '↓') : ''}</th>{/if}
-							{#if colVisible('album')}<th class="px-3 py-2.5 font-medium text-xs uppercase tracking-wider whitespace-nowrap">Album</th>{/if}
-							{#if colVisible('format')}<th class="px-3 py-2.5 font-medium text-xs uppercase tracking-wider whitespace-nowrap cursor-pointer hover:text-[var(--text-body)]" onclick={() => toggleSort('format')}>Format {sort === 'format' ? (order === 'asc' ? '↑' : '↓') : ''}</th>{/if}
-							{#if colVisible('bitrate')}<th class="px-3 py-2.5 font-medium text-xs uppercase tracking-wider whitespace-nowrap cursor-pointer hover:text-[var(--text-body)]" onclick={() => toggleSort('bitrate')}>Bitrate {sort === 'bitrate' ? (order === 'asc' ? '↑' : '↓') : ''}</th>{/if}
-							{#if colVisible('plays')}<th class="px-3 py-2.5 font-medium text-xs uppercase tracking-wider whitespace-nowrap w-16 cursor-pointer hover:text-[var(--text-body)]" onclick={() => toggleSort('play_count')}>Plays {sort === 'play_count' ? (order === 'asc' ? '↑' : '↓') : ''}</th>{/if}
-							{#if colVisible('rating')}<th class="px-3 py-2.5 font-medium text-xs uppercase tracking-wider whitespace-nowrap w-24 cursor-pointer hover:text-[var(--text-body)]" onclick={() => toggleSort('rating')}>Rating {sort === 'rating' ? (order === 'asc' ? '↑' : '↓') : ''}</th>{/if}
-							{#if colVisible('added')}<th class="px-3 py-2.5 font-medium text-xs uppercase tracking-wider whitespace-nowrap w-20 cursor-pointer hover:text-[var(--text-body)]" onclick={() => toggleSort('created_at')}>Added {sort === 'created_at' ? (order === 'asc' ? '↑' : '↓') : ''}</th>{/if}
-							{#if colVisible('analyzed')}<th class="px-3 py-2.5 font-medium text-xs uppercase tracking-wider whitespace-nowrap w-12 cursor-pointer hover:text-[var(--text-body)]" onclick={() => toggleSort('analyzed')} title="Audio analysis status">
+							<th class="px-3 py-2.5 font-medium text-xs whitespace-nowrap cursor-pointer hover:text-[var(--text-body)]" onclick={() => toggleSort('title')}>Title {sort === 'title' ? (order === 'asc' ? '↑' : '↓') : ''}</th>
+							{#if colVisible('artist')}<th class="px-3 py-2.5 font-medium text-xs whitespace-nowrap cursor-pointer hover:text-[var(--text-body)]" onclick={() => toggleSort('artist_id')}>Artist {sort === 'artist_id' ? (order === 'asc' ? '↑' : '↓') : ''}</th>{/if}
+							{#if colVisible('album')}<th class="px-3 py-2.5 font-medium text-xs whitespace-nowrap">Album</th>{/if}
+							{#if colVisible('format')}<th class="px-3 py-2.5 font-medium text-xs whitespace-nowrap cursor-pointer hover:text-[var(--text-body)]" onclick={() => toggleSort('format')}>Format {sort === 'format' ? (order === 'asc' ? '↑' : '↓') : ''}</th>{/if}
+							{#if colVisible('bitrate')}<th class="px-3 py-2.5 font-medium text-xs whitespace-nowrap cursor-pointer hover:text-[var(--text-body)]" onclick={() => toggleSort('bitrate')}>Bitrate {sort === 'bitrate' ? (order === 'asc' ? '↑' : '↓') : ''}</th>{/if}
+							{#if colVisible('plays')}<th class="px-3 py-2.5 font-medium text-xs whitespace-nowrap w-16 cursor-pointer hover:text-[var(--text-body)]" onclick={() => toggleSort('play_count')}>Plays {sort === 'play_count' ? (order === 'asc' ? '↑' : '↓') : ''}</th>{/if}
+							{#if colVisible('rating')}<th class="px-3 py-2.5 font-medium text-xs whitespace-nowrap w-24 cursor-pointer hover:text-[var(--text-body)]" onclick={() => toggleSort('rating')}>Rating {sort === 'rating' ? (order === 'asc' ? '↑' : '↓') : ''}</th>{/if}
+							{#if colVisible('added')}<th class="px-3 py-2.5 font-medium text-xs whitespace-nowrap w-20 cursor-pointer hover:text-[var(--text-body)]" onclick={() => toggleSort('created_at')}>Added {sort === 'created_at' ? (order === 'asc' ? '↑' : '↓') : ''}</th>{/if}
+							{#if colVisible('analyzed')}<th class="px-3 py-2.5 font-medium text-xs whitespace-nowrap w-12 cursor-pointer hover:text-[var(--text-body)]" onclick={() => toggleSort('analyzed')} title="Audio analysis status">
 								<AudioWaveform class="w-3.5 h-3.5 inline" /> {sort === 'analyzed' ? (order === 'asc' ? '↑' : '↓') : ''}
 							</th>{/if}
-							{#if colVisible('time')}<th class="px-3 py-2.5 font-medium text-xs uppercase tracking-wider whitespace-nowrap w-16">Time</th>{/if}
+							{#if colVisible('time')}<th class="px-3 py-2.5 font-medium text-xs whitespace-nowrap w-16">Time</th>{/if}
 							<th class="px-3 py-2.5 w-10"></th>
 						{/snippet}
 						{#snippet row(track)}
@@ -1113,7 +1113,7 @@
 			</div>
 
 			{#if artistAlbums.length}
-				<h3 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)] mb-3">Albums</h3>
+				<h3 class="text-xs font-mono font-bold text-[var(--text-muted)] mb-3">Albums</h3>
 				<div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 mb-6">
 					{#each artistAlbums as album}
 						<button class="group text-left" onclick={() => openAlbum(album)}>
@@ -1133,7 +1133,7 @@
 			{/if}
 
 			{#if artistTracks.length}
-				<h3 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)] mb-3">Tracks</h3>
+				<h3 class="text-xs font-mono font-bold text-[var(--text-muted)] mb-3">Tracks</h3>
 				<Card padding="p-0">
 					<div class="space-y-0.5">
 						{#each artistTracks as track, i}
@@ -1400,37 +1400,37 @@
 			{#if editTrack?.file_path}
 			<div class="mt-1 px-2.5 py-2 rounded bg-[var(--bg-primary)] ghost-border space-y-1.5">
 				<div>
-					<p class="text-xs text-[var(--text-disabled)] uppercase tracking-wider mb-0.5">File Path</p>
-					<p class="text-xs text-[var(--text-muted)] font-mono break-all">{editTrack.file_path}</p>
+					<p class="text-xs text-[var(--text-disabled)] mb-0.5">File Path</p>
+					<p class="text-xs text-[var(--text-muted)] font-code break-all">{editTrack.file_path}</p>
 				</div>
 				<div class="flex flex-wrap gap-x-4 gap-y-1">
 					{#if editTrack.format}
 						<div>
-							<span class="text-xs text-[var(--text-disabled)] uppercase">Format</span>
+							<span class="text-xs text-[var(--text-disabled)]">Format</span>
 							<span class="text-xs text-[var(--text-muted)] ml-1 font-mono">{editTrack.format?.toUpperCase()}</span>
 						</div>
 					{/if}
 					{#if editTrack.bitrate}
 						<div>
-							<span class="text-xs text-[var(--text-disabled)] uppercase">Bitrate</span>
+							<span class="text-xs text-[var(--text-disabled)]">Bitrate</span>
 							<span class="text-xs text-[var(--text-muted)] ml-1 font-mono">{editTrack.bitrate}k</span>
 						</div>
 					{/if}
 					{#if editTrack.sample_rate}
 						<div>
-							<span class="text-xs text-[var(--text-disabled)] uppercase">Sample Rate</span>
+							<span class="text-xs text-[var(--text-disabled)]">Sample Rate</span>
 							<span class="text-xs text-[var(--text-muted)] ml-1 font-mono">{(editTrack.sample_rate / 1000).toFixed(1)}kHz</span>
 						</div>
 					{/if}
 					{#if editTrack.bit_depth}
 						<div>
-							<span class="text-xs text-[var(--text-disabled)] uppercase">Bit Depth</span>
+							<span class="text-xs text-[var(--text-disabled)]">Bit Depth</span>
 							<span class="text-xs text-[var(--text-muted)] ml-1 font-mono">{editTrack.bit_depth}-bit</span>
 						</div>
 					{/if}
 					{#if editTrack.file_size}
 						<div>
-							<span class="text-xs text-[var(--text-disabled)] uppercase">Size</span>
+							<span class="text-xs text-[var(--text-disabled)]">Size</span>
 							<span class="text-xs text-[var(--text-muted)] ml-1 font-mono">{formatSize(editTrack.file_size)}</span>
 						</div>
 					{/if}

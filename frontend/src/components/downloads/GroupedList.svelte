@@ -47,7 +47,7 @@
 		{@render empty()}
 	{:else}
 		{#if columns.length}
-			<div class="grid {grid} items-center gap-x-2.5 px-3 pt-2 pb-1.5 text-[11px] font-mono uppercase tracking-wider text-[var(--text-muted)] max-md:hidden" aria-hidden="true">
+			<div class="grid {grid} items-center gap-x-2.5 px-3 pt-2 pb-1.5 text-[11px] font-mono text-[var(--text-muted)] max-md:hidden" aria-hidden="true">
 				{#each columns as col, i (i)}
 					<span class="truncate {ALIGN[col.align] || ''} {col.class || ''}">{col.label || ''}</span>
 				{/each}

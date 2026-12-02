@@ -96,24 +96,22 @@
 		role="presentation"></div>
 {/if}
 
-<aside class="{$sidebarOpen ? '' : 'hidden'} w-[80vw] max-w-64 bg-[var(--surface-container-low)] flex flex-col h-full shrink-0
+<aside class="{$sidebarOpen ? '' : 'hidden'} w-[80vw] max-w-64 bg-[var(--surface)] border-r border-[var(--grid)] flex flex-col h-full shrink-0
 	fixed inset-y-0 left-0 z-50 md:static md:z-auto md:w-64 md:max-w-none">
 
-	<!-- Logo -->
-	<div class="px-5 pt-4 pb-3">
-		<div class="flex items-baseline justify-between">
-			<h1 class="text-2xl font-bold tracking-editorial"><span class="bg-gradient-primary bg-clip-text text-transparent">Z</span><span class="text-[var(--text-primary)]">ONIK</span></h1>
-			{#if appVersion}
-				<span class="text-[11px] font-mono text-[var(--text-disabled)] px-1.5 py-0.5 rounded bg-[var(--surface-container)]">v{appVersion}</span>
-			{/if}
-		</div>
-		<p class="text-[11px] font-mono text-[var(--text-disabled)] uppercase tracking-wider mt-0.5">Music Backend</p>
+	<!-- Brand: the Z mark and the name; the version sits quietly beside it. -->
+	<div class="px-4 pt-4 pb-3 flex items-center gap-2.5">
+		<img src="/favicon.svg" alt="" class="w-8 h-8 rounded-lg" />
+		<span class="text-[19px] font-bold text-[var(--ink)] tracking-[-0.01em]">Zonik</span>
+		{#if appVersion}
+			<span class="ml-auto text-xs text-[var(--muted)] num">{appVersion}</span>
+		{/if}
 	</div>
 
-	<nav class="flex-1 px-3 overflow-y-auto space-y-2.5">
+	<nav class="flex-1 px-3 overflow-y-auto space-y-3" aria-label="Main">
 		{#each visibleGroups as group}
 			<div>
-				<p class="px-3 mb-1 text-[11px] font-semibold uppercase tracking-widest text-[var(--text-muted)]/80">{group.label}</p>
+				<p class="px-3 mb-1 text-xs font-semibold text-[var(--muted)]">{group.label}</p>
 				<div class="space-y-0.5">
 					{#each group.items as item}
 						{@const active = isActive($page.url.pathname, item.href)}
@@ -121,21 +119,15 @@
 						<a href={item.href}
 							aria-current={active ? 'page' : undefined}
 							onclick={() => { if (window.innerWidth < 768) $sidebarOpen = false; }}
-							class="group flex items-center gap-2.5 px-3 py-1.5 text-[13px] transition-all duration-150 rounded-md relative
+							class="group flex items-center gap-3 px-3 min-h-[38px] text-[14px] rounded-[10px] transition-colors
 								{active
-									? 'text-[var(--text-primary)] bg-[var(--surface-container-high)] shadow-sm'
-									: 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-container)]'}"
+									? 'text-[var(--ink)] font-semibold bg-[color-mix(in_srgb,var(--s1)_20%,var(--surface))]'
+									: 'text-[var(--ink-2)] hover:text-[var(--ink)] hover:bg-[var(--surface-2)]'}"
 						>
-							{#if active}
-								<div class="absolute left-0 top-1/2 -translate-y-1/2 w-[2.5px] h-4 rounded-r" style="background: {item.color}; box-shadow: 0 0 8px {item.color};"></div>
-							{/if}
-							<Icon
-								class="w-4 h-4 shrink-0 transition-colors"
-								style={active ? `color: ${item.color}` : ''}
-							/>
-							<span class="flex-1 font-medium truncate">{item.label}</span>
+							<Icon class="w-[18px] h-[18px] shrink-0 {active ? 'text-[#cfe0fb]' : 'text-[var(--muted)] group-hover:text-[var(--ink-2)]'}" />
+							<span class="flex-1 truncate">{item.label}</span>
 							{#if item.href === '/settings' && $updateAvailable}
-								<span class="w-2 h-2 rounded-full bg-[var(--color-warning)] animate-pulse" title="Update available"></span>
+								<span class="text-xs font-semibold text-[var(--warn-ink)]">Update</span>
 							{/if}
 						</a>
 					{/each}
@@ -145,7 +137,7 @@
 	</nav>
 
 	<!-- Footer -->
-	<div class="px-5 py-2.5 border-t border-white/[0.04]">
+	<div class="px-5 py-2.5 border-t border-[var(--grid)]">
 		{#if currentTransfer}
 			<a href="/downloads" class="block mb-2 -mx-2 px-2 py-1.5 hover:bg-white/5 rounded transition-colors"
 				onclick={() => { if (window.innerWidth < 768) $sidebarOpen = false; }}>
@@ -175,7 +167,7 @@
 			</a>
 		{/if}
 		<div class="flex items-center justify-between">
-			<p class="text-[11px] font-mono text-[var(--text-disabled)]">OpenSubsonic API</p>
+			<p class="text-xs text-[var(--muted)]">OpenSubsonic server</p>
 			<a href="https://github.com/Pr0zak/Zonik" target="_blank" rel="noopener noreferrer"
 				class="flex items-center gap-1.5 text-[var(--text-disabled)] hover:text-[var(--text-secondary)] transition-colors group" title="View on GitHub">
 				<Github class="w-3.5 h-3.5 group-hover:text-white transition-colors" />

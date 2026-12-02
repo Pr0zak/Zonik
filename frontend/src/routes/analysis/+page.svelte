@@ -166,7 +166,7 @@
 					<div class="flex items-center justify-between mb-2">
 						<div class="flex items-center gap-2">
 							<AudioWaveform class="w-4 h-4 text-[var(--color-accent)]" />
-							<span class="text-xs text-[var(--text-muted)] font-mono uppercase tracking-wider">Audio Analyzed</span>
+							<span class="text-xs text-[var(--text-muted)] font-mono">Audio Analyzed</span>
 						</div>
 						<span class="text-xs font-mono font-semibold text-[var(--color-accent-light)] bg-[var(--color-accent)]/15 px-2 py-0.5 rounded-full">
 							{stats.analyzable ? (stats.analyzed / stats.analyzable * 100).toFixed(1) : stats.analysis_pct}%
@@ -209,7 +209,7 @@
 					<div class="flex items-center justify-between mb-2">
 						<div class="flex items-center gap-2">
 							<Sparkles class="w-4 h-4 text-[var(--color-analysis)]" />
-							<span class="text-xs text-[var(--text-muted)] font-mono uppercase tracking-wider">Vibe Embeddings</span>
+							<span class="text-xs text-[var(--text-muted)] font-mono">Vibe Embeddings</span>
 						</div>
 						<span class="text-xs font-mono font-semibold text-purple-300 bg-purple-500/15 px-2 py-0.5 rounded-full">
 							{stats.embedding_pct}%
@@ -243,7 +243,7 @@
 					<div class="flex items-center justify-between mb-2">
 						<div class="flex items-center gap-2">
 							<Database class="w-4 h-4 text-emerald-400" />
-							<span class="text-xs text-[var(--text-muted)] font-mono uppercase tracking-wider">Enrichment</span>
+							<span class="text-xs text-[var(--text-muted)] font-mono">Enrichment</span>
 						</div>
 						<span class="text-xs font-mono font-semibold text-emerald-400 bg-emerald-500/15 px-2 py-0.5 rounded-full">Online Sync</span>
 					</div>

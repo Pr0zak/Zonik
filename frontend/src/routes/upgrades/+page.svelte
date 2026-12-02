@@ -341,7 +341,7 @@
 						class="rounded accent-emerald-500" />
 				</th>
 				{#each tableColumns.slice(1) as col}
-					<th class="px-3 py-2.5 font-medium text-xs uppercase tracking-wider whitespace-nowrap {col.align === 'right' ? 'text-right' : col.align === 'center' ? 'text-center' : 'text-left'} {col.headerClass || ''}">
+					<th class="px-3 py-2.5 font-medium text-xs whitespace-nowrap {col.align === 'right' ? 'text-right' : col.align === 'center' ? 'text-center' : 'text-left'} {col.headerClass || ''}">
 						{#if col.sortable}
 							<button onclick={() => {
 								if (sortCol === col.key) {

@@ -592,12 +592,12 @@
 								<div class="flex items-center gap-2">
 									<h3 class="font-semibold text-sm text-[var(--text-primary)] truncate group-hover:text-white transition-colors">{playlist.name}</h3>
 									{#if sharedBy(playlist)}
-										<span class="text-[11px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-400 flex-shrink-0 truncate max-w-[50%]">Shared by {sharedBy(playlist)}</span>
+										<span class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-400 flex-shrink-0 truncate max-w-[50%]">Shared by {sharedBy(playlist)}</span>
 									{:else if playlist.is_public}
-										<span class="text-[11px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 flex-shrink-0">Public</span>
+										<span class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 flex-shrink-0">Public</span>
 									{/if}
 									{#if isSmart}
-										<span class="text-[11px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 flex-shrink-0">Auto</span>
+										<span class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 flex-shrink-0">Auto</span>
 									{/if}
 								</div>
 								<p class="text-xs text-[var(--text-muted)] mt-0.5 font-mono">

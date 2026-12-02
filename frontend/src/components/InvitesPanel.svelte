@@ -99,7 +99,7 @@
 	{/if}
 
 	<div class="mt-4 flex items-center justify-between">
-		<span class="text-xs font-mono uppercase tracking-wider text-[var(--text-muted)]">{showAll ? 'All invites' : 'Active invites'}</span>
+		<span class="text-xs font-mono text-[var(--text-muted)]">{showAll ? 'All invites' : 'Active invites'}</span>
 		<label class="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
 			<input type="checkbox" bind:checked={showAll} onchange={load} /> Show used/expired
 		</label>

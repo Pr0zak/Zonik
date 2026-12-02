@@ -63,7 +63,7 @@
 			{/each}
 		</div>
 
-		<p class="mt-3 text-[11px] uppercase tracking-wide text-[var(--text-muted)]">Plays per month</p>
+		<p class="mt-3 text-[11px] tracking-wide text-[var(--text-muted)]">Plays per month</p>
 		<svg viewBox="0 0 240 64" class="w-full h-16" role="img" aria-label="Plays per month over the last year">
 			<line x1="4" x2="236" y1="48.5" y2="48.5" stroke="var(--border-subtle)" />
 			<path d={spark.area} fill="rgba(34,211,238,0.15)" />
@@ -75,7 +75,7 @@
 		</svg>
 
 		{#if srcTotal}
-			<p class="mt-2 text-[11px] uppercase tracking-wide text-[var(--text-muted)]">Played on</p>
+			<p class="mt-2 text-[11px] tracking-wide text-[var(--text-muted)]">Played on</p>
 			<div class="flex h-2 rounded overflow-hidden mt-1">
 				{#each sources as [s, n], k}<span style="width:{(n / srcTotal) * 100}%; background:{SRC_COLORS[k % SRC_COLORS.length]}" title="{sourceLabel(s)}: {n}"></span>{/each}
 			</div>
@@ -85,7 +85,7 @@
 		{/if}
 
 		<div class="flex items-center justify-between mt-3">
-			<p class="text-[11px] uppercase tracking-wide text-[var(--text-muted)]">After this you usually play</p>
+			<p class="text-[11px] tracking-wide text-[var(--text-muted)]">After this you usually play</p>
 			{#if onselect && data.after.length}
 				<button onclick={() => onselect([data.track_id, ...data.after.map((a) => a.track_id)], `After ${data.title}`)}
 					class="flex items-center gap-1 text-[#22d3ee] hover:underline"><ListChecks class="w-3.5 h-3.5" /> Select</button>

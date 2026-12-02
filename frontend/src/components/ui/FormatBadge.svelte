@@ -7,6 +7,6 @@
 	} = $props();
 </script>
 
-<span class="text-xs font-mono font-semibold uppercase px-1.5 py-0.5 rounded border {formatBadgeClass(format)} {className}">
+<span class="text-xs font-mono font-semibold px-1.5 py-0.5 rounded border {formatBadgeClass(format)} {className}">
 	{format?.toUpperCase() || '?'}
 </span>

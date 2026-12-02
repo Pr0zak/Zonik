@@ -56,7 +56,7 @@
 					{#each columns as col}
 						{@const Indicator = indicatorIcon(col)}
 						{@const active = indicatorActive(col)}
-						<th class="px-3 py-2.5 font-medium text-xs uppercase tracking-wider whitespace-nowrap {col.align === 'right' ? 'text-right' : col.align === 'center' ? 'text-center' : ''} {col.headerClass || ''}"
+						<th class="px-3 py-2.5 font-medium text-xs whitespace-nowrap {col.align === 'right' ? 'text-right' : col.align === 'center' ? 'text-center' : ''} {col.headerClass || ''}"
 							style={col.width ? `width: ${col.width};` : ''}>
 							{#if col.sortable && onsort}
 								<button onclick={() => handleSort(col)}

@@ -163,7 +163,7 @@
 	<div class="grid grid-cols-1 md:grid-cols-2 gap-3">
 		<!-- START -->
 		<div class="relative">
-			<label class="flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-[var(--text-muted)] mb-1">
+			<label class="flex items-center gap-1.5 text-[11px] tracking-wide text-[var(--text-muted)] mb-1">
 				<Flag class="w-3.5 h-3.5" style="color:{ACCENT}" /> Start
 			</label>
 			<div class="relative">
@@ -199,7 +199,7 @@
 
 		<!-- DESTINATION -->
 		<div class="relative">
-			<label class="flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-[var(--text-muted)] mb-1">
+			<label class="flex items-center gap-1.5 text-[11px] tracking-wide text-[var(--text-muted)] mb-1">
 				<MapPin class="w-3.5 h-3.5" style="color:{ACCENT}" /> Destination
 			</label>
 			<div class="relative">
@@ -285,9 +285,9 @@
 								<span class="text-xs text-[var(--text-muted)] truncate block">{t.artist || 'Unknown'}</span>
 							</span>
 							{#if i === 0}
-								<span class="text-[11px] uppercase tracking-wide font-medium px-1.5 py-0.5 rounded shrink-0" style="background:{ACCENT}22; color:{ACCENT}">Start</span>
+								<span class="text-[11px] tracking-wide font-medium px-1.5 py-0.5 rounded shrink-0" style="background:{ACCENT}22; color:{ACCENT}">Start</span>
 							{:else if i === path.length - 1}
-								<span class="text-[11px] uppercase tracking-wide font-medium px-1.5 py-0.5 rounded shrink-0" style="background:{ACCENT}22; color:{ACCENT}">End</span>
+								<span class="text-[11px] tracking-wide font-medium px-1.5 py-0.5 rounded shrink-0" style="background:{ACCENT}22; color:{ACCENT}">End</span>
 							{/if}
 							<Play class="w-4 h-4 text-[var(--text-muted)] group-hover:text-[var(--text-primary)] shrink-0" />
 						</button>

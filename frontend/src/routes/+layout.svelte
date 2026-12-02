@@ -2,6 +2,7 @@
 	import '../app.css';
 	import Sidebar from '../components/Sidebar.svelte';
 	import TopBar from '../components/TopBar.svelte';
+	import BottomTabs from '../components/BottomTabs.svelte';
 	import Player from '../components/Player.svelte';
 	import Toast from '../components/Toast.svelte';
 	import Modal from '../components/ui/Modal.svelte';
@@ -10,7 +11,7 @@
 	import { initCast } from '$lib/cast.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/stores';
-	import { Menu, Loader2 } from 'lucide-svelte';
+	import { Loader2 } from 'lucide-svelte';
 	import AdminsOnly from '../components/AdminsOnly.svelte';
 	import ChangePasswordModal from '../components/ChangePasswordModal.svelte';
 	import {
@@ -171,7 +172,7 @@
 	{#snippet children()}
 		<div class="space-y-4">
 			<div>
-				<h3 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)] mb-2">General</h3>
+				<h3 class="text-xs font-mono font-bold text-[var(--text-muted)] mb-2">General</h3>
 				<div class="space-y-1.5">
 					{#each [
 						['?', 'Show shortcuts'],
@@ -190,7 +191,7 @@
 				</div>
 			</div>
 			<div>
-				<h3 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)] mb-2">Navigation</h3>
+				<h3 class="text-xs font-mono font-bold text-[var(--text-muted)] mb-2">Navigation</h3>
 				<div class="space-y-1.5">
 					{#each [
 						['1', 'Dashboard'],
@@ -231,24 +232,14 @@
 	</div>
 	<Toast />
 {:else}
-<div class="h-screen flex flex-col bg-[var(--bg-primary)]">
-	<!-- Mobile header -->
-	<div class="md:hidden flex items-center justify-between px-4 py-3 bg-[var(--surface-base)]">
-		<button onclick={() => $sidebarOpen = !$sidebarOpen} aria-label="Menu" aria-expanded={$sidebarOpen} class="text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors">
-			<Menu class="w-5 h-5" />
-		</button>
-		<div class="flex items-center gap-2">
-			<img src="/favicon.svg" alt="Zonik" class="w-6 h-6 rounded" />
-			<span class="font-bold text-sm text-[var(--text-primary)]">Zonik</span>
-		</div>
-		<div class="w-5"></div>
-	</div>
-
+<div class="h-[100dvh] flex flex-col bg-[var(--plane)]">
 	<div class="flex flex-1 overflow-hidden">
 		<Sidebar />
 		<div class="flex-1 flex flex-col overflow-hidden">
 			<!-- Top bar with search -->
-			<div class="flex items-center gap-3 px-4 md:px-6 py-3 bg-[var(--surface-base)] shrink-0">
+			<!-- Phone: the Z mark leads the bar (the menu lives under More in the tab bar). -->
+			<div class="flex items-center gap-3 px-3 md:px-6 py-2.5 md:py-3 bg-[var(--plane)] shrink-0">
+				<a href="/" class="md:hidden shrink-0" aria-label="Zonik, dashboard"><img src="/favicon.svg" alt="" class="w-8 h-8 rounded-lg" /></a>
 				<TopBar />
 			</div>
 			<main class="flex-1 overflow-y-auto p-4 md:p-6">
@@ -265,6 +256,7 @@
 			<Player />
 		</div>
 	</div>
+	<BottomTabs />
 	<Toast />
 </div>
 

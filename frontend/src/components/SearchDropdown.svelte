@@ -236,13 +236,13 @@
 <div class="absolute top-full left-0 right-0 mt-1 w-full max-w-80 sm:max-w-none glass rounded-lg shadow-float z-50 overflow-hidden animate-fade-slide-in max-h-[70vh] overflow-y-auto">
 	<!-- Library Section -->
 	{#if libraryLoading && !libraryResults.length}
-		<div class="px-3 py-1.5 text-xs uppercase tracking-wider text-[var(--text-disabled)] ">In Your Library</div>
+		<div class="px-3 py-1.5 text-xs text-[var(--text-disabled)] ">In Your Library</div>
 		<div class="px-3 py-2 space-y-2">
 			<Skeleton class="h-4 w-3/4" />
 			<Skeleton class="h-4 w-1/2" />
 		</div>
 	{:else if libraryResults.length}
-		<div class="px-3 py-1.5 text-xs uppercase tracking-wider text-[var(--text-disabled)]  flex items-center justify-between">
+		<div class="px-3 py-1.5 text-xs text-[var(--text-disabled)]  flex items-center justify-between">
 			<span>In Your Library</span>
 			<span class="text-[var(--text-disabled)]">{libraryResults.length}</span>
 		</div>
@@ -264,13 +264,13 @@
 
 	<!-- Last.fm Section -->
 	{#if lastfmLoading && !filteredLastfm().length}
-		<div class="px-3 py-1.5 text-xs uppercase tracking-wider text-[var(--color-discovery)] ">Last.fm</div>
+		<div class="px-3 py-1.5 text-xs text-[var(--color-discovery)] ">Last.fm</div>
 		<div class="px-3 py-2 space-y-2">
 			<Skeleton class="h-4 w-3/4" />
 			<Skeleton class="h-4 w-1/2" />
 		</div>
 	{:else if filteredLastfm().length}
-		<div class="px-3 py-1.5 text-xs uppercase tracking-wider text-[var(--color-discovery)]  flex items-center justify-between">
+		<div class="px-3 py-1.5 text-xs text-[var(--color-discovery)]  flex items-center justify-between">
 			<span>Last.fm</span>
 			<span class="text-[var(--text-disabled)]">{filteredLastfm().length}</span>
 		</div>
@@ -302,13 +302,13 @@
 
 	<!-- P2P Section -->
 	{#if p2pLoading && !p2pResults.length}
-		<div class="px-3 py-1.5 text-xs uppercase tracking-wider text-[var(--color-downloads)] ">P2P Sources</div>
+		<div class="px-3 py-1.5 text-xs text-[var(--color-downloads)] ">P2P Sources</div>
 		<div class="px-3 py-2 space-y-2">
 			<Skeleton class="h-4 w-full" />
 			<Skeleton class="h-4 w-2/3" />
 		</div>
 	{:else if p2pResults.length}
-		<div class="px-3 py-1.5 text-xs uppercase tracking-wider text-[var(--color-downloads)]  flex items-center justify-between">
+		<div class="px-3 py-1.5 text-xs text-[var(--color-downloads)]  flex items-center justify-between">
 			<span>P2P Sources</span>
 			<span class="text-[var(--text-disabled)]">{p2pResults.length}</span>
 		</div>

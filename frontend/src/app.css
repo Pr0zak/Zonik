@@ -2,110 +2,135 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Barlow, self-hosted (OFL: static/fonts/OFL.txt). Latin and Latin Extended, 400-700. */
+@font-face{font-family:"Barlow";font-style:normal;font-weight:400;font-display:swap;src:url("/fonts/barlow-400-latin-ext.woff2") format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:"Barlow";font-style:normal;font-weight:400;font-display:swap;src:url("/fonts/barlow-400-latin.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Barlow";font-style:normal;font-weight:500;font-display:swap;src:url("/fonts/barlow-500-latin-ext.woff2") format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:"Barlow";font-style:normal;font-weight:500;font-display:swap;src:url("/fonts/barlow-500-latin.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Barlow";font-style:normal;font-weight:600;font-display:swap;src:url("/fonts/barlow-600-latin-ext.woff2") format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:"Barlow";font-style:normal;font-weight:600;font-display:swap;src:url("/fonts/barlow-600-latin.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Barlow";font-style:normal;font-weight:700;font-display:swap;src:url("/fonts/barlow-700-latin-ext.woff2") format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:"Barlow";font-style:normal;font-weight:700;font-display:swap;src:url("/fonts/barlow-700-latin.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+
 @layer base {
 	:root {
-		/* Surface Hierarchy (Material 3 / Stitch) */
-		--surface-lowest: #0e0e0e;
-		--surface-base: #131313;
-		--surface-container-low: #1c1b1b;
-		--surface-container: #201f1f;
-		--surface-container-high: #2a2a2a;
-		--surface-container-highest: #353534;
-		--surface-bright: #3a3939;
+		color-scheme: dark;
 
-		/* Background Layers (mapped to surface hierarchy for backward compat) */
-		--bg-primary: #0a0a0a;
-		--bg-secondary: #131313;
-		--bg-tertiary: #1c1b1b;
-		--bg-hover: #2a2a2a;
-		--bg-active: #353534;
+		/* The owner's media palette (DESIGN.md), shared with Atlas. */
+		--plane: #0d0d0d;
+		--surface: #1a1a19;
+		--surface-2: #222221;
+		--grid: #2c2c2a;
+		--ink: #ffffff;
+		--ink-2: #c3c2b7;
+		--muted: #a6a49c;
+		--s1: #5c9df0;
+		--s1-fill: #2f6fc4;
+		--good: #4cc184;
+		--warn-ink: #e8b53a;
+		--crit: #d03b3b;
+		--crit-ink: #f0a080;
 
-		/* Borders — "No-Line" rule: ghost borders only */
-		--border-subtle: rgba(70, 69, 84, 0.15);
-		--border-interactive: rgba(70, 69, 84, 0.3);
-		--border-focus: rgba(192, 193, 255, 0.4);
-		--focus-ring: #c0c1ff;
+		/* Where a section's data comes from; a section sets --src to one of these. */
+		--src-slsk: #3987e5;
+		--src-lib: #1f9d63;
+		--src-sched: #7b6cf0;
+		--src-fm: #d95926;
+		--src-an: #c98500;
+		--src-sys: #8d8b84;
 
-		/* Text — no pure white (prevents halation on dark bg) */
-		--text-primary: #e5e2e1;
-		--text-body: #c7c4d7;
-		--text-secondary: #a3a3a3;
-		--text-muted: #908fa0;
-		/* Tertiary text (dates, hints, placeholders, bitrate). Was #525252 (2.1-2.5:1); this is
-		   4.5:1 or better on every surface up to --surface-container. */
-		--text-disabled: #8a8a8a;
-		--text-subtle: #8a8a8a;
-		/* Text on a filled section/status colour: dark, since white fails on most of them. */
-		--on-fill: #0e0e0e;
+		/* The older names, kept so every page picks up the palette; new code uses the names above. */
+		--surface-lowest: #121211;
+		--surface-base: #0d0d0d;
+		--surface-container-low: #141413;
+		--surface-container: var(--surface);
+		--surface-container-high: var(--surface-2);
+		--surface-container-highest: var(--grid);
+		--surface-bright: #353533;
 
-		/* Primary Accent (indigo) */
-		--color-accent: #6366f1;
-		--color-accent-hover: #4f46e5;
-		--color-accent-light: #c0c1ff;
-		--color-accent-dark: #4338ca;
-		--color-primary: #c0c1ff;
-		--color-primary-container: #8083ff;
-		--color-on-primary: #1000a9;
+		--bg-primary: var(--plane);
+		--bg-secondary: #141413;
+		--bg-tertiary: var(--surface);
+		--bg-hover: var(--surface-2);
+		--bg-active: var(--grid);
 
-		/* Secondary Accent (purple) */
-		--color-secondary: #d0bcff;
-		--color-secondary-container: #571bc1;
+		--border-subtle: var(--grid);
+		--border-interactive: #3a3a37;
+		--border-focus: color-mix(in srgb, var(--s1) 60%, transparent);
+		--focus-ring: var(--s1);
 
-		/* Tertiary Accent (amber) */
-		--color-tertiary: #ffb783;
-		--color-tertiary-container: #d97721;
+		--text-primary: var(--ink);
+		--text-body: var(--ink-2);
+		--text-secondary: #b8b6ac;
+		--text-muted: var(--muted);
+		/* Tertiary text: still 4.5:1 or better on --surface-2. Dimmed items grey their text. */
+		--text-disabled: #97958e;
+		--text-subtle: #97958e;
+		--on-fill: #0d0d0d;
 
-		/* Gradients */
-		--gradient-primary: linear-gradient(135deg, #c0c1ff, #8083ff);
-		--gradient-accent: linear-gradient(135deg, #6366f1, #4338ca);
+		/* One accent: Atlas blue. The filled button uses the deeper step so white text reads. */
+		--color-accent: var(--s1-fill);
+		--color-accent-hover: #3a7bd0;
+		--color-accent-light: var(--s1);
+		--color-accent-dark: #285fa8;
+		--color-primary: var(--s1);
+		--color-primary-container: var(--s1-fill);
+		--color-on-primary: #ffffff;
+		--color-secondary: #9a8ff4;
+		--color-secondary-container: #4a3fa8;
+		--color-tertiary: var(--warn-ink);
+		--color-tertiary-container: #a07418;
 
-		/* Ambient Shadows (indigo-tinted, not pure black) */
-		--shadow-ambient: 0px 10px 40px rgba(99, 102, 241, 0.08);
-		--shadow-float: 0px 20px 40px rgba(0, 0, 0, 0.4);
-		--shadow-glow: 0px 0px 15px rgba(192, 193, 255, 0.15);
+		/* No gradients on buttons or text (DESIGN.md "Not used"): the old gradient names are flat. */
+		--gradient-primary: linear-gradient(var(--s1-fill), var(--s1-fill));
+		--gradient-accent: linear-gradient(var(--s1-fill), var(--s1-fill));
 
-		/* Outline */
-		--outline: #908fa0;
-		--outline-variant: #464554;
+		--shadow-ambient: none;
+		--shadow-float: 0 12px 32px rgba(0, 0, 0, 0.5);
+		--shadow-glow: none;
 
-		/* Section Colors */
-		--color-dashboard: #6366f1;
-		--color-library: #a855f7;
-		--color-discover: #22c55e;
-		--color-downloads: #3b82f6;
-		--color-playlists: #f59e0b;
-		--color-favorites: #ef4444;
-		--color-analysis: #ec4899;
-		--color-map: #14b8a6;
-		--color-stats: #06b6d4;
-		--color-schedule: #f97316;
-		--color-logs: #8b5cf6;
-		--color-settings: #64748b;
-		--color-duplicates: #f59e0b;
-		--color-upgrades: #10b981;
-		--color-live: #f43f5e;
-		--color-visualizer: #d946ef;
-		--color-tidy: #84cc16;
-		--color-lyrics: #f472b6;
+		--outline: var(--muted);
+		--outline-variant: #3a3a37;
 
-		/* Status */
-		--color-success: #22c55e;
-		--color-warning: #f59e0b;
-		--color-error: #ef4444;
-		--color-info: #3b82f6;
+		/* Page colours collapse onto the five sources. */
+		--color-dashboard: var(--s1);
+		--color-library: var(--src-lib);
+		--color-stats: var(--src-lib);
+		--color-duplicates: var(--src-lib);
+		--color-tidy: var(--src-lib);
+		--color-favorites: var(--src-lib);
+		--color-playlists: var(--src-lib);
+		--color-discover: var(--src-fm);
+		--color-discovery: var(--src-fm);
+		--color-map: var(--src-fm);
+		--color-downloads: var(--src-slsk);
+		--color-upgrades: var(--src-slsk);
+		--color-analysis: var(--src-an);
+		--color-lyrics: var(--src-an);
+		--color-visualizer: var(--src-an);
+		--color-schedule: var(--src-sched);
+		--color-logs: var(--src-sched);
+		--color-settings: var(--src-sys);
+		--color-live: var(--s1);
+
+		--color-success: var(--good);
+		--color-warning: var(--warn-ink);
+		--color-error: var(--crit-ink);
+		--color-info: var(--s1);
 	}
 
 	body {
-		font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-		background: var(--bg-primary);
-		color: var(--text-body);
+		font-family: 'Barlow', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+		font-variant-numeric: tabular-nums;
+		background: var(--plane);
+		color: var(--ink-2);
 		-webkit-font-smoothing: antialiased;
 		-moz-osx-font-smoothing: grayscale;
 	}
 
-	/* Selection highlight */
+/* Selection highlight */
 	::selection {
-		background: rgba(192, 193, 255, 0.25);
+		background: color-mix(in srgb, var(--s1) 35%, transparent);
 		color: var(--text-primary);
 	}
 
@@ -115,12 +140,12 @@
 	}
 
 	::-webkit-scrollbar-track {
-		background: var(--surface-base);
+		background: var(--plane);
 	}
 
 	::-webkit-scrollbar-thumb {
-		background: var(--surface-container-high);
-		border: 2px solid var(--surface-base);
+		background: var(--grid);
+		border: 2px solid var(--plane);
 		border-radius: 5px;
 	}
 
@@ -129,27 +154,14 @@
 	}
 }
 
-/* Glassmorphism Utilities */
+/* Floating panels (menus, sheets): solid surfaces, no blur. */
 .glass {
-	backdrop-filter: blur(20px);
-	-webkit-backdrop-filter: blur(20px);
-	background: rgba(32, 31, 31, 0.7);
+	background: var(--surface-2);
+	border: 1px solid var(--grid);
 }
 
 .glass-subtle {
-	backdrop-filter: blur(12px);
-	-webkit-backdrop-filter: blur(12px);
-	background: rgba(28, 27, 27, 0.8);
-}
-
-/* Fallback for devices that don't support backdrop-filter */
-@supports not (backdrop-filter: blur(20px)) {
-	.glass {
-		background: rgba(32, 31, 31, 0.95);
-	}
-	.glass-subtle {
-		background: rgba(28, 27, 27, 0.95);
-	}
+	background: rgba(13, 13, 13, 0.72);
 }
 
 /* Ambient Shadow Utilities */
@@ -167,12 +179,11 @@
 
 /* Ghost Border Utility */
 .ghost-border {
-	border: 1px solid rgba(70, 69, 84, 0.15);
+	border: 1px solid var(--grid);
 }
 
 .ghost-border-focus:focus {
-	border-color: rgba(192, 193, 255, 0.3);
-	box-shadow: 0 0 0 2px rgba(192, 193, 255, 0.1);
+	border-color: var(--border-focus);
 }
 
 /* Gradient Utilities — use background-image (not shorthand) so background-clip: text isn't reset */
@@ -262,8 +273,9 @@
 	50% { height: 100%; }
 }
 
+/* Page entrance animation is off: motion only answers the person. */
 .animate-fade-in {
-	animation: fade-in 0.4s ease-out;
+	animation: none;
 }
 
 .animate-fade-slide-in {
@@ -314,8 +326,7 @@
 }
 
 .hover-lift:hover {
-	transform: scale(1.02);
-	box-shadow: var(--shadow-ambient);
+	background-color: var(--surface-2);
 }
 
 /* Smooth transitions for interactive elements */
@@ -367,6 +378,5 @@ select:focus-visible {
 	.glass,
 	.glass-subtle {
 		background: Canvas;
-		backdrop-filter: none;
 	}
 }

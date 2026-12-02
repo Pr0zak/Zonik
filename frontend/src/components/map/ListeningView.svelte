@@ -295,7 +295,7 @@
 				{:else}
 					<table class="w-full text-sm">
 						<thead>
-							<tr class="text-[11px] uppercase tracking-wide text-[var(--text-muted)] text-left">
+							<tr class="text-[11px] tracking-wide text-[var(--text-muted)] text-left">
 								<th class="font-medium py-1.5 pl-2">{rotBy === 'tracks' ? 'Track' : 'Artist'}</th>
 								<th class="font-medium text-right px-2">Plays</th>
 								<th class="font-medium px-2">8 weeks</th>

@@ -527,7 +527,7 @@
 		<nav aria-label="Settings sections"
 			class="md:sticky md:top-0 flex md:flex-col gap-1 overflow-x-auto md:overflow-visible bg-[var(--surface-container-low)] p-2 rounded-xl ghost-border">
 			{#each SECTION_GROUPS as group}
-				<p class="hidden md:block px-2.5 pt-2.5 pb-1 first:pt-1 text-[11px] font-mono font-semibold uppercase tracking-widest text-[var(--text-muted)]/80">{group}</p>
+				<p class="hidden md:block px-2.5 pt-2.5 pb-1 first:pt-1 text-[11px] font-mono font-semibold text-[var(--text-muted)]/80">{group}</p>
 				{#each SECTIONS.filter(x => x.group === group) as sec (sec.key)}
 					{@const st = sectionStatus(sec.key)}
 					{@const isActive = activeSection === sec.key}
@@ -573,7 +573,7 @@
 				<div class="grid grid-cols-3 gap-3 mb-5">
 					{#each [['Tracks', stats.tracks, 'var(--color-library)'], ['Artists', stats.artists, 'var(--color-discover)'], ['Albums', stats.albums, 'var(--color-playlists)']] as [label, val, accent]}
 						<div class="rounded-xl bg-[var(--surface-container-high)]/70 p-3 ghost-border">
-							<p class="text-[11px] font-mono uppercase tracking-wider text-[var(--text-muted)]">{label}</p>
+							<p class="text-[11px] font-mono text-[var(--text-muted)]">{label}</p>
 							<p class="text-lg font-bold font-mono text-[var(--text-primary)] mt-0.5" style="color: {accent}">{val?.toLocaleString()}</p>
 						</div>
 					{/each}
@@ -582,19 +582,19 @@
 
 			<div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
 				<div>
-					<label for="set-download-directory" class="block text-xs text-[var(--text-muted)] mb-1.5 font-mono uppercase tracking-wider">Download Directory</label>
+					<label for="set-download-directory" class="block text-xs text-[var(--text-muted)] mb-1.5 font-mono">Download Directory</label>
 					<input id="set-download-directory" type="text" bind:value={services.download_dir} oninput={markDirty}
 						placeholder="/music/Downloads" class={inputClass} />
 				</div>
 				<div>
-					<label for="set-cover-art-cache" class="block text-xs text-[var(--text-muted)] mb-1.5 font-mono uppercase tracking-wider">Cover Art Cache</label>
+					<label for="set-cover-art-cache" class="block text-xs text-[var(--text-muted)] mb-1.5 font-mono">Cover Art Cache</label>
 					<input id="set-cover-art-cache" type="text" bind:value={services.cover_cache_dir} oninput={markDirty}
 						placeholder="/opt/zonik/cache/covers" class={inputClass} />
 				</div>
 			</div>
 
 			<div class="mt-3.5">
-				<label for="set-file-naming-scheme" class="block text-xs text-[var(--text-muted)] mb-1.5 font-mono uppercase tracking-wider">File Naming Scheme</label>
+				<label for="set-file-naming-scheme" class="block text-xs text-[var(--text-muted)] mb-1.5 font-mono">File Naming Scheme</label>
 				<input id="set-file-naming-scheme" type="text" bind:value={services.naming_scheme} oninput={markDirty}
 					placeholder={'{artist}/{album}/{track_number} - {title}'} class={inputClass} />
 				<p class="mt-1.5 text-xs text-[var(--text-disabled)]">
@@ -664,7 +664,7 @@
 				</div>
 			</div>
 
-			<div class="text-xs text-[var(--text-muted)] font-mono uppercase tracking-wider mt-4 mb-2">Download Settings</div>
+			<div class="text-xs text-[var(--text-muted)] font-mono mt-4 mb-2">Download Settings</div>
 
 			<div class="grid grid-cols-1 md:grid-cols-3 gap-3">
 				<div>
@@ -744,7 +744,7 @@
 			</div>
 
 			<!-- Authentication -->
-			<div class="text-xs text-[var(--text-muted)] font-mono uppercase tracking-wider mt-4 mb-2">Authentication</div>
+			<div class="text-xs text-[var(--text-muted)] font-mono mt-4 mb-2">Authentication</div>
 			<div class="flex items-center gap-3 flex-wrap">
 				{#if lastfmSession.authenticated}
 					<Badge variant="success">Authenticated as {lastfmSession.username}</Badge>
@@ -1105,7 +1105,7 @@
 				{/if}
 
 				<!-- Feature toggles -->
-				<div class="text-xs text-[var(--text-muted)] font-mono uppercase tracking-wider mt-4 mb-2">AI Features</div>
+				<div class="text-xs text-[var(--text-muted)] font-mono mt-4 mb-2">AI Features</div>
 				<div class="grid grid-cols-1 md:grid-cols-2 gap-2">
 					{#each [
 						{ key: 'ai_reranking', label: 'AI Re-ranking', desc: 'Claude re-ranks recommendations' },

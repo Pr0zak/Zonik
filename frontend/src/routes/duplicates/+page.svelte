@@ -454,7 +454,7 @@
 										<!-- Checkbox / BEST badge -->
 										<div class="w-10 sm:w-14 flex-shrink-0 flex justify-center">
 											{#if track.is_best}
-												<span class="text-xs font-bold text-emerald-400 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full uppercase tracking-wide">Best</span>
+												<span class="text-xs font-bold text-emerald-400 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full tracking-wide">Best</span>
 											{:else}
 												<input type="checkbox" checked={selected.has(track.id)}
 													onchange={() => toggleTrack(track.id)}
@@ -532,7 +532,7 @@
 									<!-- Row 2: Secondary details -->
 									<div class="flex items-center gap-4 mt-2 ml-0 sm:ml-[6.75rem] text-xs text-[var(--text-muted)] overflow-x-auto">
 										<!-- File path -->
-										<span class="font-mono truncate flex-1 min-w-0" title={track.file_path}>
+										<span class="font-code truncate flex-1 min-w-0" title={track.file_path}>
 											{track.file_path}
 										</span>
 
@@ -650,7 +650,7 @@
 								<div class="flex items-center gap-2 flex-wrap">
 									<span class="text-sm font-medium text-[var(--text-primary)] truncate">{it.keepTrack?.artist || it.removeTracks[0]?.artist}</span>
 									{#if it.versionMismatch}
-										<span class="text-[11px] font-bold text-amber-400 bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 rounded uppercase tracking-wide flex items-center gap-1 flex-shrink-0">
+										<span class="text-[11px] font-bold text-amber-400 bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 rounded tracking-wide flex items-center gap-1 flex-shrink-0">
 											<AlertTriangle class="w-3 h-3" /> Possible different versions
 										</span>
 									{/if}

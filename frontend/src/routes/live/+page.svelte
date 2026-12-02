@@ -197,7 +197,7 @@
 			<div class="flex items-center justify-between mb-2">
 				<div class="flex items-center gap-2">
 					<Plug class="w-4 h-4" style="color: {SECTION_COLOR}" />
-					<h2 class="text-xs font-mono font-bold text-[var(--text-muted)] uppercase tracking-wider">Connected Clients</h2>
+					<h2 class="text-xs font-mono font-bold text-[var(--text-muted)]">Connected Clients</h2>
 				</div>
 				{#if !loadingClients}
 					<span class="text-xs font-mono text-[var(--text-disabled)]">{clients.ws_clients.length + clients.api_clients.length} active</span>
@@ -260,7 +260,7 @@
 			<div class="flex items-center justify-between mb-2">
 				<div class="flex items-center gap-2">
 					<Disc3 class="w-4 h-4" style="color: {SECTION_COLOR}" />
-					<h2 class="text-xs font-mono font-bold text-[var(--text-muted)] uppercase tracking-wider">Now Playing</h2>
+					<h2 class="text-xs font-mono font-bold text-[var(--text-muted)]">Now Playing</h2>
 				</div>
 				{#if !loadingNow}
 					<span class="text-xs font-mono text-[var(--text-disabled)]">{nowPlaying.length} streaming</span>
@@ -319,7 +319,7 @@
 	<section class="mb-6">
 		<div class="flex items-center gap-2 mb-2">
 			<History class="w-4 h-4" style="color: {SECTION_COLOR}" />
-			<h2 class="text-sm font-semibold text-[var(--text-primary)] uppercase tracking-wider">Recently Played</h2>
+			<h2 class="text-sm font-semibold text-[var(--text-primary)]">Recently Played</h2>
 		</div>
 		<Card padding="p-0">
 			{#if loadingHistory}
@@ -375,7 +375,7 @@
 	<section class="mb-6">
 		<div class="flex items-center gap-2 mb-2">
 			<SkipForward class="w-4 h-4" style="color: {SECTION_COLOR}" />
-			<h2 class="text-sm font-semibold text-[var(--text-primary)] uppercase tracking-wider">Skipped</h2>
+			<h2 class="text-sm font-semibold text-[var(--text-primary)]">Skipped</h2>
 			<div class="ml-auto flex rounded-md border border-[var(--border-subtle)] overflow-hidden text-xs">
 				{#each [['recent', 'Recent'], ['most', 'Most skipped']] as [key, label]}
 					<button onclick={() => setSkipSort(key)}

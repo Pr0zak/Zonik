@@ -952,7 +952,7 @@
 		<div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
 			<Card padding="p-4">
 				<div class="flex items-center justify-between mb-2">
-					<h3 class="text-xs text-[var(--text-muted)] font-mono uppercase tracking-wider">Audio Analyzed</h3>
+					<h3 class="text-xs text-[var(--text-muted)] font-mono">Audio Analyzed</h3>
 					{#if data.tracks > 0}
 						<span class="text-xs font-mono font-semibold text-[var(--color-accent-light)] bg-[var(--color-accent)]/15 px-2 py-0.5 rounded-full">
 							{(data.analyzed / data.tracks * 100).toFixed(1)}%
@@ -968,7 +968,7 @@
 			</Card>
 			<Card padding="p-4">
 				<div class="flex items-center justify-between mb-2">
-					<h3 class="text-xs text-[var(--text-muted)] font-mono uppercase tracking-wider">Vibe Embeddings</h3>
+					<h3 class="text-xs text-[var(--text-muted)] font-mono">Vibe Embeddings</h3>
 					{#if data.tracks > 0}
 						<span class="text-xs font-mono font-semibold text-purple-300 bg-purple-500/15 px-2 py-0.5 rounded-full">
 							{(data.embedded / data.tracks * 100).toFixed(1)}%
@@ -984,7 +984,7 @@
 			</Card>
 			<Card padding="p-4" class="flex flex-col justify-between">
 				<div class="flex items-center justify-between mb-2">
-					<h3 class="text-xs text-[var(--text-muted)] font-mono uppercase tracking-wider">Curated Playlists</h3>
+					<h3 class="text-xs text-[var(--text-muted)] font-mono">Curated Playlists</h3>
 					<a href="/playlists" class="text-xs text-[var(--color-playlists)] hover:underline font-medium">Manage →</a>
 				</div>
 				<p class="text-xl font-bold text-[var(--text-primary)] font-mono">{data.playlists} <span class="text-sm text-[var(--text-muted)] font-normal font-sans">active collections</span></p>
@@ -1000,14 +1000,14 @@
 			<Card padding="p-4" class="flex flex-col justify-between">
 				<div>
 					<div class="flex items-center justify-between mb-4">
-						<h2 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)]">Formats</h2>
+						<h2 class="text-xs font-mono font-bold text-[var(--text-muted)]">Formats</h2>
 						<span class="text-xs font-mono text-[var(--text-disabled)]">{Object.keys(data.formats).length} codecs</span>
 					</div>
 					<div class="space-y-2.5">
 						{#each Object.entries(data.formats).sort((a, b) => b[1] - a[1]) as [fmt, count]}
 							{@const pct = data.tracks ? ((count / data.tracks) * 100).toFixed(1) : '0.0'}
 							<div class="flex items-center gap-3 text-sm group">
-								<span class="w-14 text-right text-[var(--text-secondary)] uppercase font-mono text-xs font-semibold">{fmt}</span>
+								<span class="w-14 text-right text-[var(--text-secondary)] font-mono text-xs font-semibold">{fmt}</span>
 								<div class="flex-1 h-5 bg-[var(--surface-container-high)] rounded-md overflow-hidden">
 									<div class="h-full {barColors.formats} rounded-md transition-colors" style="width: {barWidth(count, maxFmt)}"></div>
 								</div>
@@ -1035,7 +1035,7 @@
 
 			<!-- Top Artists -->
 			<Card padding="p-4">
-				<h2 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)] mb-4">Top Artists</h2>
+				<h2 class="text-xs font-mono font-bold text-[var(--text-muted)] mb-4">Top Artists</h2>
 				<div class="space-y-2">
 					{#each data.top_artists as artist, i}
 						<div class="flex items-center gap-2.5 text-sm group">
@@ -1052,7 +1052,7 @@
 
 			<!-- Genres -->
 			<Card padding="p-4">
-				<h2 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)] mb-4">Top Genres</h2>
+				<h2 class="text-xs font-mono font-bold text-[var(--text-muted)] mb-4">Top Genres</h2>
 				<div class="space-y-2">
 					{#each data.genres as genre, i}
 						<div class="flex items-center gap-2.5 text-sm group">
@@ -1069,7 +1069,7 @@
 
 			<!-- Bitrate -->
 			<Card padding="p-4">
-				<h2 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)] mb-4">Bitrate Distribution</h2>
+				<h2 class="text-xs font-mono font-bold text-[var(--text-muted)] mb-4">Bitrate Distribution</h2>
 				<div class="space-y-2">
 					{#each Object.entries(data.bitrates).sort() as [range, count]}
 						<div class="flex items-center gap-3 text-sm group">
@@ -1087,7 +1087,7 @@
 		<!-- Year Distribution -->
 		{#if data.years.length}
 			<Card padding="p-4" class="mb-8">
-				<h2 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)] mb-4">Year Distribution</h2>
+				<h2 class="text-xs font-mono font-bold text-[var(--text-muted)] mb-4">Year Distribution</h2>
 				<div class="flex items-end gap-px h-32">
 					{#each data.years as yr}
 						<div class="flex-1 flex flex-col items-center justify-end h-full group relative">
@@ -1109,7 +1109,7 @@
 		<!-- Most Played -->
 		{#if data.most_played.length}
 			<Card padding="p-4" class="mb-8">
-				<h2 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)] mb-4">Most Played</h2>
+				<h2 class="text-xs font-mono font-bold text-[var(--text-muted)] mb-4">Most Played</h2>
 				<div class="space-y-2">
 					{#each data.most_played as track, i}
 						<div class="flex items-center gap-3 text-sm">
@@ -1129,7 +1129,7 @@
 				<div class="flex items-center justify-between mb-4">
 					<div class="flex items-center gap-2">
 						<Activity class="w-4 h-4 text-purple-400" />
-						<h2 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)]">Listening History</h2>
+						<h2 class="text-xs font-mono font-bold text-[var(--text-muted)]">Listening History</h2>
 						<span class="text-xs text-[var(--text-muted)]">({playHistory.total_plays} plays)</span>
 					</div>
 					<div class="flex gap-1">
@@ -1151,13 +1151,13 @@
 
 				<div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
 					<div>
-						<h3 class="text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mb-2">Plays Over Time</h3>
+						<h3 class="text-xs font-mono text-[var(--text-muted)] mb-2">Plays Over Time</h3>
 						<div class="h-48">
 							<canvas bind:this={playTimelineChartEl}></canvas>
 						</div>
 					</div>
 					<div>
-						<h3 class="text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mb-2">By Hour of Day</h3>
+						<h3 class="text-xs font-mono text-[var(--text-muted)] mb-2">By Hour of Day</h3>
 						<div class="h-48">
 							<canvas bind:this={playHourlyChartEl}></canvas>
 						</div>
@@ -1167,7 +1167,7 @@
 				{#if playHistory.top_tracks.length}
 					<div class="grid grid-cols-1 md:grid-cols-2 gap-6">
 						<div>
-							<h3 class="text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mb-2">Top Tracks (Period)</h3>
+							<h3 class="text-xs font-mono text-[var(--text-muted)] mb-2">Top Tracks (Period)</h3>
 							<div class="space-y-1.5">
 								{#each playHistory.top_tracks.slice(0, 10) as track, i}
 									<div class="flex items-center gap-2 text-sm">
@@ -1180,7 +1180,7 @@
 							</div>
 						</div>
 						<div>
-							<h3 class="text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mb-2">Top Artists (Period)</h3>
+							<h3 class="text-xs font-mono text-[var(--text-muted)] mb-2">Top Artists (Period)</h3>
 							<div class="space-y-1.5">
 								{#each playHistory.top_artists.slice(0, 10) as artist, i}
 									<div class="flex items-center gap-2 text-sm">
@@ -1200,11 +1200,11 @@
 		<Card padding="p-4" class="mb-8">
 			<div class="flex items-center gap-2 mb-4">
 				<Clock class="w-4 h-4 text-cyan-400" />
-				<h2 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)]">Listening Habits</h2>
+				<h2 class="text-xs font-mono font-bold text-[var(--text-muted)]">Listening Habits</h2>
 			</div>
-			<h3 class="text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mb-2">Daily streak</h3>
+			<h3 class="text-xs font-mono text-[var(--text-muted)] mb-2">Daily streak</h3>
 			<StreakCalendar />
-			<h3 class="text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mt-6 mb-2">Listening clock</h3>
+			<h3 class="text-xs font-mono text-[var(--text-muted)] mt-6 mb-2">Listening clock</h3>
 			<ListeningClock />
 		</Card>
 
@@ -1213,7 +1213,7 @@
 			<Card padding="p-4" class="mb-8">
 				<div class="flex items-center gap-2 mb-4">
 					<SkipForward class="w-4 h-4 text-cyan-400" />
-					<h2 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)]">Skips</h2>
+					<h2 class="text-xs font-mono font-bold text-[var(--text-muted)]">Skips</h2>
 					<span class="text-xs text-[var(--text-disabled)] hidden sm:inline">Skipped before the halfway mark on the phone or watch · each full listen pays one back</span>
 				</div>
 
@@ -1224,7 +1224,7 @@
 				</div>
 
 				{#if skipSummary.top_artists.length}
-					<h3 class="text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mb-2">Most-Skipped Artists</h3>
+					<h3 class="text-xs font-mono text-[var(--text-muted)] mb-2">Most-Skipped Artists</h3>
 					<div class="space-y-1.5 mb-4">
 						{#each skipSummary.top_artists as artist, i}
 							<div class="flex items-center gap-2 text-sm">
@@ -1315,7 +1315,7 @@
 				<div class="flex items-center justify-between mb-4">
 					<div class="flex items-center gap-2">
 						<Sparkles class="w-4 h-4 text-[var(--color-stats)]" />
-						<h2 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)]">AI Usage</h2>
+						<h2 class="text-xs font-mono font-bold text-[var(--text-muted)]">AI Usage</h2>
 						{#if aiUsage?.summary?.requests}
 							<span class="text-xs text-[var(--text-muted)]">({aiUsage.summary.requests.toLocaleString()} calls)</span>
 						{/if}
@@ -1391,13 +1391,13 @@
 						<!-- Cost + requests over time (separate charts — never one dual axis) -->
 						<div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
 							<div>
-								<h3 class="text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mb-2">Estimated Cost Over Time</h3>
+								<h3 class="text-xs font-mono text-[var(--text-muted)] mb-2">Estimated Cost Over Time</h3>
 								<div class="h-48">
 									<canvas bind:this={aiCostChartEl}></canvas>
 								</div>
 							</div>
 							<div>
-								<h3 class="text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mb-2">Requests Over Time</h3>
+								<h3 class="text-xs font-mono text-[var(--text-muted)] mb-2">Requests Over Time</h3>
 								<div class="h-48">
 									<canvas bind:this={aiRequestsChartEl}></canvas>
 								</div>
@@ -1406,13 +1406,13 @@
 
 						<div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
 							<div>
-								<h3 class="text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mb-2">Tokens Over Time</h3>
+								<h3 class="text-xs font-mono text-[var(--text-muted)] mb-2">Tokens Over Time</h3>
 								<div class="h-48">
 									<canvas bind:this={aiTokensChartEl}></canvas>
 								</div>
 							</div>
 							<div>
-								<h3 class="text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mb-2">Cost by Feature</h3>
+								<h3 class="text-xs font-mono text-[var(--text-muted)] mb-2">Cost by Feature</h3>
 								<div style="height: {Math.max(192, (aiUsage.by_feature?.length || 1) * 30 + 40)}px">
 									<canvas bind:this={aiFeatureChartEl}></canvas>
 								</div>
@@ -1422,10 +1422,10 @@
 						<!-- By model -->
 						{#if aiUsage.by_model?.length}
 							<div class="mb-6">
-								<h3 class="text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mb-2">By Model</h3>
+								<h3 class="text-xs font-mono text-[var(--text-muted)] mb-2">By Model</h3>
 								<table class="w-full text-sm">
 									<thead>
-										<tr class="text-xs text-[var(--text-muted)] font-mono uppercase tracking-wider">
+										<tr class="text-xs text-[var(--text-muted)] font-mono">
 											<th class="text-left font-normal pb-1.5">Model</th>
 											<th class="text-right font-normal pb-1.5">Calls</th>
 											<th class="text-right font-normal pb-1.5">In</th>
@@ -1456,10 +1456,10 @@
 						<!-- Recent calls -->
 						{#if aiUsage.recent?.length}
 							<div>
-								<h3 class="text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mb-2">Recent Calls</h3>
+								<h3 class="text-xs font-mono text-[var(--text-muted)] mb-2">Recent Calls</h3>
 								<table class="w-full text-sm">
 									<thead>
-										<tr class="text-xs text-[var(--text-muted)] font-mono uppercase tracking-wider">
+										<tr class="text-xs text-[var(--text-muted)] font-mono">
 											<th class="text-left font-normal pb-1.5">Time</th>
 											<th class="text-left font-normal pb-1.5">Feature</th>
 											<th class="text-left font-normal pb-1.5">Model</th>
@@ -1511,7 +1511,7 @@
 		<!-- System Stats Section -->
 		<div class="flex items-center gap-3 mb-6 mt-4">
 			<div class="h-px flex-1 bg-[var(--border-subtle)]"></div>
-			<span class="text-xs font-mono uppercase tracking-wider text-[var(--text-disabled)]">System</span>
+			<span class="text-xs font-mono text-[var(--text-disabled)]">System</span>
 			<div class="h-px flex-1 bg-[var(--border-subtle)]"></div>
 		</div>
 
@@ -1522,7 +1522,7 @@
 					<Card padding="p-4">
 						<div class="flex items-center gap-2 mb-3">
 							<Database class="w-4 h-4 text-[var(--color-stats)]" />
-							<h3 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)]">Database</h3>
+							<h3 class="text-xs font-mono font-bold text-[var(--text-muted)]">Database</h3>
 						</div>
 						<div class="space-y-2">
 							<div class="flex justify-between text-sm">
@@ -1554,7 +1554,7 @@
 					<Card padding="p-4">
 						<div class="flex items-center gap-2 mb-3">
 							<Server class="w-4 h-4 text-[var(--color-stats)]" />
-							<h3 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)]">Backend</h3>
+							<h3 class="text-xs font-mono font-bold text-[var(--text-muted)]">Backend</h3>
 						</div>
 						<div class="space-y-2">
 							<div class="flex justify-between text-sm">
@@ -1574,7 +1574,7 @@
 		<!-- Job Stats -->
 		{#if data.job_stats.length}
 			<Card padding="p-4" class="mb-8">
-				<h2 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)] mb-4">Job History Summary</h2>
+				<h2 class="text-xs font-mono font-bold text-[var(--text-muted)] mb-4">Job History Summary</h2>
 				<div class="grid grid-cols-2 md:grid-cols-4 gap-3">
 					{#each data.job_stats as js}
 						<div class="bg-[var(--surface-container)] rounded-lg p-3">
@@ -1591,7 +1591,7 @@
 			<Card padding="p-4" class="mb-8">
 				<div class="flex items-center gap-2 mb-4">
 					<Layers class="w-4 h-4 text-violet-400" />
-					<h2 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)]">Job Pipeline (24h)</h2>
+					<h2 class="text-xs font-mono font-bold text-[var(--text-muted)]">Job Pipeline (24h)</h2>
 					{#if jobDashboard.failure_rate_7d > 0}
 						<span class="text-xs text-red-400 ml-auto">{(jobDashboard.failure_rate_7d * 100).toFixed(1)}% failure rate (7d)</span>
 					{/if}
@@ -1614,14 +1614,14 @@
 				<div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-4">
 					<!-- Status Distribution -->
 					<div>
-						<h3 class="text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mb-2">Status Distribution</h3>
+						<h3 class="text-xs font-mono text-[var(--text-muted)] mb-2">Status Distribution</h3>
 						<div class="h-48">
 							<canvas bind:this={jobStatusChartEl}></canvas>
 						</div>
 					</div>
 					<!-- Hourly Timeline -->
 					<div>
-						<h3 class="text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mb-2">Jobs by Hour</h3>
+						<h3 class="text-xs font-mono text-[var(--text-muted)] mb-2">Jobs by Hour</h3>
 						<div class="h-48">
 							<canvas bind:this={jobTimelineChartEl}></canvas>
 						</div>
@@ -1633,7 +1633,7 @@
 					<div class="grid grid-cols-1 md:grid-cols-2 gap-6">
 						{#if jobDashboard.type_distribution?.length}
 							<div>
-								<h3 class="text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mb-2">By Type (24h)</h3>
+								<h3 class="text-xs font-mono text-[var(--text-muted)] mb-2">By Type (24h)</h3>
 								<div class="space-y-1.5">
 									{#each jobDashboard.type_distribution as td}
 										<div class="flex items-center gap-2 text-sm">
@@ -1646,7 +1646,7 @@
 						{/if}
 						{#if jobDashboard.avg_duration_by_type?.length}
 							<div>
-								<h3 class="text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mb-2">Avg Duration (7d)</h3>
+								<h3 class="text-xs font-mono text-[var(--text-muted)] mb-2">Avg Duration (7d)</h3>
 								<div class="space-y-1.5">
 									{#each jobDashboard.avg_duration_by_type as ad}
 										<div class="flex items-center gap-2 text-sm">
@@ -1666,7 +1666,7 @@
 		{#if slsk}
 			<Card padding="p-4" class="mb-8">
 				<div class="flex items-center justify-between mb-4">
-					<h2 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)]">Soulseek P2P</h2>
+					<h2 class="text-xs font-mono font-bold text-[var(--text-muted)]">Soulseek P2P</h2>
 					<button
 						class="flex items-center gap-1.5 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
 						onclick={async () => {
@@ -1789,7 +1789,7 @@
 				{#if slsk.reputation?.tracked_peers > 0}
 					<div class="mt-2">
 						<div class="flex items-center justify-between mb-2">
-							<h3 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)]">Peer Reputation ({slsk.reputation.tracked_peers})</h3>
+							<h3 class="text-xs font-mono font-bold text-[var(--text-muted)]">Peer Reputation ({slsk.reputation.tracked_peers})</h3>
 							{#if slsk.reputation.tracked_peers > 10}
 								<button
 									class="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
@@ -1826,7 +1826,7 @@
 				<div class="flex items-center justify-between mb-4">
 					<div class="flex items-center gap-2">
 						<TrendingUp class="w-4 h-4 text-[var(--color-stats)]" />
-						<h2 class="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-muted)]">P2P History</h2>
+						<h2 class="text-xs font-mono font-bold text-[var(--text-muted)]">P2P History</h2>
 					</div>
 					<div class="flex gap-1">
 						{#each [
@@ -1848,25 +1848,25 @@
 				{#if history?.length > 1}
 					<div class="grid grid-cols-1 md:grid-cols-2 gap-6">
 						<div>
-							<h3 class="text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mb-2">Peers & Searches</h3>
+							<h3 class="text-xs font-mono text-[var(--text-muted)] mb-2">Peers & Searches</h3>
 							<div class="h-48">
 								<canvas bind:this={peersChartEl}></canvas>
 							</div>
 						</div>
 						<div>
-							<h3 class="text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mb-2">Transfers</h3>
+							<h3 class="text-xs font-mono text-[var(--text-muted)] mb-2">Transfers</h3>
 							<div class="h-48">
 								<canvas bind:this={transfersChartEl}></canvas>
 							</div>
 						</div>
 						<div>
-							<h3 class="text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mb-2">Transfer Speed</h3>
+							<h3 class="text-xs font-mono text-[var(--text-muted)] mb-2">Transfer Speed</h3>
 							<div class="h-48">
 								<canvas bind:this={speedChartEl}></canvas>
 							</div>
 						</div>
 						<div>
-							<h3 class="text-xs font-mono uppercase tracking-wider text-[var(--text-muted)] mb-2">Bandwidth</h3>
+							<h3 class="text-xs font-mono text-[var(--text-muted)] mb-2">Bandwidth</h3>
 							<div class="h-48">
 								<canvas bind:this={bandwidthChartEl}></canvas>
 							</div>

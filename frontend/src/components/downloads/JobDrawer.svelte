@@ -186,7 +186,7 @@
 		if (trackId) goto(`/library?track=${encodeURIComponent(trackId)}`);
 	}
 
-	const LABEL = 'text-[11px] leading-4 font-mono font-bold uppercase tracking-wider text-[var(--text-muted)] mt-4 mb-1';
+	const LABEL = 'text-[11px] leading-4 font-mono font-bold text-[var(--text-muted)] mt-4 mb-1';
 </script>
 
 <svelte:window onkeydown={onKeydown} />

@@ -179,12 +179,13 @@ async def _library_dashboard(db: AsyncSession) -> dict:
     sched_result = await db.execute(
         select(ScheduleTask).where(ScheduleTask.enabled == True)
     )
-    from backend.api.schedule import TASK_LABELS
+    from backend.api.schedule import TASK_LABELS, next_run as schedule_next_run
     upcoming = []
     for task in sched_result.scalars().all():
-        next_run = None
-        if task.last_run_at:
-            next_run = (task.last_run_at + timedelta(hours=task.interval_hours)).isoformat()
+        # The same rule the Schedule page and the worker use (fixed time of day included), so a
+        # countdown on the dashboard matches the Schedule page.
+        nr = schedule_next_run(task, now)
+        next_run = nr.isoformat() if nr else None
         upcoming.append({
             "task_name": task.task_name,
             "label": TASK_LABELS.get(task.task_name, task.task_name.replace("_", " ").capitalize()),
@@ -194,8 +195,31 @@ async def _library_dashboard(db: AsyncSession) -> dict:
             "next_run": next_run,
         })
 
+    # Albums that gained tracks in the last 7 days, newest first (the "Added this week" shelf).
+    cutoff_7d = now - timedelta(days=7)
+    newest = func.max(Track.created_at).label("newest")
+    recent_rows = await db.execute(
+        select(Album.id, Album.title, Artist.name, func.count(Track.id), newest)
+        .join(Track, Track.album_id == Album.id)
+        .outerjoin(Artist, Artist.id == Album.artist_id)
+        .where(Track.created_at >= cutoff_7d)
+        .group_by(Album.id, Album.title, Artist.name)
+        .order_by(newest.desc())
+        .limit(12)
+    )
+    recent_albums = [
+        {"id": a_id, "title": a_title, "artist": a_artist, "tracks_added": n,
+         "added_at": added.isoformat() if added else None, "cover_art": a_id}
+        for a_id, a_title, a_artist, n, added in recent_rows.all()
+    ]
+    added_7d = (await db.execute(
+        select(func.count(Track.id)).where(Track.created_at >= cutoff_7d)
+    )).scalar() or 0
+
     result = {
         "growth": growth,
+        "recent_albums": recent_albums,
+        "added_7d": added_7d,
         "quality": {
             "score": quality_score,
             "pct_lossless": pct_lossless,

@@ -91,7 +91,7 @@
 			bind:this={inputEl}
 			type="text"
 			data-search-input
-			placeholder="Search music across all sources..."
+			placeholder="Search music"
 			bind:value={query}
 			oninput={onInput}
 			onkeydown={onKeydown}
@@ -144,7 +144,7 @@
 			<div class="fixed inset-0 z-40" onclick={() => showNotifications = false}></div>
 			<div class="absolute top-full right-0 mt-1 w-[calc(100vw-2rem)] sm:w-80 glass rounded-lg shadow-float z-50 overflow-hidden animate-fade-slide-in">
 				<div class="px-3 py-2 flex items-center justify-between">
-					<span class="text-xs font-medium text-[var(--text-primary)] uppercase tracking-wider">Activity</span>
+					<span class="text-xs font-medium text-[var(--text-primary)]">Activity</span>
 					<button aria-label="Close notifications" onclick={() => showNotifications = false} class="text-[var(--text-disabled)] hover:text-[var(--text-muted)]">
 						<X class="w-3.5 h-3.5" />
 					</button>
@@ -195,7 +195,7 @@
 				<div class="absolute top-full right-0 mt-1 w-56 glass rounded-lg shadow-float z-50 overflow-hidden animate-fade-slide-in" role="menu">
 					<div class="px-3 py-2.5">
 						<p class="text-sm font-medium text-[var(--text-primary)] truncate">{displayName($currentUser)}</p>
-						<p class="text-[11px] font-mono text-[var(--text-disabled)] uppercase tracking-wider">{$currentUser.role}</p>
+						<p class="text-[11px] font-mono text-[var(--text-disabled)]">{$currentUser.role}</p>
 					</div>
 					<button role="menuitem" onclick={() => { showUserMenu = false; goto('/account'); }}
 						class="w-full flex items-center gap-2 px-3 py-2 text-sm text-left text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-container-high)] transition-colors">
