@@ -141,8 +141,12 @@ class SearchViewModel @Inject constructor(
     private val zonikApi: ZonikApi,
     private val database: ZonikDatabase,
     private val progressClient: DownloadProgressClient,
-    private val notifier: DownloadNotifier
+    private val notifier: DownloadNotifier,
+    accountManager: com.zonik.app.data.auth.AccountManager,
 ) : ViewModel() {
+
+    /** Soulseek (downloads, the network search) and Mark for deletion are the owner's tools. */
+    val isAdmin: StateFlow<Boolean> = accountManager.isAdmin
 
     companion object {
         private const val TAG = "SearchVM"
@@ -238,7 +242,13 @@ class SearchViewModel @Inject constructor(
         _query.value = newQuery
     }
 
-    fun playTrack(track: Track) = playbackManager.playTracks(listOf(track), 0)
+    /** Plays the search's songs from the tapped one, so playback carries on through the results. */
+    fun playFromResults(track: Track) {
+        val list = _uiState.value.tracks
+        val i = list.indexOfFirst { it.id == track.id }
+        if (i >= 0) playbackManager.playFrom(list, i, "Search results")
+        else playbackManager.playFrom(listOf(track), 0, "Search results")
+    }
     fun playNext(track: Track) = playbackManager.playNext(track)
     fun addToQueue(track: Track) = playbackManager.addToQueue(track)
 
@@ -815,6 +825,7 @@ fun SearchScreen(
     viewModel: SearchViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val isAdmin by viewModel.isAdmin.collectAsStateWithLifecycle()
     var filter by remember { mutableStateOf(SearchFilter.ALL) }
     var recentExpanded by rememberSaveable { mutableStateOf(false) }
     var catalogExpanded by rememberSaveable(uiState.query) { mutableStateOf(false) }
@@ -849,18 +860,24 @@ fun SearchScreen(
 
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 200.dp)
+                        // MainScreen pads the page by the dock's height already.
+                        contentPadding = PaddingValues(bottom = 24.dp)
                     ) {
-                        item("status-banners") {
-                            StatusBanners(state = uiState)
+                        // Downloads and Soulseek state are the owner's; a family member's Find
+                        // searches the library only.
+                        if (isAdmin) {
+                            item("status-banners") {
+                                StatusBanners(state = uiState)
+                            }
+                            yourDownloadsSection(
+                                state = uiState,
+                                onPlay = viewModel::playTrackId,
+                                onRetry = viewModel::tryAnotherSource,
+                                onClearFinished = viewModel::clearFinished
+                            )
                         }
-                        yourDownloadsSection(
-                            state = uiState,
-                            onPlay = viewModel::playTrackId,
-                            onRetry = viewModel::tryAnotherSource,
-                            onClearFinished = viewModel::clearFinished
-                        )
                         if (uiState.query.isBlank()) {
+                            if (isAdmin) {
                             // Empty state — show active downloads summary + recents
                             item("active") {
                                 ActiveDownloadsSection(
@@ -879,8 +896,9 @@ fun SearchScreen(
                                     onPlay = viewModel::playTrackId
                                 )
                             }
+                            }
                             item("emptyHint") {
-                                EmptyHint()
+                                EmptyHint(network = isAdmin)
                             }
                         } else {
                             // Library results section
@@ -890,13 +908,14 @@ fun SearchScreen(
                                 state = uiState,
                                 onArtistClick = { onNavigateToArtist(it.id) },
                                 onAlbumClick = { onNavigateToAlbum(it.id) },
-                                onTrackClick = { viewModel.playTrack(it) },
+                                onTrackClick = { viewModel.playFromResults(it) },
                                 onPlayNext = { viewModel.playNext(it) },
                                 onAddToQueue = { viewModel.addToQueue(it) },
-                                onToggleMarkForDeletion = { viewModel.toggleMarkForDeletion(it) },
+                                onToggleMarkForDeletion = if (isAdmin) { t -> viewModel.toggleMarkForDeletion(t) } else null,
                                 onStartRadio = { viewModel.startRadio(it) }
                             )
 
+                            if (isAdmin) {
                             catalogSection(
                                 state = uiState,
                                 expanded = catalogExpanded,
@@ -925,6 +944,7 @@ fun SearchScreen(
                                         onCancel = viewModel::cancelTransfer
                                     )
                                 }
+                            }
                             }
                         }
                     }
@@ -960,7 +980,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.librarySection(
     onTrackClick: (Track) -> Unit,
     onPlayNext: (Track) -> Unit,
     onAddToQueue: (Track) -> Unit,
-    onToggleMarkForDeletion: (Track) -> Unit,
+    onToggleMarkForDeletion: ((Track) -> Unit)?,
     onStartRadio: (Track) -> Unit
 ) {
     if (state.libraryError != null) {
@@ -1041,7 +1061,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.librarySection(
                     onClick = { onTrackClick(track) },
                     onPlayNext = { onPlayNext(track) },
                     onAddToQueue = { onAddToQueue(track) },
-                    onToggleMarkForDeletion = { onToggleMarkForDeletion(track) },
+                    onToggleMarkForDeletion = onToggleMarkForDeletion?.let { f -> { f(track) } },
                     onStartRadio = { onStartRadio(track) }
                 )
             }
@@ -1253,14 +1273,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.getMoreSection(
                     Text("Search network")
                 }
             }
-        }
-        if (state.parsedArtist.isNotBlank() && state.hasDownloadSearched) {
-            Text(
-                text = "Parsed: artist=\"${state.parsedArtist}\" track=\"${state.parsedTrack}\"",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp)
-            )
         }
     }
 
@@ -1645,7 +1657,7 @@ private fun RecentDownloadsSection(
 }
 
 @Composable
-private fun EmptyHint() {
+private fun EmptyHint(network: Boolean = true) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -1661,12 +1673,12 @@ private fun EmptyHint() {
             )
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = "Search your library or the network",
+                text = if (network) "Search your library or the network" else "Search your library",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(4.dp))
-            Text(
+            if (network) Text(
                 text = "Tip: type \"Artist - Track\" for sharper results",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1818,7 +1830,7 @@ private fun TopResultHero(query: String, album: Album, onClick: () -> Unit) {
             Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "TOP RESULT",
+                    text = "Top result",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1969,7 +1981,7 @@ private fun TrackRow(
     onClick: () -> Unit,
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
-    onToggleMarkForDeletion: () -> Unit,
+    onToggleMarkForDeletion: (() -> Unit)?,
     onStartRadio: () -> Unit
 ) {
     var showMenu by remember { mutableStateOf(false) }
@@ -2028,36 +2040,38 @@ private fun TrackRow(
                 leadingIcon = { Icon(Icons.Default.PlayArrow, contentDescription = null) }
             )
             DropdownMenuItem(
-                text = { Text("Play Next") },
+                text = { Text("Play next") },
                 onClick = { showMenu = false; onPlayNext() },
                 leadingIcon = { Icon(Icons.Default.QueuePlayNext, contentDescription = null) }
             )
             DropdownMenuItem(
-                text = { Text("Add to Queue") },
+                text = { Text("Add to queue") },
                 onClick = { showMenu = false; onAddToQueue() },
                 leadingIcon = { Icon(Icons.Default.AddToQueue, contentDescription = null) }
             )
             DropdownMenuItem(
-                text = { Text("Start Radio") },
+                text = { Text("Start radio") },
                 onClick = { showMenu = false; onStartRadio() },
                 leadingIcon = { Icon(Icons.Default.Sensors, contentDescription = null) }
             )
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        if (track.markedForDeletion) "Unmark for Deletion" else "Mark for Deletion",
-                        color = if (!track.markedForDeletion) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-                    )
-                },
-                onClick = { showMenu = false; onToggleMarkForDeletion() },
-                leadingIcon = {
-                    Icon(
-                        if (track.markedForDeletion) Icons.Default.RestoreFromTrash else Icons.Default.DeleteOutline,
-                        contentDescription = null,
-                        tint = if (!track.markedForDeletion) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            )
+            if (onToggleMarkForDeletion != null) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            if (track.markedForDeletion) "Unmark for deletion" else "Mark for deletion",
+                            color = if (!track.markedForDeletion) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                        )
+                    },
+                    onClick = { showMenu = false; onToggleMarkForDeletion() },
+                    leadingIcon = {
+                        Icon(
+                            if (track.markedForDeletion) Icons.Default.RestoreFromTrash else Icons.Default.DeleteOutline,
+                            contentDescription = null,
+                            tint = if (!track.markedForDeletion) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                )
+            }
         }
     }
 }

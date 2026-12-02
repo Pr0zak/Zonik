@@ -13,6 +13,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -34,6 +37,25 @@ class AccountManager @Inject constructor(
 
     suspend fun config(): ServerConfig? = settingsRepository.serverConfig.first()
 
+    private val _isAdmin = MutableStateFlow(false)
+
+    /**
+     * Whether the signed-in user may use the owner's tools (flag for deletion, Soulseek in Find).
+     * False until [refreshRole] has an answer, so a family member never sees them by accident.
+     */
+    val isAdmin: StateFlow<Boolean> = _isAdmin.asStateFlow()
+
+    /** Asks the server who is signed in. A server without /api/auth (404) has one user: the owner. */
+    fun refreshRole() {
+        scope.launch {
+            when (val r = me()) {
+                is AuthResult.Ok -> _isAdmin.value = r.value.isAdmin || r.value.role == "admin"
+                is AuthResult.Http -> if (r.code == 404) _isAdmin.value = true
+                is AuthResult.Failure -> DebugLog.d(TAG, "Role unknown for now: ${r.describe()}")
+            }
+        }
+    }
+
     /** The signed-in user, or a Http/Failure result (404 on servers without /api/auth). */
     suspend fun me(): AuthResult<AuthUser> {
         val config = config() ?: return AuthResult.Http(401, "Not signed in")
@@ -48,6 +70,7 @@ class AccountManager @Inject constructor(
     fun signOut() {
         scope.launch {
             val config = config()
+            _isAdmin.value = false
             withContext(NonCancellable) { settingsRepository.clearAll() }
             DebugLog.d(TAG, "Signed out")
             if (config == null || !config.hasDeviceToken) return@launch

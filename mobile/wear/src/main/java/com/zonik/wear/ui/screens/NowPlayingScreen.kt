@@ -234,7 +234,7 @@ private fun EmptyState(
     ) {
         Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.size(6.dp))
-        Text("Quick Mix")
+        Text("Shuffle Mix")
     }
     Spacer(Modifier.height(4.dp))
     Button(
@@ -307,14 +307,14 @@ private fun SecondaryRow(
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        FilledTonalIconButton(onClick = onQueueClick, modifier = Modifier.size(44.dp)) {
+        FilledTonalIconButton(onClick = onQueueClick, modifier = Modifier.size(48.dp)) {
             Icon(
                 Icons.AutoMirrored.Filled.QueueMusic,
                 contentDescription = "Queue",
                 modifier = Modifier.size(20.dp),
             )
         }
-        FilledTonalIconButton(onClick = onSettingsClick, modifier = Modifier.size(44.dp)) {
+        FilledTonalIconButton(onClick = onSettingsClick, modifier = Modifier.size(48.dp)) {
             Icon(
                 Icons.Outlined.Settings,
                 contentDescription = "Settings",

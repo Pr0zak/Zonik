@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,8 +73,12 @@ enum class AlbumSort(val label: String) {
 class LibraryViewModel @Inject constructor(
     private val libraryRepository: LibraryRepository,
     private val playbackManager: PlaybackManager,
-    private val syncManager: SyncManager
+    private val syncManager: SyncManager,
+    accountManager: com.zonik.app.data.auth.AccountManager,
 ) : ViewModel() {
+
+    /** Owner-only tools (Flagged, Mark for deletion) show only when this is true. */
+    val isAdmin: StateFlow<Boolean> = accountManager.isAdmin
 
     val syncState = syncManager.syncState
 
@@ -148,6 +153,12 @@ class LibraryViewModel @Inject constructor(
     private val _isLoadingPlaylists = MutableStateFlow(false)
     val isLoadingPlaylists: StateFlow<Boolean> = _isLoadingPlaylists.asStateFlow()
 
+    // A failed load is not "none": these say why, and the tab offers Retry.
+    private val _favoritesError = MutableStateFlow<String?>(null)
+    val favoritesError: StateFlow<String?> = _favoritesError.asStateFlow()
+    private val _playlistsError = MutableStateFlow<String?>(null)
+    val playlistsError: StateFlow<String?> = _playlistsError.asStateFlow()
+
     val flaggedTracks = libraryRepository.getTracksMarkedForDeletion()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -166,8 +177,9 @@ class LibraryViewModel @Inject constructor(
         loadPlaylists()
     }
 
-    fun playTrack(track: Track) {
-        playbackManager.playTracks(listOf(track), 0)
+    /** Plays [list] from [index], so playback continues through the list it was tapped in. */
+    fun playFrom(list: List<Track>, index: Int, source: String) {
+        playbackManager.playFrom(list, index, source)
     }
 
     fun playAllTracks() {
@@ -205,10 +217,11 @@ class LibraryViewModel @Inject constructor(
     fun loadFavorites() {
         viewModelScope.launch {
             _isLoadingFavorites.value = true
+            _favoritesError.value = null
             try {
                 _favorites.value = libraryRepository.getStarredTracks()
-            } catch (_: Exception) {
-                _favorites.value = emptyList()
+            } catch (e: Exception) {
+                _favoritesError.value = e.message ?: "The server didn't answer"
             } finally {
                 _isLoadingFavorites.value = false
             }
@@ -276,13 +289,14 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
-    private fun loadPlaylists() {
+    fun loadPlaylists() {
         viewModelScope.launch {
             _isLoadingPlaylists.value = true
+            _playlistsError.value = null
             try {
                 _playlists.value = libraryRepository.getPlaylists()
-            } catch (_: Exception) {
-                _playlists.value = emptyList()
+            } catch (e: Exception) {
+                _playlistsError.value = e.message ?: "The server didn't answer"
             } finally {
                 _isLoadingPlaylists.value = false
             }
@@ -310,15 +324,16 @@ class LibraryViewModel @Inject constructor(
     }
 }
 
+/** In display order: the tabs people use most first; Flagged is the owner's and shows only for them. */
 enum class LibraryTab(val label: String) {
     TRACKS("Tracks"),
     ALBUMS("Albums"),
     ARTISTS("Artists"),
+    PLAYLISTS("Playlists"),
     FAVORITES("Favorites"),
     GENRES("Genres"),
-    PLAYLISTS("Playlists"),
-    FLAGGED("Flagged"),
-    OFFLINE("Offline")
+    OFFLINE("Offline"),
+    FLAGGED("Flagged")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -326,6 +341,7 @@ enum class LibraryTab(val label: String) {
 fun LibraryScreen(
     onNavigateToAlbum: (String) -> Unit,
     onNavigateToArtist: (String) -> Unit,
+    onNavigateToPlaylist: (String) -> Unit = {},
     requestedTab: LibraryTab? = null,
     onTabConsumed: () -> Unit = {},
     viewModel: LibraryViewModel = hiltViewModel()
@@ -339,6 +355,8 @@ fun LibraryScreen(
     val isLoadingGenres by viewModel.isLoadingGenres.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val isLoadingPlaylists by viewModel.isLoadingPlaylists.collectAsStateWithLifecycle()
+    val favoritesError by viewModel.favoritesError.collectAsStateWithLifecycle()
+    val playlistsError by viewModel.playlistsError.collectAsStateWithLifecycle()
     val tracksRecentFirst by viewModel.tracksRecentFirst.collectAsStateWithLifecycle()
     val flaggedTracks by viewModel.flaggedTracks.collectAsStateWithLifecycle()
     val offlineTracks by viewModel.offlineTracks.collectAsStateWithLifecycle()
@@ -350,12 +368,14 @@ fun LibraryScreen(
     val albumSort by viewModel.albumSort.collectAsStateWithLifecycle()
     val albumSortAsc by viewModel.albumSortAsc.collectAsStateWithLifecycle()
 
-    var selectedTab by remember { mutableIntStateOf(0) }
-    val tabs = LibraryTab.entries
+    val isAdmin by viewModel.isAdmin.collectAsStateWithLifecycle()
+    val tabs = remember(isAdmin) { LibraryTab.entries.filter { isAdmin || it != LibraryTab.FLAGGED } }
+    var selectedTabName by rememberSaveable { mutableStateOf(LibraryTab.TRACKS.name) }
+    val selectedTab = tabs.indexOfFirst { it.name == selectedTabName }.coerceAtLeast(0)
 
     LaunchedEffect(requestedTab) {
         if (requestedTab != null) {
-            selectedTab = requestedTab.ordinal
+            selectedTabName = requestedTab.name
             onTabConsumed()
         }
     }
@@ -387,7 +407,7 @@ fun LibraryScreen(
                 tabs.forEachIndexed { index, tab ->
                     Tab(
                         selected = selectedTab == index,
-                        onClick = { selectedTab = index },
+                        onClick = { selectedTabName = tab.name },
                         text = { Text(tab.label) }
                     )
                 }
@@ -418,13 +438,15 @@ fun LibraryScreen(
                         onSetSort = viewModel::setTrackSort,
                         onPlayAll = viewModel::playAllTracks,
                         onShuffleAll = viewModel::shuffleAllTracks,
-                        onPlay = viewModel::playTrack,
+                        onPlay = { list, index -> viewModel.playFrom(list, index, "Tracks") },
                         onPlayNext = viewModel::playNext,
                         onAddToQueue = viewModel::addToQueue,
                         onStartRadio = viewModel::startRadio,
-                        onToggleMarkForDeletion = viewModel::toggleMarkForDeletion
+                        onToggleMarkForDeletion = if (isAdmin) viewModel::toggleMarkForDeletion else null
                     )
-                    LibraryTab.FAVORITES -> FavoritesTab(
+                    LibraryTab.FAVORITES -> if (favoritesError != null && favorites.isEmpty()) LoadError(
+                        what = "favorites", reason = favoritesError!!, onRetry = viewModel::loadFavorites
+                    ) else FavoritesTab(
                         favorites = favorites,
                         isLoading = isLoadingFavorites,
                         viewModel = viewModel
@@ -434,10 +456,13 @@ fun LibraryScreen(
                         isLoading = isLoadingGenres,
                         onPlayGenre = viewModel::playGenre
                     )
-                    LibraryTab.PLAYLISTS -> PlaylistsTab(
+                    LibraryTab.PLAYLISTS -> if (playlistsError != null && playlists.isEmpty()) LoadError(
+                        what = "playlists", reason = playlistsError!!, onRetry = viewModel::loadPlaylists
+                    ) else PlaylistsTab(
                         playlists = playlists,
                         isLoading = isLoadingPlaylists,
-                        onPlayPlaylist = viewModel::playPlaylist
+                        onPlayPlaylist = viewModel::playPlaylist,
+                        onOpenPlaylist = onNavigateToPlaylist
                     )
                     LibraryTab.FLAGGED -> FlaggedTab(
                         tracks = flaggedTracks,
@@ -515,9 +540,12 @@ private fun AlbumsTab(
             AlbumSort.NAME -> albums.sortedBy { it.name.lowercase() }
             AlbumSort.ARTIST -> albums.sortedBy { it.artist.lowercase() }
             AlbumSort.YEAR -> albums.sortedBy { it.year ?: 0 }
-            AlbumSort.RECENT -> albums
+            AlbumSort.RECENT -> albums.sortedByDescending { it.created ?: "" }
         }
-        if (albumSortAsc || albumSort == AlbumSort.RECENT && albumSortAsc) sorted else sorted.reversed()
+        // RECENT is newest first already, so descending keeps it and ascending reverses it;
+        // the other sorts are ascending already.
+        if (albumSort == AlbumSort.RECENT) { if (albumSortAsc) sorted.reversed() else sorted }
+        else if (albumSortAsc) sorted else sorted.reversed()
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -531,7 +559,7 @@ private fun AlbumsTab(
                 FilterChip(
                     selected = selected,
                     onClick = { onSetSort(sort) },
-                    label = { Text(sort.label, style = MaterialTheme.typography.labelSmall) },
+                    label = { Text(sort.label, style = MaterialTheme.typography.labelMedium) },
                     shape = RoundedCornerShape(20.dp),
                     trailingIcon = if (selected) {
                         {
@@ -576,7 +604,8 @@ private fun AlbumGridCard(
         Column(modifier = Modifier.padding(8.dp)) {
             CoverArt(
                 coverArtId = album.coverArt,
-                contentDescription = album.name,
+                contentDescription = null,
+                size = 400,
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1f)
@@ -601,7 +630,7 @@ private fun AlbumGridCard(
             album.year?.let { year ->
                 Text(
                     text = year.toString(),
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -672,11 +701,11 @@ internal fun TracksTab(
     onSetSort: (TrackSort) -> Unit,
     onPlayAll: () -> Unit,
     onShuffleAll: () -> Unit,
-    onPlay: (Track) -> Unit,
+    onPlay: (List<Track>, Int) -> Unit,
     onPlayNext: (Track) -> Unit,
     onAddToQueue: (Track) -> Unit,
     onStartRadio: (Track) -> Unit,
-    onToggleMarkForDeletion: (Track) -> Unit
+    onToggleMarkForDeletion: ((Track) -> Unit)? = null
 ) {
     if (tracks.isEmpty()) {
         EmptyState(message = "No tracks found")
@@ -692,7 +721,8 @@ internal fun TracksTab(
             TrackSort.DURATION -> tracks.sortedBy { it.duration }
             TrackSort.RECENT -> tracksRecentFirst
         }
-        if (trackSortAsc || trackSort == TrackSort.RECENT && trackSortAsc) sorted else sorted.reversed()
+        if (trackSort == TrackSort.RECENT) { if (trackSortAsc) sorted.reversed() else sorted }
+        else if (trackSortAsc) sorted else sorted.reversed()
     }
 
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -702,7 +732,7 @@ internal fun TracksTab(
     val letterIndex = remember(sortedTracks, trackSort) {
         if (trackSort != TrackSort.RECENT && trackSort != TrackSort.DURATION) {
             val map = mutableMapOf<Char, Int>()
-            val headerOffset = 3 // Play All row + sort chips + track count
+            val headerOffset = 2 // the Play all row, then the count-and-sort row
             sortedTracks.forEachIndexed { index, track ->
                 val letter = when (trackSort) {
                     TrackSort.TITLE -> track.title.firstOrNull()?.uppercaseChar() ?: '#'
@@ -742,7 +772,7 @@ internal fun TracksTab(
                 ) {
                     Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Play All")
+                    Text("Play all")
                 }
                 FilledTonalButton(
                     onClick = onShuffleAll,
@@ -831,7 +861,7 @@ internal fun TracksTab(
                     leadingContent = {
                         CoverArt(
                             coverArtId = track.coverArt,
-                            contentDescription = track.title,
+                            contentDescription = null,
                             modifier = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp))
                         )
                     },
@@ -851,7 +881,7 @@ internal fun TracksTab(
                                 ) {
                                     Text(
                                         text = fmt,
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                                     )
@@ -860,7 +890,7 @@ internal fun TracksTab(
                         }
                     },
                     modifier = Modifier.combinedClickable(
-                        onClick = { onPlay(track) },
+                        onClick = { onPlay(sortedTracks, index) },
                         onLongClick = { showMenu = true }
                     )
                 )
@@ -871,33 +901,34 @@ internal fun TracksTab(
                 ) {
                     DropdownMenuItem(
                         text = { Text("Play") },
-                        onClick = { showMenu = false; onPlay(track) },
+                        onClick = { showMenu = false; onPlay(sortedTracks, index) },
                         leadingIcon = { Icon(Icons.Default.PlayArrow, contentDescription = null) }
                     )
                     DropdownMenuItem(
-                        text = { Text("Play Next") },
+                        text = { Text("Play next") },
                         onClick = { showMenu = false; onPlayNext(track) },
                         leadingIcon = { Icon(Icons.Default.QueuePlayNext, contentDescription = null) }
                     )
                     DropdownMenuItem(
-                        text = { Text("Add to Queue") },
+                        text = { Text("Add to queue") },
                         onClick = { showMenu = false; onAddToQueue(track) },
                         leadingIcon = { Icon(Icons.Default.AddToQueue, contentDescription = null) }
                     )
                     DropdownMenuItem(
-                        text = { Text("Start Radio") },
+                        text = { Text("Start radio") },
                         onClick = { showMenu = false; onStartRadio(track) },
                         leadingIcon = { Icon(Icons.Default.Sensors, contentDescription = null) }
                     )
                     DropdownMenuItem(
-                        text = { Text("Track Details") },
+                        text = { Text("Track details") },
                         onClick = { showMenu = false; showDetails = true },
                         leadingIcon = { Icon(Icons.Default.Info, contentDescription = null) }
                     )
+                    if (onToggleMarkForDeletion != null) {
                     DropdownMenuItem(
                         text = {
                             Text(
-                                if (track.markedForDeletion) "Unmark for Deletion" else "Mark for Deletion",
+                                if (track.markedForDeletion) "Unmark for deletion" else "Mark for deletion",
                                 color = if (!track.markedForDeletion) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
                             )
                         },
@@ -910,6 +941,7 @@ internal fun TracksTab(
                             )
                         }
                     )
+                    }
                 }
 
                 if (showDetails) {
@@ -1090,7 +1122,7 @@ private fun FavoritesTab(
                 ) {
                     Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Play All")
+                    Text("Play all")
                 }
                 FilledTonalButton(
                     onClick = { viewModel.shuffleFavorites() },
@@ -1138,7 +1170,7 @@ private fun FavoritesTab(
                     leadingContent = {
                         CoverArt(
                             coverArtId = track.coverArt,
-                            contentDescription = track.title,
+                            contentDescription = null,
                             modifier = Modifier.size(48.dp)
                         )
                     },
@@ -1151,7 +1183,7 @@ private fun FavoritesTab(
                         )
                     },
                     modifier = Modifier.combinedClickable(
-                        onClick = { viewModel.playTrack(track) },
+                        onClick = { viewModel.playFrom(favorites, index, "Favorites") },
                         onLongClick = { showMenu = true }
                     )
                 )
@@ -1162,21 +1194,21 @@ private fun FavoritesTab(
                 ) {
                     DropdownMenuItem(
                         text = { Text("Play") },
-                        onClick = { showMenu = false; viewModel.playTrack(track) },
+                        onClick = { showMenu = false; viewModel.playFrom(favorites, index, "Favorites") },
                         leadingIcon = { Icon(Icons.Default.PlayArrow, contentDescription = null) }
                     )
                     DropdownMenuItem(
-                        text = { Text("Play Next") },
+                        text = { Text("Play next") },
                         onClick = { showMenu = false; viewModel.playNext(track) },
                         leadingIcon = { Icon(Icons.Default.QueuePlayNext, contentDescription = null) }
                     )
                     DropdownMenuItem(
-                        text = { Text("Add to Queue") },
+                        text = { Text("Add to queue") },
                         onClick = { showMenu = false; viewModel.addToQueue(track) },
                         leadingIcon = { Icon(Icons.Default.AddToQueue, contentDescription = null) }
                     )
                     DropdownMenuItem(
-                        text = { Text("Start Radio") },
+                        text = { Text("Start radio") },
                         onClick = { showMenu = false; viewModel.startRadio(track) },
                         leadingIcon = { Icon(Icons.Default.Sensors, contentDescription = null) }
                     )
@@ -1194,7 +1226,8 @@ private fun FavoritesTab(
 private fun PlaylistsTab(
     playlists: List<Playlist>,
     isLoading: Boolean,
-    onPlayPlaylist: (String) -> Unit
+    onPlayPlaylist: (String) -> Unit,
+    onOpenPlaylist: (String) -> Unit = {}
 ) {
     if (isLoading) {
         Box(
@@ -1232,19 +1265,42 @@ private fun PlaylistsTab(
                 leadingContent = {
                     CoverArt(
                         coverArtId = playlist.coverArt,
-                        contentDescription = playlist.name,
+                        contentDescription = null,
                         modifier = Modifier.size(48.dp)
                     )
                 },
+                // The row opens the playlist; the button keeps one-tap play.
                 trailingContent = {
-                    Icon(
-                        Icons.Default.PlayArrow,
-                        contentDescription = "Play",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
+                    IconButton(onClick = { onPlayPlaylist(playlist.id) }) {
+                        Icon(
+                            Icons.Default.PlayArrow,
+                            contentDescription = "Play ${playlist.name}",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 },
-                modifier = Modifier.clickable { onPlayPlaylist(playlist.id) }
+                modifier = Modifier.clickable { onOpenPlaylist(playlist.id) }
             )
+        }
+    }
+}
+
+@Composable
+private fun LoadError(what: String, reason: String, onRetry: () -> Unit) {
+    Box(modifier = Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = "Couldn't load your $what",
+                style = MaterialTheme.typography.titleMedium
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = reason,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            FilledTonalButton(onClick = onRetry) { Text("Retry") }
         }
     }
 }
@@ -1468,7 +1524,7 @@ private fun OfflineTab(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 80.dp)
         ) {
-            items(tracks, key = { it.id }) { track ->
+            itemsIndexed(tracks, key = { _, it -> it.id }) { index, track ->
                 ListItem(
                     headlineContent = {
                         Text(
@@ -1493,7 +1549,7 @@ private fun OfflineTab(
                             modifier = Modifier.size(24.dp)
                         )
                     },
-                    modifier = Modifier.clickable { viewModel.playTrack(track) }
+                    modifier = Modifier.clickable { viewModel.playFrom(tracks, index, "Offline") }
                 )
             }
         }

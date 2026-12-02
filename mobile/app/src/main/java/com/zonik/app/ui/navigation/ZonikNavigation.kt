@@ -10,6 +10,9 @@ sealed class Screen(val route: String) {
         fun createRoute(artistId: String) = "artist/$artistId"
     }
     data object Stats : Screen("stats")
+    data object PlaylistDetail : Screen("playlist/{playlistId}") {
+        fun createRoute(playlistId: String) = "playlist/${android.net.Uri.encode(playlistId)}"
+    }
 }
 
 sealed class MainTab(val route: String, val label: String) {

@@ -90,6 +90,13 @@ class PlaylistsViewModel @Inject constructor(
         }
     }
 
+    /** Opens a playlist by id (the Library's playlist rows route here), once the list has loaded. */
+    fun openPlaylist(id: String) {
+        val current = _uiState.value
+        if (current.selectedPlaylist?.id == id) return
+        current.playlists.firstOrNull { it.id == id }?.let { selectPlaylist(it) }
+    }
+
     fun clearSelectedPlaylist() {
         _uiState.update { it.copy(selectedPlaylist = null, playlistTracks = emptyList()) }
     }
@@ -114,6 +121,46 @@ class PlaylistsViewModel @Inject constructor(
             playbackManager.playTracks(tracks, index)
         }
     }
+}
+
+/**
+ * A playlist's own page: its tracks, Play all and Shuffle, and a tap on a track starts the playlist
+ * there. Reached from the Library's Playlists tab.
+ */
+@Composable
+fun PlaylistDetailRoute(
+    playlistId: String,
+    onBack: () -> Unit,
+    viewModel: PlaylistsViewModel = hiltViewModel()
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(playlistId, uiState.playlists) { viewModel.openPlaylist(playlistId) }
+    val playlist = uiState.selectedPlaylist
+    if (playlist == null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            when {
+                uiState.isLoading -> CircularProgressIndicator()
+                uiState.error != null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Couldn't load playlists: ${uiState.error}", style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = onBack) { Text("Back") }
+                }
+                else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("This playlist is no longer on the server", style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = onBack) { Text("Back") }
+                }
+            }
+        }
+        return
+    }
+    PlaylistDetailScreen(
+        playlist = playlist,
+        tracks = uiState.playlistTracks,
+        isLoading = uiState.isLoadingTracks,
+        onBack = onBack,
+        onPlayAll = viewModel::playAll,
+        onShuffle = viewModel::shufflePlay,
+        onTrackClick = { index -> viewModel.playTrack(index) }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

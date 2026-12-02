@@ -22,7 +22,7 @@ fun CoverArt(
     coverArtId: String?,
     contentDescription: String?,
     modifier: Modifier = Modifier,
-    size: Int = 100
+    size: Int = 200
 ) {
     if (coverArtId == null) {
         // Placeholder

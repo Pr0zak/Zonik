@@ -44,7 +44,7 @@ class ScreensTest {
                 onShuffleMix = {}, onNeglectedGems = {}, onShuffleRecentlyAdded = {},
                 onShuffleNewestByYear = {}, onSyncNow = {},
                 onNavigateToLibraryTracks = {}, onNavigateToLibraryFavorites = {},
-                onPlayTrack = {}, onPlayNext = {}, onAddToQueue = {},
+                onPlayTrack = { _, _, _ -> }, onPlayNext = {}, onAddToQueue = {},
                 onToggleMarkForDeletion = {}, onStartRadio = {},
             )
         }
@@ -75,7 +75,7 @@ class ScreensTest {
             TracksTab(
                 tracks = SampleData.tracks, tracksRecentFirst = SampleData.tracks,
                 trackSort = TrackSort.entries.first(), trackSortAsc = true,
-                onSetSort = {}, onPlayAll = {}, onShuffleAll = {}, onPlay = {},
+                onSetSort = {}, onPlayAll = {}, onShuffleAll = {}, onPlay = { _, _ -> },
                 onPlayNext = {}, onAddToQueue = {}, onStartRadio = {}, onToggleMarkForDeletion = {},
             )
         }

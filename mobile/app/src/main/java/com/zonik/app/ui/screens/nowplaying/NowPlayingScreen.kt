@@ -19,6 +19,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
@@ -74,8 +77,15 @@ class NowPlayingViewModel @Inject constructor(
     private val settingsRepository: com.zonik.app.data.repository.SettingsRepository,
     private val database: com.zonik.app.data.db.ZonikDatabase,
     private val waveformManager: com.zonik.app.media.WaveformManager,
-    private val offlineCacheManager: com.zonik.app.media.OfflineCacheManager
+    private val offlineCacheManager: com.zonik.app.media.OfflineCacheManager,
+    accountManager: com.zonik.app.data.auth.AccountManager,
 ) : ViewModel() {
+
+    /** Mark for deletion is the owner's tool; family users don't get the bin. */
+    val isAdmin: StateFlow<Boolean> = accountManager.isAdmin
+
+    /** Where the queue came from ("Shuffle Mix", "Favorites"…), null when not known. */
+    val queueSource: StateFlow<String?> = playbackManager.queueSource
 
     val currentTrack: StateFlow<Track?> = playbackManager.currentTrack
     val isPlaying: StateFlow<Boolean> = playbackManager.isPlaying
@@ -263,6 +273,8 @@ fun NowPlayingScreen(
     val isLoadingRadio by viewModel.isLoadingRadio.collectAsStateWithLifecycle()
     val waveform by viewModel.waveform.collectAsStateWithLifecycle()
     val waveformEnabled by viewModel.waveformEnabled.collectAsStateWithLifecycle()
+    val isAdmin by viewModel.isAdmin.collectAsStateWithLifecycle()
+    val queueSource by viewModel.queueSource.collectAsStateWithLifecycle()
 
     // Keep screen on while Now Playing is visible (if enabled in settings)
     val activity = LocalContext.current as? android.app.Activity
@@ -310,8 +322,14 @@ fun NowPlayingScreen(
             if (result is SuccessResult) {
                 val bitmap = (result.drawable as? BitmapDrawable)?.bitmap ?: return@LaunchedEffect
                 val palette = Palette.from(bitmap).generate()
-                dominantColor = Color(palette.getDarkMutedColor(0xFF1A1A2E.toInt()))
-                accentColor = Color(palette.getVibrantColor(0xFF7C4DFF.toInt()))
+                val dominant = Color(palette.getDarkMutedColor(0xFF1A1A2E.toInt()))
+                dominantColor = dominant
+                // The accent colours the artist name and the toggles: keep it readable on the
+                // darkened backdrop whatever the cover gives.
+                accentColor = com.zonik.app.ui.theme.readableOn(
+                    Color(palette.getVibrantColor(0xFF7C4DFF.toInt())),
+                    androidx.compose.ui.graphics.lerp(dominant, Color.Black, 0.6f)
+                )
             }
         } catch (_: Exception) {}
     }
@@ -440,7 +458,7 @@ fun NowPlayingScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(64.dp),
+                    .heightIn(min = 64.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -456,14 +474,18 @@ fun NowPlayingScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.weight(1f)
                 ) {
+                    // The queue's real source; an album when every song in it is from one album.
+                    val fromAlbum = queue.isNotEmpty() && queue.all { it.albumId == queue.first().albumId }
+                    val playingFrom = queueSource
+                        ?: if (fromAlbum) (track?.album ?: "") else "Your queue"
                     Text(
-                        text = "PLAYING FROM ALBUM",
+                        text = "Playing from",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = track?.album ?: "",
+                        text = playingFrom,
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -562,12 +584,10 @@ fun NowPlayingScreen(
 
                     Text(
                         text = buildString {
-                            append((track?.album ?: "").uppercase())
+                            append(track?.album ?: "")
                             track?.year?.let { append(" · "); append(it) }
                         },
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            letterSpacing = 1.5.sp
-                        ),
+                        style = MaterialTheme.typography.labelLarge,
                         color = Color.White.copy(alpha = 0.5f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -660,15 +680,16 @@ fun NowPlayingScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 val displayPos = if (isSeeking) (seekPosition * durationMs).toLong() else positionMs
+                // 12 sp+ with tabular figures: the elapsed time is read, and must not jitter.
                 Text(
                     text = formatDurationMs(displayPos),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.5f)
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    color = Color.White.copy(alpha = 0.6f)
                 )
                 Text(
                     text = formatDurationMs(durationMs),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.5f)
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    color = Color.White.copy(alpha = 0.6f)
                 )
             }
 
@@ -680,7 +701,10 @@ fun NowPlayingScreen(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = { viewModel.toggleShuffle() }) {
+                IconButton(
+                    onClick = { viewModel.toggleShuffle() },
+                    modifier = Modifier.semantics { stateDescription = if (shuffleEnabled) "On" else "Off" }
+                ) {
                     Icon(
                         Icons.Default.Shuffle,
                         contentDescription = "Shuffle",
@@ -709,7 +733,7 @@ fun NowPlayingScreen(
                         .size(76.dp)
                         .clip(CircleShape)
                         .background(primary)
-                        .clickable { viewModel.togglePlayPause() },
+                        .clickable(role = Role.Button) { viewModel.togglePlayPause() },
                     contentAlignment = Alignment.Center
                 ) {
                     if (isBuffering) {
@@ -740,7 +764,16 @@ fun NowPlayingScreen(
                     )
                 }
 
-                IconButton(onClick = { viewModel.cycleRepeat() }) {
+                IconButton(
+                    onClick = { viewModel.cycleRepeat() },
+                    modifier = Modifier.semantics {
+                        stateDescription = when (repeatState) {
+                            RepeatState.ONE -> "Repeat one song"
+                            RepeatState.OFF -> "Off"
+                            else -> "Repeat all"
+                        }
+                    }
+                ) {
                     Icon(
                         imageVector = when (repeatState) {
                             RepeatState.ONE -> Icons.Default.RepeatOne
@@ -768,7 +801,10 @@ fun NowPlayingScreen(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = { viewModel.toggleStar() }) {
+                    IconButton(
+                        onClick = { viewModel.toggleStar() },
+                        modifier = Modifier.semantics { stateDescription = if (isStarred) "On" else "Off" }
+                    ) {
                         Icon(
                             imageVector = if (isStarred) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                             contentDescription = "Favorite",
@@ -776,10 +812,11 @@ fun NowPlayingScreen(
                         )
                     }
 
-                    IconButton(onClick = { viewModel.toggleMarkForDeletion() }) {
+                    // Owner only: a family listener shouldn't find a bin next to the heart.
+                    if (isAdmin) IconButton(onClick = { viewModel.toggleMarkForDeletion() }) {
                         Icon(
                             imageVector = if (isMarkedForDeletion) Icons.Default.Delete else Icons.Default.DeleteOutline,
-                            contentDescription = "Mark for Deletion",
+                            contentDescription = if (isMarkedForDeletion) "Unmark for deletion" else "Mark for deletion",
                             tint = if (isMarkedForDeletion) MaterialTheme.colorScheme.error else Color.White.copy(alpha = 0.5f)
                         )
                     }
@@ -798,7 +835,7 @@ fun NowPlayingScreen(
                         } else {
                             Icon(
                                 imageVector = Icons.Default.Sensors,
-                                contentDescription = "Start Radio",
+                                contentDescription = "Start radio",
                                 tint = Color.White.copy(alpha = 0.5f)
                             )
                         }
@@ -906,7 +943,7 @@ fun NowPlayingScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f, fill = false)) {
                             Text(
-                                text = "UP NEXT",
+                                text = "Up next",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

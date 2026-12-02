@@ -20,6 +20,35 @@ private fun lighten(c: Color, amt: Float): Color {
     return Color(r, g, b, c.alpha)
 }
 
+/** WCAG relative luminance. */
+fun relativeLuminance(c: Color): Float {
+    fun ch(v: Float) = if (v <= 0.03928f) v / 12.92f else Math.pow(((v + 0.055f) / 1.055f).toDouble(), 2.4).toFloat()
+    return 0.2126f * ch(c.red) + 0.7152f * ch(c.green) + 0.0722f * ch(c.blue)
+}
+
+fun contrastRatio(a: Color, b: Color): Float {
+    val la = relativeLuminance(a); val lb = relativeLuminance(b)
+    return (maxOf(la, lb) + 0.05f) / (minOf(la, lb) + 0.05f)
+}
+
+/**
+ * [c] lightened step by step until it reaches [min]:1 against [bg]. Cover colours used for text,
+ * icons or the play button go through this, so a dark-blue or muddy cover can't make them
+ * unreadable (a dark-blue vibrant used to give the play icon 2.6:1).
+ */
+fun readableOn(c: Color, bg: Color, min: Float = 4.5f): Color {
+    var out = c
+    var i = 0
+    while (contrastRatio(out, bg) < min && i < 20) { out = lighten(out, 0.08f); i++ }
+    return out
+}
+
+/** Black-ish or white content on [fill], whichever reads better. */
+fun contentOn(fill: Color): Color =
+    if (contrastRatio(OnPrimaryDark, fill) >= contrastRatio(Color.White, fill)) OnPrimaryDark else Color.White
+
+private val OnPrimaryDark = Color(0xFF0D0A18)
+
 private val Surface = Color(0xFF0F0C1A)
 private val Deep = Color(0xFF0A0814)
 private val OnSurface = Color(0xFFECE6F0)
@@ -39,17 +68,22 @@ private fun container(opacity: Float): Color {
     )
 }
 
-fun buildSchemeFromPalette(palette: AlbumPalette): ColorScheme = darkColorScheme(
-    primary = palette.vibrant,
-    onPrimary = OnPrimary,
+fun buildSchemeFromPalette(palette: AlbumPalette): ColorScheme {
+    val primary = readableOn(palette.vibrant, Surface)
+    return buildScheme(palette, primary, contentOn(primary))
+}
+
+private fun buildScheme(palette: AlbumPalette, primary: Color, onPrimary: Color): ColorScheme = darkColorScheme(
+    primary = primary,
+    onPrimary = onPrimary,
     primaryContainer = palette.dark,
     onPrimaryContainer = White,
-    secondary = lighten(palette.vibrant, 0.15f),
-    onSecondary = OnPrimary,
+    secondary = lighten(primary, 0.15f),
+    onSecondary = contentOn(lighten(primary, 0.15f)),
     secondaryContainer = lighten(palette.dark, 0.10f),
     onSecondaryContainer = White,
-    tertiary = palette.vibrant,
-    onTertiary = OnPrimary,
+    tertiary = primary,
+    onTertiary = onPrimary,
     tertiaryContainer = palette.dark,
     onTertiaryContainer = White,
     background = Surface,

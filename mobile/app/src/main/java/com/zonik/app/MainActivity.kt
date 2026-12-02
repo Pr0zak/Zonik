@@ -5,6 +5,11 @@ import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
@@ -45,7 +50,6 @@ import com.zonik.app.ui.screens.library.LibraryScreen
 import com.zonik.app.ui.screens.library.LibraryTab
 import com.zonik.app.ui.screens.login.LoginScreen
 import com.zonik.app.ui.screens.nowplaying.NowPlayingScreen
-import com.zonik.app.ui.screens.playlists.PlaylistsScreen
 import com.zonik.app.ui.screens.search.SearchScreen
 import com.zonik.app.ui.screens.settings.SettingsScreen
 import androidx.compose.animation.AnimatedVisibility
@@ -75,7 +79,7 @@ import javax.inject.Inject
 
 @HiltViewModel
 class MainViewModel @Inject constructor(
-    settingsRepository: SettingsRepository,
+    private val settingsRepository: SettingsRepository,
     private val playbackManager: PlaybackManager,
     private val syncManager: SyncManager,
     private val updateChecker: UpdateChecker,
@@ -93,6 +97,11 @@ class MainViewModel @Inject constructor(
     // Emits when playTracks is called (for auto-showing Now Playing immediately)
     val playbackStarted: Flow<Unit> = playbackManager.playbackRequested
 
+    /** A tap replaced a queue that had other songs in it; the app offers Undo. */
+    val queueReplaced = playbackManager.queueReplaced
+
+    fun undoQueueReplace() = playbackManager.undoQueueReplace()
+
     private val _availableUpdate = MutableStateFlow<AppUpdate?>(null)
     val availableUpdate: StateFlow<AppUpdate?> = _availableUpdate.asStateFlow()
 
@@ -104,6 +113,10 @@ class MainViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             playbackManager.connect()
+        }
+        // Learn the role whenever someone signs in, so owner-only tools show for the owner only.
+        viewModelScope.launch {
+            settingsRepository.isLoggedIn.collect { if (it) accountManager.refreshRole() }
         }
         // Library sync runs on the Settings → Sync interval via LibrarySyncWorker, not here
     }
@@ -147,7 +160,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // The app is dark only: light system-bar icons on a transparent bar, whatever the phone's
+        // own theme (the default followed a light system theme and drew dark icons on the dark app).
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
         handleNowPlayingIntent(intent)
         setContent {
             ZonikTheme {
@@ -224,7 +242,27 @@ fun ZonikApp(
 
     val startDestination = if (isLoggedIn == true) Screen.Main.route else Screen.Login.route
 
+    // "Playing from Tracks · Undo" when a tap replaced a queue: one stray tap mustn't lose it.
+    val snackbarHost = remember { SnackbarHostState() }
+    LaunchedEffect(Unit) {
+        viewModel.queueReplaced.collect { event ->
+            snackbarHost.currentSnackbarData?.dismiss()
+            val result = snackbarHost.showSnackbar(
+                message = event.label,
+                actionLabel = "Undo",
+                duration = SnackbarDuration.Long
+            )
+            if (result == SnackbarResult.ActionPerformed) viewModel.undoQueueReplace()
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
+        // While Now playing covers the screen, TalkBack must not reach the screen underneath.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (showNowPlaying && !isTvDevice) Modifier.clearAndSetSemantics {} else Modifier)
+        ) {
         NavHost(
             navController = rootNavController,
             startDestination = startDestination
@@ -282,7 +320,20 @@ fun ZonikApp(
                     onBack = { rootNavController.popBackStack() }
                 )
             }
+            composable(
+                route = Screen.PlaylistDetail.route,
+                arguments = listOf(navArgument("playlistId") { type = NavType.StringType })
+            ) { entry ->
+                com.zonik.app.ui.screens.playlists.PlaylistDetailRoute(
+                    playlistId = entry.arguments?.getString("playlistId").orEmpty(),
+                    onBack = { rootNavController.popBackStack() }
+                )
+            }
         }
+        }
+
+        // Back closes Now playing (declared after the NavHost so it takes precedence over it).
+        BackHandler(enabled = showNowPlaying && !isTvDevice) { showNowPlaying = false }
 
         if (!isTvDevice) {
             AnimatedVisibility(
@@ -307,6 +358,15 @@ fun ZonikApp(
         if (!isTvDevice) {
             com.zonik.app.voice.VoiceOverlay()
         }
+
+        // Above the dock on the main screens and above the controls on Now playing.
+        SnackbarHost(
+            hostState = snackbarHost,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(start = 12.dp, end = 12.dp, bottom = 136.dp)
+        )
     }
 }
 
@@ -395,7 +455,7 @@ private fun CompactNavRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(58.dp)
+            .heightIn(min = 58.dp)
             .focusGroup(),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -408,7 +468,9 @@ private fun CompactNavRow(
                 modifier = Modifier.weight(1f)
             )
         }
-        ProfileNavItem(
+        CompactNavItem(
+            icon = Icons.Filled.Settings,
+            label = "Settings",
             selected = settingsSelected,
             onClick = onOpenSettings,
             modifier = Modifier.weight(1f)
@@ -428,9 +490,11 @@ private fun CompactNavItem(
     else MaterialTheme.colorScheme.onSurfaceVariant
     Column(
         modifier = modifier
-            .fillMaxHeight()
+            .heightIn(min = 58.dp)
             .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick),
+            // A tab, so TalkBack says which one is selected.
+            .selectable(selected = selected, onClick = onClick, role = Role.Tab)
+            .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -457,69 +521,6 @@ private fun CompactNavItem(
             text = label,
             style = MaterialTheme.typography.labelMedium,
             color = tint,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun ProfileNavItem(
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val labelColor = if (selected) MaterialTheme.colorScheme.primary
-    else MaterialTheme.colorScheme.onSurfaceVariant
-    Column(
-        modifier = modifier
-            .fillMaxHeight()
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Box(
-            modifier = Modifier.height(26.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = if (selected) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.surfaceContainerHighest,
-                modifier = Modifier.size(24.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Filled.Person,
-                        contentDescription = null,
-                        tint = if (selected) MaterialTheme.colorScheme.onPrimary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(15.dp)
-                    )
-                }
-            }
-            // Tiny gear badge signalling this opens Settings.
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                modifier = Modifier
-                    .size(13.dp)
-                    .align(Alignment.BottomEnd)
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Settings,
-                    contentDescription = null,
-                    tint = labelColor,
-                    modifier = Modifier.padding(2.dp)
-                )
-            }
-        }
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = "Settings",
-            style = MaterialTheme.typography.labelMedium,
-            color = labelColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -572,6 +573,9 @@ fun MainScreen(
                 onNavigateToArtist = { artistId ->
                     rootNavController.navigate(Screen.ArtistDetail.createRoute(artistId))
                 },
+                onNavigateToPlaylist = { playlistId ->
+                    rootNavController.navigate(Screen.PlaylistDetail.createRoute(playlistId))
+                },
                 requestedTab = requestedLibraryTab,
                 onTabConsumed = { requestedLibraryTab = null }
             )
@@ -596,6 +600,11 @@ fun MainScreen(
         }
     }
 
+    // Back from another tab returns to Home before it leaves the app.
+    BackHandler(enabled = !isTv && pagerState.currentPage != 0) {
+        coroutineScope.launch { pagerState.animateScrollToPage(0) }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         val contentModifier = Modifier
             .fillMaxSize()
@@ -609,10 +618,13 @@ fun MainScreen(
             }
         } else {
             // Phone: swipeable HorizontalPager
+            // Bottom-bar destinations don't swipe (M3): a sideways swipe belongs to the page's own
+            // carousels and tabs, and Library's tab strip used to throw you into Search.
             HorizontalPager(
                 state = pagerState,
                 modifier = contentModifier,
-                beyondViewportPageCount = 1
+                beyondViewportPageCount = 1,
+                userScrollEnabled = false
             ) { page ->
                 TabContent(page)
             }

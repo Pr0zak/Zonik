@@ -144,6 +144,53 @@ class PlaybackManager @Inject constructor(
     private val _playbackRequested = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val playbackRequested: Flow<Unit> = _playbackRequested
 
+    private val _queueSource = MutableStateFlow<String?>(null)
+
+    /** Where the current queue came from, for "Playing from …" (null when not known). */
+    val queueSource: StateFlow<String?> = _queueSource.asStateFlow()
+
+    /** What [playFrom] replaced, so one Undo can put it back. */
+    private data class QueueSnapshot(
+        val tracks: List<Track>,
+        val index: Int,
+        val positionMs: Long,
+        val source: String?,
+    )
+    @Volatile private var replacedQueue: QueueSnapshot? = null
+
+    /** A queue was replaced by a tap; the UI offers Undo with this label ("Playing from Tracks"). */
+    data class QueueReplaced(val label: String)
+
+    private val _queueReplaced = MutableSharedFlow<QueueReplaced>(extraBufferCapacity = 1)
+    val queueReplaced: Flow<QueueReplaced> = _queueReplaced
+
+    /**
+     * Plays [tracks] from [startIndex] as a queue named [source] (the list it was tapped in), so
+     * playback carries on through that list instead of stopping after one song. When this replaces
+     * a queue that had other songs in it, a [QueueReplaced] event lets the UI offer Undo.
+     */
+    fun playFrom(tracks: List<Track>, startIndex: Int, source: String) {
+        if (tracks.isEmpty() || startIndex !in tracks.indices) return
+        val old = _queue.value
+        val oldIndex = controller?.currentMediaItemIndex ?: old.indexOf(_currentTrack.value).coerceAtLeast(0)
+        val oldPos = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
+        val replacing = old.size > 1 && old.map { it.id } != tracks.map { it.id }
+        replacedQueue = if (replacing) QueueSnapshot(old, oldIndex, oldPos, _queueSource.value) else null
+        playTracks(tracks, startIndex)
+        _queueSource.value = source
+        if (replacing) _queueReplaced.tryEmit(QueueReplaced("Playing from $source"))
+    }
+
+    /** Puts back the queue the last [playFrom] replaced, at the same song and position. */
+    fun undoQueueReplace() {
+        val snap = replacedQueue ?: return
+        replacedQueue = null
+        playTracks(snap.tracks, snap.index.coerceIn(0, snap.tracks.lastIndex), endlessMix = snap.source == SHUFFLE_MIX)
+        _queueSource.value = snap.source
+        // The service loads the items asynchronously; seek once they are in.
+        scope.launch { delay(600); seekTo(snap.positionMs) }
+    }
+
     // Throttle position saves to every 10 seconds. Scrobbles + now-playing are
     // handled in ZonikMediaService so they fire whether or not the UI is visible.
     @Volatile private var lastPositionSaveTime = 0L
@@ -430,6 +477,8 @@ class PlaybackManager @Inject constructor(
      *  (Shuffle Mix), instead of stopping at the end of [tracks]. */
     fun playTracks(tracks: List<Track>, startIndex: Int = 0, startPaused: Boolean = false, endlessMix: Boolean = false) {
         val config = getServerConfig() ?: return
+        // A plain call names no source; playFrom sets its own right after this.
+        _queueSource.value = if (endlessMix) SHUFFLE_MIX else null
         val serverUrl = config.url
         // Cap track list to avoid TransactionTooLargeException (Binder 1MB limit)
         val maxTracks = 500
@@ -941,5 +990,9 @@ class PlaybackManager @Inject constructor(
         } else {
             _recentlyPlayed.value = current
         }
+    }
+
+    companion object {
+        const val SHUFFLE_MIX = "Shuffle Mix"
     }
 }

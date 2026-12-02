@@ -6,6 +6,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -21,6 +22,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import com.zonik.app.ui.theme.ZonikShapes
 import androidx.compose.runtime.*
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,8 +52,12 @@ import javax.inject.Inject
 class HomeViewModel @Inject constructor(
     private val libraryRepository: LibraryRepository,
     private val playbackManager: PlaybackManager,
-    private val syncManager: SyncManager
+    private val syncManager: SyncManager,
+    accountManager: com.zonik.app.data.auth.AccountManager,
 ) : ViewModel() {
+
+    /** Mark for deletion is the owner's; family users don't see it. */
+    val isAdmin = accountManager.isAdmin
 
     val recentTracks = libraryRepository.getRecentTracks(limit = 10)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -128,8 +135,9 @@ class HomeViewModel @Inject constructor(
     }
 
 
-    fun playTrack(track: Track) {
-        playbackManager.playTracks(listOf(track))
+    /** Plays [list] from [index], so playback carries on through the list it was tapped in. */
+    fun playFrom(list: List<Track>, index: Int, source: String) {
+        playbackManager.playFrom(list, index, source)
     }
 
     fun playNext(track: Track) {
@@ -175,6 +183,7 @@ fun HomeScreen(
     val recentTracks by viewModel.recentTracks.collectAsStateWithLifecycle()
     val recentlyPlayed by viewModel.recentlyPlayed.collectAsStateWithLifecycle()
     val syncState by viewModel.syncState.collectAsStateWithLifecycle()
+    val isAdmin by viewModel.isAdmin.collectAsStateWithLifecycle()
 
     val featuredCoverArt = recentlyPlayed.firstOrNull()?.coverArt
         ?: recentTracks.firstOrNull()?.coverArt
@@ -199,10 +208,10 @@ fun HomeScreen(
                     onSyncNow = viewModel::syncNow,
                     onNavigateToLibraryTracks = onNavigateToLibraryTracks,
                     onNavigateToLibraryFavorites = onNavigateToLibraryFavorites,
-                    onPlayTrack = viewModel::playTrack,
+                    onPlayTrack = viewModel::playFrom,
                     onPlayNext = viewModel::playNext,
                     onAddToQueue = viewModel::addToQueue,
-                    onToggleMarkForDeletion = viewModel::toggleMarkForDeletion,
+                    onToggleMarkForDeletion = if (isAdmin) viewModel::toggleMarkForDeletion else null,
                     onStartRadio = viewModel::startRadio
                 )
             }
@@ -222,10 +231,10 @@ internal fun HomeContent(
     onSyncNow: () -> Unit,
     onNavigateToLibraryTracks: (() -> Unit)?,
     onNavigateToLibraryFavorites: (() -> Unit)?,
-    onPlayTrack: (Track) -> Unit,
+    onPlayTrack: (List<Track>, Int, String) -> Unit,
     onPlayNext: (Track) -> Unit,
     onAddToQueue: (Track) -> Unit,
-    onToggleMarkForDeletion: (Track) -> Unit,
+    onToggleMarkForDeletion: ((Track) -> Unit)?,
     onStartRadio: (Track) -> Unit
 ) {
     Column(
@@ -299,7 +308,7 @@ internal fun HomeContent(
                 modifier = Modifier.weight(1f)
             )
             QuickTile(
-                title = "Neglected Gems",
+                title = "Neglected gems",
                 sub = "Starred, unplayed",
                 icon = Icons.Default.AutoAwesome,
                 onClick = onNeglectedGems,
@@ -314,15 +323,15 @@ internal fun HomeContent(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             QuickTile(
-                title = "Recently Added",
-                sub = "Newest 100",
+                title = "Shuffle newest",
+                sub = "Newest 100 tracks",
                 icon = Icons.Default.Update,
                 onClick = onShuffleRecentlyAdded,
                 modifier = Modifier.weight(1f)
             )
             QuickTile(
-                title = "New Releases",
-                sub = "Latest by year",
+                title = "New releases",
+                sub = "Newest by year",
                 icon = Icons.Default.CalendarMonth,
                 onClick = onShuffleNewestByYear,
                 modifier = Modifier.weight(1f)
@@ -336,10 +345,10 @@ internal fun HomeContent(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                items(recentlyPlayed, key = { it.id }) { track ->
+                itemsIndexed(recentlyPlayed, key = { _, it -> it.id }) { index, track ->
                     RecentlyPlayedCard(
                         track = track,
-                        onClick = { onPlayTrack(track) }
+                        onClick = { onPlayTrack(recentlyPlayed, index, "Recently played") }
                     )
                 }
             }
@@ -356,10 +365,10 @@ internal fun HomeContent(
                 val rowBg = if (index % 2 == 0) MaterialTheme.colorScheme.surfaceContainerLow else Color.Transparent
                 TrackListItemWithMenu(
                     track = track,
-                    onPlay = { onPlayTrack(track) },
+                    onPlay = { onPlayTrack(recentTracks, index, "Recently added") },
                     onPlayNext = { onPlayNext(track) },
                     onAddToQueue = { onAddToQueue(track) },
-                    onToggleMarkForDeletion = { onToggleMarkForDeletion(track) },
+                    onToggleMarkForDeletion = onToggleMarkForDeletion?.let { f -> { f(track) } },
                     onStartRadio = { onStartRadio(track) },
                     backgroundColor = rowBg
                 )
@@ -381,14 +390,14 @@ internal fun HomeContent(
                     OutlinedButton(onClick = onSyncNow) {
                         Icon(Icons.Default.Refresh, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Sync Library")
+                        Text("Sync library")
                     }
                 }
             }
         }
 
-        // Bottom padding to clear the floating mini-player + nav
-        Spacer(modifier = Modifier.height(220.dp))
+        // MainScreen already pads the page by the dock's measured height; this is breathing room.
+        Spacer(modifier = Modifier.height(24.dp))
     }
 }
 
@@ -403,7 +412,7 @@ private fun SectionTitle(text: String, actionLabel: String? = null, onAction: ((
         Text(
             text = text,
             style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(1f).semantics { heading() }
         )
         if (actionLabel != null && onAction != null) {
             TextButton(onClick = onAction) {
@@ -608,7 +617,8 @@ private fun RecentlyPlayedCard(track: Track, onClick: () -> Unit, modifier: Modi
         Box {
             CoverArt(
                 coverArtId = track.coverArt,
-                contentDescription = track.title,
+                contentDescription = null,
+                size = 300,
                 modifier = Modifier
                     .size(144.dp)
                     .clip(RoundedCornerShape(14.dp))
@@ -645,7 +655,7 @@ private fun TrackListItemWithMenu(
     onPlay: () -> Unit,
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
-    onToggleMarkForDeletion: () -> Unit,
+    onToggleMarkForDeletion: (() -> Unit)?,
     onStartRadio: () -> Unit,
     backgroundColor: Color = Color.Transparent
 ) {
@@ -673,7 +683,7 @@ private fun TrackListItemWithMenu(
             leadingContent = {
                 CoverArt(
                     coverArtId = track.coverArt,
-                    contentDescription = track.title,
+                    contentDescription = null,
                     modifier = Modifier
                         .size(56.dp)
                         .clip(RoundedCornerShape(10.dp))
@@ -705,36 +715,38 @@ private fun TrackListItemWithMenu(
                 leadingIcon = { Icon(Icons.Default.PlayArrow, contentDescription = null) }
             )
             DropdownMenuItem(
-                text = { Text("Play Next") },
+                text = { Text("Play next") },
                 onClick = { showMenu = false; onPlayNext() },
                 leadingIcon = { Icon(Icons.Default.QueuePlayNext, contentDescription = null) }
             )
             DropdownMenuItem(
-                text = { Text("Add to Queue") },
+                text = { Text("Add to queue") },
                 onClick = { showMenu = false; onAddToQueue() },
                 leadingIcon = { Icon(Icons.Default.AddToQueue, contentDescription = null) }
             )
             DropdownMenuItem(
-                text = { Text("Start Radio") },
+                text = { Text("Start radio") },
                 onClick = { showMenu = false; onStartRadio() },
                 leadingIcon = { Icon(Icons.Default.Sensors, contentDescription = null) }
             )
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        if (track.markedForDeletion) "Unmark for Deletion" else "Mark for Deletion",
-                        color = if (!track.markedForDeletion) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-                    )
-                },
-                onClick = { showMenu = false; onToggleMarkForDeletion() },
-                leadingIcon = {
-                    Icon(
-                        if (track.markedForDeletion) Icons.Default.RestoreFromTrash else Icons.Default.DeleteOutline,
-                        contentDescription = null,
-                        tint = if (!track.markedForDeletion) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            )
+            if (onToggleMarkForDeletion != null) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            if (track.markedForDeletion) "Unmark for deletion" else "Mark for deletion",
+                            color = if (!track.markedForDeletion) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                        )
+                    },
+                    onClick = { showMenu = false; onToggleMarkForDeletion() },
+                    leadingIcon = {
+                        Icon(
+                            if (track.markedForDeletion) Icons.Default.RestoreFromTrash else Icons.Default.DeleteOutline,
+                            contentDescription = null,
+                            tint = if (!track.markedForDeletion) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                )
+            }
         }
     }
 }

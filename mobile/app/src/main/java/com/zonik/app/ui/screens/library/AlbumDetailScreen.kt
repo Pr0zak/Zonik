@@ -47,8 +47,12 @@ import javax.inject.Inject
 class AlbumDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val libraryRepository: LibraryRepository,
-    private val playbackManager: PlaybackManager
+    private val playbackManager: PlaybackManager,
+    accountManager: com.zonik.app.data.auth.AccountManager,
 ) : ViewModel() {
+
+    /** Mark for deletion is the owner's tool. */
+    val isAdmin = accountManager.isAdmin
 
     private val albumId: String = checkNotNull(savedStateHandle["albumId"])
 
@@ -211,6 +215,7 @@ fun AlbumDetailScreen(
                 }
             }
             else -> {
+                val isAdmin by viewModel.isAdmin.collectAsStateWithLifecycle()
                 AlbumDetailContent(
                     album = album,
                     tracks = tracks,
@@ -221,7 +226,7 @@ fun AlbumDetailScreen(
                     onPlayNext = viewModel::playNext,
                     onAddToQueue = viewModel::addToQueue,
                     onGoToArtist = onNavigateToArtist,
-                    onToggleMarkForDeletion = viewModel::toggleMarkForDeletion,
+                    onToggleMarkForDeletion = if (isAdmin) viewModel::toggleMarkForDeletion else null,
                     onStartRadio = viewModel::startRadio,
                     modifier = Modifier.padding(padding)
                 )
@@ -242,7 +247,7 @@ internal fun AlbumDetailContent(
     onPlayNext: (Track) -> Unit,
     onAddToQueue: (Track) -> Unit,
     onGoToArtist: (String) -> Unit,
-    onToggleMarkForDeletion: (Track) -> Unit,
+    onToggleMarkForDeletion: ((Track) -> Unit)?,
     onStartRadio: (Track) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -275,7 +280,7 @@ internal fun AlbumDetailContent(
                 onGoToArtist = {
                     track.artistId?.let { artistId -> onGoToArtist(artistId) }
                 },
-                onToggleMarkForDeletion = { onToggleMarkForDeletion(track) },
+                onToggleMarkForDeletion = onToggleMarkForDeletion?.let { f -> { f(track) } },
                 onStartRadio = { onStartRadio(track) },
                 backgroundColor = rowBg,
                 showArtist = track.artist.isNotBlank() && track.artist != album?.artist
@@ -380,34 +385,19 @@ private fun ActionButtons(
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Play All with gradient background
+        // Play all in the album scheme's primary, whose text colour is picked for contrast (the
+        // old fixed gradient with white text measured 2.5:1).
         Button(
             onClick = onPlayAll,
-            colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent),
-            contentPadding = PaddingValues(0.dp),
             shape = ZonikShapes.buttonShape
         ) {
-            Box(
-                modifier = Modifier
-                    .background(
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(ZonikColors.gradientStart, ZonikColors.gradientEnd)
-                        ),
-                        shape = ZonikShapes.buttonShape
-                    )
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.PlayArrow,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Play All")
-                }
-            }
+            Icon(
+                imageVector = Icons.Default.PlayArrow,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Play all")
         }
         // Shuffle
         FilledTonalButton(onClick = onShuffle) {
@@ -447,7 +437,7 @@ private fun TrackItem(
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
     onGoToArtist: () -> Unit,
-    onToggleMarkForDeletion: () -> Unit,
+    onToggleMarkForDeletion: (() -> Unit)?,
     onStartRadio: () -> Unit,
     backgroundColor: Color = Color.Transparent,
     showArtist: Boolean = true
@@ -537,7 +527,7 @@ private fun TrackItem(
                 }
             )
             DropdownMenuItem(
-                text = { Text("Play Next") },
+                text = { Text("Play next") },
                 onClick = {
                     showMenu = false
                     onPlayNext()
@@ -547,7 +537,7 @@ private fun TrackItem(
                 }
             )
             DropdownMenuItem(
-                text = { Text("Add to Queue") },
+                text = { Text("Add to queue") },
                 onClick = {
                     showMenu = false
                     onAddToQueue()
@@ -557,7 +547,7 @@ private fun TrackItem(
                 }
             )
             DropdownMenuItem(
-                text = { Text("Go to Artist") },
+                text = { Text("Go to artist") },
                 onClick = {
                     showMenu = false
                     onGoToArtist()
@@ -567,7 +557,7 @@ private fun TrackItem(
                 }
             )
             DropdownMenuItem(
-                text = { Text("Start Radio") },
+                text = { Text("Start radio") },
                 onClick = {
                     showMenu = false
                     onStartRadio()
@@ -576,25 +566,27 @@ private fun TrackItem(
                     Icon(Icons.Default.Sensors, contentDescription = null)
                 }
             )
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        if (track.markedForDeletion) "Unmark for Deletion" else "Mark for Deletion",
-                        color = if (!track.markedForDeletion) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-                    )
-                },
-                onClick = {
-                    showMenu = false
-                    onToggleMarkForDeletion()
-                },
-                leadingIcon = {
-                    Icon(
-                        if (track.markedForDeletion) Icons.Default.RestoreFromTrash else Icons.Default.DeleteOutline,
-                        contentDescription = null,
-                        tint = if (!track.markedForDeletion) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            )
+            if (onToggleMarkForDeletion != null) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            if (track.markedForDeletion) "Unmark for deletion" else "Mark for deletion",
+                            color = if (!track.markedForDeletion) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                        )
+                    },
+                    onClick = {
+                        showMenu = false
+                        onToggleMarkForDeletion()
+                    },
+                    leadingIcon = {
+                        Icon(
+                            if (track.markedForDeletion) Icons.Default.RestoreFromTrash else Icons.Default.DeleteOutline,
+                            contentDescription = null,
+                            tint = if (!track.markedForDeletion) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                )
+            }
         }
     }
 }
