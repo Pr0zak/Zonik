@@ -153,7 +153,7 @@
 
 				{#if looking}
 					<p class="flex items-center justify-center gap-2 text-sm text-[var(--text-muted)]">
-						<Loader class="w-4 h-4 animate-spin" /> Looking up code...
+						<Loader class="w-4 h-4 animate-spin" /> Looking up the code…
 					</p>
 				{:else if lookupError}
 					<p class="flex items-center justify-center gap-2 text-sm text-red-400" role="alert">

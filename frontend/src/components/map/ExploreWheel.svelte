@@ -156,7 +156,7 @@
 		if (i >= 0 && points[i].cam) {
 			const { num, letter } = points[i].cam;
 			const idxs = points.filter((p) => visible[p.i] && p.cam && isCompat(p.cam.num, p.cam.letter, num, letter)).map((p) => p.i);
-			onselect(byTempo(idxs), `Harmonic mix · ${num}${letter} (${points[i].title})`, { add });
+			onselect(byTempo(idxs), `Harmonic mix: ${num}${letter} (${points[i].title})`, { add });
 			onfocus(i);
 			return;
 		}
@@ -177,13 +177,13 @@
 <div bind:this={container} class="relative w-full h-full">
 	<canvas bind:this={canvas} onmousemove={onMove} onmouseleave={onLeave} onclick={onClick} class="block cursor-pointer"></canvas>
 	<p class="absolute top-3 left-3 text-xs text-[var(--text-muted)] max-w-[220px] leading-snug pointer-events-none">
-		Inner ring minor, outer ring major; further out is faster.<br />Click a track to select everything that mixes with it. Click an empty part of a key to take the whole key. Shift adds.
+		Inner ring minor, outer ring major; further out is faster.<br />Select a track to pick everything that mixes with it. Select an empty part of a key to take the whole key. Hold Shift to add.
 	</p>
 	{#if hover.i >= 0}
 		<HoverCard p={points[hover.i]} x={hover.x} y={hover.y} {width} />
 	{:else if hover.seg}
 		<div class="absolute pointer-events-none z-10 px-2 py-1 rounded bg-black/85 text-white text-xs" style="left:{Math.min(hover.x + 14, width - 140)}px; top:{Math.max(hover.y - 30, 4)}px;">
-			<span class="font-mono text-[#22d3ee]">{code(hover.seg)}</span> · {(tally.tracks[code(hover.seg)] || 0).toLocaleString()} tracks · {(tally.plays[code(hover.seg)] || 0).toLocaleString()} plays
+			<span class="font-mono text-[#22d3ee]">{code(hover.seg)}</span>: {(tally.tracks[code(hover.seg)] || 0).toLocaleString()} tracks, {(tally.plays[code(hover.seg)] || 0).toLocaleString()} plays
 		</div>
 	{/if}
 </div>

@@ -13,7 +13,7 @@ async function request(path, options = {}) {
 	if (!res.ok) {
 		let detail;
 		try { detail = (await res.json()).detail; } catch {}
-		throw new Error(detail || `API error: ${res.status}`);
+		throw new Error(detail || `the server answered ${res.status}`);
 	}
 	return res.json();
 }

@@ -1,4 +1,5 @@
 <script>
+	import Skeleton from '../../components/ui/Skeleton.svelte';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { UserRound, KeyRound, MonitorSmartphone, Tv, LogOut } from 'lucide-svelte';
@@ -8,7 +9,7 @@
 	import Badge from '../../components/ui/Badge.svelte';
 	import FormInput from '../../components/ui/FormInput.svelte';
 	import { currentUser, authApi, loadMe, logout, passwordProblem, displayName as nameOf } from '$lib/auth.js';
-	import { addToast } from '$lib/stores.js';
+	import { confirmAction, addToast } from '$lib/stores.js';
 	import { formatDateTime, formatRelativeTime } from '$lib/utils.js';
 
 	let displayName = $state('');
@@ -25,7 +26,7 @@
 
 	async function loadDevices() {
 		try { devices = await authApi.getDevices(); }
-		catch (e) { addToast(e.message || 'Failed to load sessions', 'error'); }
+		catch (e) { addToast(`Couldn't load sessions: ${e.message || 'no answer from the server'}`, 'error'); }
 		finally { devicesLoading = false; }
 	}
 	onMount(loadDevices);
@@ -37,7 +38,7 @@
 			await loadMe();
 			addToast('Profile updated', 'success');
 		} catch (e) {
-			addToast(e.message || 'Failed to save', 'error');
+			addToast(`Couldn't save your profile: ${e.message || 'no answer from the server'}`, 'error');
 		} finally { savingName = false; }
 	}
 
@@ -59,8 +60,8 @@
 	}
 
 	async function revoke(d) {
-		const msg = d.current ? 'Revoke this session? You will be signed out.' : `Revoke "${d.label || d.kind}"?`;
-		if (!confirm(msg)) return;
+		const msg = d.current ? 'Sign out of this browser?' : `Revoke "${d.label || d.kind}"?`;
+		if (!(await confirmAction({ title: msg, body: d.current ? '' : 'That device stops working with Zonik until it signs in again.', confirm: d.current ? 'Sign out' : 'Revoke' }))) return;
 		try {
 			await authApi.revokeDevice(d.id);
 			if (d.current) {
@@ -68,10 +69,10 @@
 				goto('/login');
 				return;
 			}
-			addToast('Revoked', 'success');
+			addToast('Session revoked', 'success');
 			await loadDevices();
 		} catch (e) {
-			addToast(e.message || 'Failed to revoke', 'error');
+			addToast(`Couldn't revoke the session: ${e.message || 'no answer from the server'}`, 'error');
 		}
 	}
 
@@ -85,9 +86,9 @@
 </script>
 
 <div class="max-w-3xl mx-auto space-y-6">
-	<PageHeader title="Account" subtitle={$currentUser ? `${nameOf($currentUser)} · ${$currentUser.role}` : ''} icon={UserRound} color="var(--color-playlists)">
+	<PageHeader title="Account" subtitle={$currentUser ? `${nameOf($currentUser)}, ${$currentUser.role}` : ''} icon={UserRound} color="var(--color-playlists)">
 		{#snippet actions()}
-			<Button variant="secondary" size="sm" onclick={signOut}><LogOut class="w-3.5 h-3.5" />Log out</Button>
+			<Button variant="secondary" size="sm" onclick={signOut}><LogOut class="w-3.5 h-3.5" />Sign out</Button>
 		{/snippet}
 	</PageHeader>
 
@@ -124,7 +125,7 @@
 					<FormInput id="acc-new" type="password" autocomplete="new-password" bind:value={newPw} />
 				</div>
 				<div>
-					<label for="acc-conf" class="block text-xs text-[var(--text-muted)] mb-1">Confirm</label>
+					<label for="acc-conf" class="block text-xs text-[var(--text-muted)] mb-1">Confirm new password</label>
 					<FormInput id="acc-conf" type="password" autocomplete="new-password" bind:value={confirmPw} />
 				</div>
 			</div>
@@ -141,7 +142,7 @@
 			<h2 class="text-base font-semibold text-[var(--text-primary)]">Devices & sessions</h2>
 		</div>
 		{#if devicesLoading}
-			<p class="text-sm text-[var(--text-muted)]">Loading...</p>
+			<Skeleton variant="list-item" count={2} tone="high" />
 		{:else if !devices.length}
 			<p class="text-sm text-[var(--text-muted)]">No active sessions.</p>
 		{:else}

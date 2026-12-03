@@ -2,7 +2,7 @@
 	import ScheduleLink from '../../components/ui/ScheduleLink.svelte';
 	import { onMount } from 'svelte';
 	import { api } from '$lib/api.js';
-	import { addToast, playTrack as storePlayTrack } from '$lib/stores.js';
+	import { confirmAction, addToast, playTrack as storePlayTrack } from '$lib/stores.js';
 	import { formatDuration, formatRelativeTime, inputClass, coverUrl } from '$lib/utils.js';
 	import { ListMusic, Wand2, Plus, Clock, Play, Music, ArrowLeft, Trash2, ChevronDown, ChevronUp, Sparkles, Import, Search, Download, Check, Loader2, ExternalLink } from 'lucide-svelte';
 	import { currentUser } from '$lib/auth.js';
@@ -57,7 +57,7 @@
 			const data = await api.fetchExternalPlaylist(importUrl.trim());
 			if (data.error) { addToast(data.error, 'error'); return; }
 			importPreview = data;
-		} catch (e) { addToast('Failed to fetch playlist: ' + e.message, 'error'); }
+		} catch (e) { addToast(`Couldn't fetch the playlist: ${e?.message || 'no answer from the server'}`, 'error'); }
 		finally { importFetching = false; }
 	}
 
@@ -68,7 +68,7 @@
 			const data = await api.searchExternalPlaylists(importSearchQuery.trim());
 			importSearchResults = data.results || [];
 			if (!importSearchResults.length) addToast('No playlists found', 'info');
-		} catch (e) { addToast('Search failed: ' + e.message, 'error'); }
+		} catch (e) { addToast(`Couldn't search for playlists: ${e?.message || 'no answer from the server'}`, 'error'); }
 		finally { importSearching = false; }
 	}
 
@@ -81,12 +81,12 @@
 				importPreview.tracks,
 				downloadMissing
 			);
-			addToast(`Imported "${data.name}" — ${data.matched}/${data.total} matched${data.download_jobs ? `, ${data.download_jobs} downloads queued` : ''}`, 'success');
+			addToast(`Imported "${data.name}": ${data.matched} of ${data.total} tracks found in the library${data.download_jobs ? `, ${data.download_jobs} downloads queued` : ''}`, 'success');
 			playlists = await api.getPlaylists();
 			importPreview = null;
 			importUrl = '';
 			showImport = false;
-		} catch (e) { addToast('Import failed: ' + e.message, 'error'); }
+		} catch (e) { addToast(`Couldn't import the playlist: ${e?.message || 'no answer from the server'}`, 'error'); }
 		finally { importCreating = false; }
 	}
 
@@ -98,7 +98,7 @@
 		aiReviewLoading = true;
 		try {
 			aiReview = await api.aiReviewImport(importPreview.tracks);
-		} catch (e) { addToast('AI review failed', 'error'); }
+		} catch (e) { addToast(`Couldn't review the playlist with AI: ${e?.message || 'no answer from the server'}`, 'error'); }
 		finally { aiReviewLoading = false; }
 	}
 
@@ -110,7 +110,7 @@
 			const data = await api.fetchExternalPlaylist(result.id, result.source);
 			if (data.error) { addToast(data.error, 'error'); return; }
 			importPreview = data;
-		} catch (e) { addToast('Failed to fetch playlist', 'error'); }
+		} catch (e) { addToast(`Couldn't fetch the playlist: ${e?.message || 'no answer from the server'}`, 'error'); }
 		finally { importFetching = false; }
 	}
 
@@ -128,7 +128,7 @@
 				aiPrompt = ''; aiName = '';
 			}
 		} catch (e) {
-			addToast('Failed to generate playlist', 'error');
+			addToast(`Couldn't make the playlist: ${e?.message || 'no answer from the server'}`, 'error');
 		} finally {
 			aiGenerating = false;
 		}
@@ -136,10 +136,10 @@
 
 	const ruleOptions = [
 		{ value: 'genre', label: 'Genre', needsValue: true, placeholder: 'e.g. Electronic' },
-		{ value: 'bpm_range', label: 'BPM Range', needsValue: true, placeholder: 'e.g. 120-140' },
-		{ value: 'recent', label: 'Recently Added', needsValue: false },
-		{ value: 'top_played', label: 'Most Played', needsValue: false },
-		{ value: 'random', label: 'Random Mix', needsValue: false },
+		{ value: 'bpm_range', label: 'BPM range', needsValue: true, placeholder: 'e.g. 120-140' },
+		{ value: 'recent', label: 'Recently added', needsValue: false },
+		{ value: 'top_played', label: 'Most played', needsValue: false },
+		{ value: 'random', label: 'Random mix', needsValue: false },
 	];
 
 	let selectedRule = $derived(ruleOptions.find(r => r.value === genRule));
@@ -167,7 +167,7 @@
 				genName = ''; genValue = '';
 			}
 		} catch (e) {
-			addToast('Failed to generate playlist', 'error');
+			addToast(`Couldn't make the playlist: ${e?.message || 'no answer from the server'}`, 'error');
 		} finally {
 			generating = false;
 		}
@@ -185,7 +185,7 @@
 		try {
 			playlistDetail = await fetch(`/api/playlists/${playlist.id}`).then(r => r.json());
 		} catch (e) {
-			addToast('Failed to load playlist', 'error');
+			addToast(`Couldn't load the playlist: ${e?.message || 'no answer from the server'}`, 'error');
 		} finally {
 			detailLoading = false;
 		}
@@ -220,19 +220,20 @@
 			playlistDetail = { ...playlistDetail, is_public: next };
 			playlists = playlists.map(p => p.id === selectedPlaylist.id ? { ...p, is_public: next } : p);
 			addToast(next ? 'Playlist is now public' : 'Playlist is now private', 'success');
-		} catch { addToast('Failed to update playlist', 'error'); }
+		} catch (e) { addToast(`Couldn't update the playlist: ${e?.message || 'no answer from the server'}`, 'error'); }
 		finally { togglingPublic = false; }
 	}
 
 	async function deletePlaylist(id) {
-		if (!window.confirm('Delete this playlist?')) return;
+		const pl = playlists.find(p => p.id === id);
+		if (!(await confirmAction({ title: `Delete ${pl?.name ? `"${pl.name}"` : 'this playlist'}?`, body: 'Only the playlist goes; its songs stay in the library.', confirm: 'Delete playlist' }))) return;
 		deleting = true;
 		try {
 			await fetch(`/api/playlists/${id}`, { method: 'DELETE' });
 			playlists = playlists.filter(p => p.id !== id);
 			closeDetail();
 			addToast('Playlist deleted', 'success');
-		} catch { addToast('Failed to delete playlist', 'error'); }
+		} catch (e) { addToast(`Couldn't delete the playlist: ${e?.message || 'no answer from the server'}`, 'error'); }
 		finally { deleting = false; }
 	}
 
@@ -252,25 +253,25 @@
 <div class="max-w-6xl">
 	<PageHeader title="Playlists" icon={ListMusic} color="var(--color-playlists)">
 		{#snippet actions()}
-			<Button onclick={() => { showImport = !showImport; if (showImport) { showAIGen = false; showGenerator = false; } }} variant="secondary" size="sm">
+			<Button onclick={() => { showImport = !showImport; if (showImport) { showAIGen = false; showGenerator = false; } }} variant="secondary" size="sm" aria-expanded={showImport}>
 				{#if showImport}
-					Hide Import
+					Hide import
 				{:else}
 					<Import class="w-4 h-4" /> Import
 				{/if}
 			</Button>
-			<Button onclick={() => { showAIGen = !showAIGen; if (showAIGen) { showGenerator = false; showImport = false; } }} variant="secondary" size="sm">
+			<Button onclick={() => { showAIGen = !showAIGen; if (showAIGen) { showGenerator = false; showImport = false; } }} variant="secondary" size="sm" aria-expanded={showAIGen}>
 				{#if showAIGen}
 					Hide AI
 				{:else}
-					<Sparkles class="w-4 h-4 text-amber-400" /> AI Generate
+					<Sparkles class="w-4 h-4 text-amber-400" /> AI playlist
 				{/if}
 			</Button>
-			<Button onclick={() => { showGenerator = !showGenerator; if (showGenerator) { showAIGen = false; showImport = false; } }} variant="secondary" size="sm">
+			<Button onclick={() => { showGenerator = !showGenerator; if (showGenerator) { showAIGen = false; showImport = false; } }} variant="secondary" size="sm" aria-expanded={showGenerator}>
 				{#if showGenerator}
-					Hide Generator
+					Hide smart playlist
 				{:else}
-					<Wand2 class="w-4 h-4" /> Smart Playlist
+					<Wand2 class="w-4 h-4" /> Smart playlist
 				{/if}
 			</Button>
 		{/snippet}
@@ -282,12 +283,12 @@
 		<Card padding="p-4" class="mb-6">
 			<div class="flex items-center gap-2 mb-4">
 				<Import class="w-4 h-4 text-blue-400" />
-				<h3 class="text-base font-semibold text-[var(--text-primary)]">Import External Playlist</h3>
+				<h3 class="text-base font-semibold text-[var(--text-primary)]">Import a playlist</h3>
 			</div>
 
 			<!-- URL import -->
 			<div class="mb-4">
-				<label for="pl-paste-a-spotify-apple-mu" class="block text-xs text-[var(--text-muted)] mb-1.5">Paste a Spotify, Apple Music, or Deezer playlist URL</label>
+				<label for="pl-paste-a-spotify-apple-mu" class="block text-xs text-[var(--text-muted)] mb-1.5">Paste a Spotify, Apple Music or Deezer playlist link</label>
 				<div class="flex gap-2">
 					<input id="pl-paste-a-spotify-apple-mu" type="text" bind:value={importUrl} placeholder="https://open.spotify.com/playlist/..." class="{inputClass} flex-1"
 						onkeydown={(e) => { if (e.key === 'Enter') fetchExternalPlaylist(); }} />
@@ -301,7 +302,7 @@
 			<div class=" pt-3">
 				<label for="pl-or-search-for-playlists" class="block text-xs text-[var(--text-muted)] mb-1.5">Or search for playlists</label>
 				<div class="flex gap-2">
-					<input id="pl-or-search-for-playlists" type="text" bind:value={importSearchQuery} placeholder="Search Spotify & Deezer..." class="{inputClass} flex-1"
+					<input id="pl-or-search-for-playlists" type="text" bind:value={importSearchQuery} placeholder="Search Spotify and Deezer" class="{inputClass} flex-1"
 						onkeydown={(e) => { if (e.key === 'Enter') searchExternalPlaylists(); }} />
 					<Button variant="secondary" size="sm" loading={importSearching} onclick={searchExternalPlaylists} disabled={!importSearchQuery.trim()}>
 						<Search class="w-3.5 h-3.5" /> Search
@@ -324,7 +325,7 @@
 							{/if}
 							<div class="flex-1 min-w-0">
 								<p class="text-sm text-[var(--text-primary)] truncate">{result.name}</p>
-								<p class="text-xs text-[var(--text-muted)]">{result.owner} &middot; {result.track_count} tracks &middot; <span class="capitalize">{result.source.replace('_', ' ')}</span></p>
+								<p class="text-xs text-[var(--text-muted)]">{result.owner}, {result.track_count} tracks, from <span class="capitalize">{result.source.replace(/_/g, ' ')}</span></p>
 							</div>
 							<ExternalLink class="w-3.5 h-3.5 text-[var(--text-disabled)] flex-shrink-0" />
 						</button>
@@ -342,7 +343,7 @@
 						<div class="flex-1 min-w-0">
 							<h4 class="font-semibold text-[var(--text-primary)] truncate">{importPreview.name}</h4>
 							<p class="text-xs text-[var(--text-muted)]">
-								{importPreview.owner} &middot; {importPreview.track_count} tracks &middot;
+								{importPreview.owner}, {importPreview.track_count} tracks,
 								<span class="text-emerald-400">{importPreview.matched_count || 0} in library</span>
 							</p>
 						</div>
@@ -362,16 +363,16 @@
 							</div>
 						{/each}
 						{#if (importPreview.tracks?.length || 0) > 50}
-							<p class="text-xs text-[var(--text-muted)] text-center py-1">...and {importPreview.tracks.length - 50} more</p>
+							<p class="text-xs text-[var(--text-muted)] text-center py-1">And {importPreview.tracks.length - 50} more</p>
 						{/if}
 					</div>
 
-					<!-- AI Review -->
+					<!-- AI review -->
 					{#if aiReview}
 						<div class="mb-3 p-3 rounded-lg bg-amber-500/10 border border-amber-500/20">
 							<div class="flex items-center gap-2 mb-1">
 								<Sparkles class="w-3.5 h-3.5 text-amber-400" />
-								<span class="text-xs font-medium text-amber-400">AI Review: {Math.round((aiReview.overall_score || 0) * 100)}% match</span>
+								<span class="text-xs font-medium text-amber-400">AI review: {Math.round((aiReview.overall_score || 0) * 100)}% match</span>
 							</div>
 							{#if aiReview.summary}
 								<p class="text-xs text-[var(--text-muted)]">{aiReview.summary}</p>
@@ -381,14 +382,14 @@
 
 					<div class="flex items-center gap-2 justify-end">
 						<Button variant="secondary" size="sm" loading={aiReviewLoading} onclick={reviewImport}>
-							<Sparkles class="w-3.5 h-3.5 text-amber-400" /> AI Review
+							<Sparkles class="w-3.5 h-3.5 text-amber-400" /> AI review
 						</Button>
 						<Button variant="secondary" size="sm" onclick={() => { importPreview = null; aiReview = null; }}>Cancel</Button>
 						<Button variant="primary" size="sm" loading={importCreating} onclick={() => importPlaylist(false)}>
-							Import Matched
+							Import tracks in library
 						</Button>
 						<Button variant="success" size="sm" loading={importCreating} onclick={() => importPlaylist(true)}>
-							<Download class="w-3.5 h-3.5" /> Import + Download Missing
+							<Download class="w-3.5 h-3.5" /> Import and download missing
 						</Button>
 					</div>
 				</div>
@@ -400,9 +401,9 @@
 		<Card padding="p-4" class="mb-6">
 			<div class="flex items-center gap-2 mb-4">
 				<Sparkles class="w-4 h-4 text-amber-400" />
-				<h3 class="text-base font-semibold text-[var(--text-primary)]">AI Playlist Generator</h3>
+				<h3 class="text-base font-semibold text-[var(--text-primary)]">AI playlist</h3>
 			</div>
-			<p class="text-xs text-[var(--text-muted)] mb-3">Describe the playlist you want in plain English. AI will pick tracks from your library.</p>
+			<p class="text-xs text-[var(--text-muted)] mb-3">Describe the playlist you want in your own words. Claude picks the tracks from your library.</p>
 			<div class="space-y-3">
 				<div>
 					<label for="pl-prompt" class="block text-xs text-[var(--text-muted)] mb-1.5">Prompt</label>
@@ -411,10 +412,10 @@
 				<div class="grid grid-cols-1 md:grid-cols-2 gap-3">
 					<div>
 						<label for="pl-name-optional" class="block text-xs text-[var(--text-muted)] mb-1.5">Name (optional)</label>
-						<input id="pl-name-optional" type="text" bind:value={aiName} placeholder="Auto-generated if empty" class={inputClass} />
+						<input id="pl-name-optional" type="text" bind:value={aiName} placeholder="Made up for you if empty" class={inputClass} />
 					</div>
 					<div>
-						<label for="pl-max-tracks" class="block text-xs text-[var(--text-muted)] mb-1.5">Max Tracks: {aiLimit}</label>
+						<label for="pl-max-tracks" class="block text-xs text-[var(--text-muted)] mb-1.5">Most tracks: {aiLimit}</label>
 						<div class="flex items-center gap-3">
 							<input id="pl-max-tracks" type="range" bind:value={aiLimit} min="10" max="100" step="5" class="flex-1 accent-amber-500" />
 							<Badge>{aiLimit}</Badge>
@@ -426,7 +427,7 @@
 				<Button onclick={aiGeneratePlaylist} disabled={!aiPrompt.trim() || aiGenerating} variant="primary" size="sm">
 					<span class="flex items-center gap-1.5">
 						<Sparkles class="w-4 h-4" />
-						{aiGenerating ? 'Generating...' : 'Generate with AI'}
+						{aiGenerating ? 'Making the playlist' : 'Make with AI'}
 					</span>
 				</Button>
 			</div>
@@ -437,13 +438,13 @@
 		<Card padding="p-4" class="mb-6">
 			<div class="flex items-center gap-2 mb-4">
 				<Wand2 class="w-4 h-4 text-amber-400" />
-				<h3 class="text-base font-semibold text-[var(--text-primary)]">Generate Smart Playlist</h3>
+				<h3 class="text-base font-semibold text-[var(--text-primary)]">Smart playlist</h3>
 			</div>
 
 			<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
 				<div>
-					<label for="pl-playlist-name" class="block text-xs text-[var(--text-muted)] mb-1.5">Playlist Name</label>
-					<input id="pl-playlist-name" type="text" bind:value={genName} placeholder="My Smart Playlist" class={inputClass} />
+					<label for="pl-playlist-name" class="block text-xs text-[var(--text-muted)] mb-1.5">Playlist name</label>
+					<input id="pl-playlist-name" type="text" bind:value={genName} placeholder="My smart playlist" class={inputClass} />
 				</div>
 
 				<div>
@@ -463,7 +464,7 @@
 				{/if}
 
 				<div>
-					<label for="pl-track-limit" class="block text-xs text-[var(--text-muted)] mb-1.5">Track Limit: {genLimit}</label>
+					<label for="pl-track-limit" class="block text-xs text-[var(--text-muted)] mb-1.5">Most tracks: {genLimit}</label>
 					<div class="flex items-center gap-3">
 						<input id="pl-track-limit"
 							type="range"
@@ -482,7 +483,7 @@
 				<Button onclick={generatePlaylist} disabled={!genName.trim() || generating} variant="primary" size="sm">
 					<span class="flex items-center gap-1.5">
 						<Plus class="w-4 h-4" />
-						{generating ? 'Generating...' : 'Generate'}
+						{generating ? 'Making the playlist' : 'Make playlist'}
 					</span>
 				</Button>
 			</div>
@@ -490,9 +491,9 @@
 	{/if}
 
 	{#if selectedPlaylist}
-		<!-- Detail View -->
+		<!-- Detail view -->
 		<div class="mb-4 flex items-center gap-3">
-			<Button variant="ghost" size="sm" onclick={closeDetail}>
+			<Button variant="ghost" size="sm" onclick={closeDetail} aria-label="Back to playlists" title="Back to playlists">
 				<ArrowLeft class="w-4 h-4" />
 			</Button>
 			<div class="flex-1 min-w-0">
@@ -507,12 +508,13 @@
 			<span class="text-sm text-[var(--text-muted)] font-mono">{selectedPlaylist.track_count} tracks</span>
 			{#if isOwnDetail && playlistDetail && 'is_public' in playlistDetail}
 				<Button variant="secondary" size="sm" loading={togglingPublic} onclick={togglePublic}
-					title={playlistDetail.is_public ? 'Visible to all users. Click to make private.' : 'Only you can see this. Click to make public.'}>
+					title={playlistDetail.is_public ? 'Every user can see it. Select to make it private.' : 'Only you can see it. Select to make it public.'}
+					aria-label={playlistDetail.is_public ? 'Public. Make private' : 'Private. Make public'}>
 					{playlistDetail.is_public ? 'Public' : 'Private'}
 				</Button>
 			{/if}
 			{#if canEditDetail}
-				<Button variant="ghost" size="sm" loading={deleting} onclick={() => deletePlaylist(selectedPlaylist.id)}>
+				<Button variant="ghost" size="sm" loading={deleting} onclick={() => deletePlaylist(selectedPlaylist.id)} aria-label="Delete playlist" title="Delete playlist">
 					<Trash2 class="w-4 h-4 text-red-400" />
 				</Button>
 			{/if}
@@ -543,7 +545,7 @@
 							</div>
 							<div class="flex-1 min-w-0">
 								<p class="text-sm font-medium text-[var(--text-primary)] truncate">{track.title}</p>
-								<p class="text-xs text-[var(--text-muted)] truncate">{track.artist || 'Unknown'}{#if track.album}<span class="text-[var(--text-disabled)]"> &middot; {track.album}</span>{/if}</p>
+								<p class="text-xs text-[var(--text-muted)] truncate">{track.artist || 'Unknown'}{#if track.album}<span class="text-[var(--text-disabled)]">, {track.album}</span>{/if}</p>
 							</div>
 							{#if track.duration}
 								<span class="text-xs text-[var(--text-muted)] font-mono flex-shrink-0 hidden sm:block">{formatDuration(track.duration)}</span>
@@ -601,7 +603,7 @@
 									{/if}
 								</div>
 								<p class="text-xs text-[var(--text-muted)] mt-0.5 font-mono">
-									{playlist.track_count.toLocaleString()} tracks{#if playlist.updated_at} <span class="font-sans text-[var(--text-disabled)]">· {formatRelativeTime(playlist.updated_at)}</span>{/if}
+									{playlist.track_count.toLocaleString()} tracks{#if playlist.updated_at}<span class="font-sans text-[var(--text-disabled)]">, updated {formatRelativeTime(playlist.updated_at)}</span>{/if}
 								</p>
 							</div>
 						</div>
@@ -613,9 +615,22 @@
 		<Card>
 			<EmptyState
 				title="No playlists yet"
-				description="Create playlists or generate a smart playlist to get started."
+				description="Make a smart playlist from a rule, describe one for AI to build, or import one from Spotify, Apple Music or Deezer."
 			>
 				{#snippet icon()}<ListMusic class="w-10 h-10" />{/snippet}
+				{#snippet action()}
+					<div class="flex flex-wrap justify-center gap-2">
+						<Button variant="primary" size="sm" onclick={() => { showGenerator = true; showAIGen = false; showImport = false; }}>
+							<Wand2 class="w-4 h-4" /> Smart playlist
+						</Button>
+						<Button variant="secondary" size="sm" onclick={() => { showAIGen = true; showGenerator = false; showImport = false; }}>
+							<Sparkles class="w-4 h-4 text-amber-400" /> AI playlist
+						</Button>
+						<Button variant="secondary" size="sm" onclick={() => { showImport = true; showAIGen = false; showGenerator = false; }}>
+							<Import class="w-4 h-4" /> Import
+						</Button>
+					</div>
+				{/snippet}
 			</EmptyState>
 		</Card>
 	{/if}

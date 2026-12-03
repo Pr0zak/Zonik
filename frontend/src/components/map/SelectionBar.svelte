@@ -23,7 +23,7 @@
 	// A new selection invalidates the "saved" tick.
 	$effect(() => { tracks; saved = null; });
 
-	const sample = $derived(tracks.slice(0, 3).map((t) => t.title).filter(Boolean).join(' · '));
+	const sample = $derived(tracks.slice(0, 3).map((t) => t.title).filter(Boolean).join(', '));
 
 	async function startNaming() {
 		draft = name;
@@ -40,9 +40,9 @@
 			const r = await api.createPlaylist({ name: n, track_ids: tracks.map((t) => t.id) });
 			saved = r;
 			naming = false;
-			addToast(`Saved “${n}” · ${tracks.length} tracks — it's on your phone now`, 'success');
+			addToast(`Saved “${n}” with ${tracks.length} tracks; it's on your phone now`, 'success');
 		} catch (e) {
-			addToast(`Couldn't save playlist: ${e.message}`, 'error');
+			addToast(`Couldn't save the playlist: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			saving = false;
 		}

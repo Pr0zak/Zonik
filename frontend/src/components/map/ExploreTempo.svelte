@@ -191,7 +191,7 @@
 		onmouseleave={() => { drag = null; box = null; hover = { i: -1, x: 0, y: 0 }; requestDraw(); }}
 		class="block cursor-crosshair select-none"></canvas>
 	<p class="absolute top-1 right-4 text-xs text-[var(--text-muted)] pointer-events-none">
-		Drag to select a region · click a track to toggle it · <span class="text-red-400">○</span> bad loudness reading
+		Drag to select a region, or select a track to add or remove it. <span class="text-red-400">○</span> bad loudness reading
 	</p>
 	{#if hover.i >= 0}<HoverCard p={points[hover.i]} x={hover.x} y={hover.y} {width} />{/if}
 </div>

@@ -39,10 +39,10 @@
 		<div class="min-w-0 flex-1">
 			{#if data}
 				<p class="text-sm font-medium text-[var(--text-primary)] truncate">{data.title}</p>
-				<p class="text-[var(--text-muted)] truncate">{data.artist || 'Unknown'}{#if data.album} · {data.album}{/if}{#if data.year} · {data.year}{/if}</p>
+				<p class="text-[var(--text-muted)] truncate">{data.artist || 'Unknown'}{#if data.album}, {data.album}{/if}{#if data.year} ({data.year}){/if}</p>
 				<p class="mt-0.5 flex items-center gap-1.5 text-[var(--text-secondary)]">
 					<span class="w-2 h-2 rounded-full" style="background:{familyColor(data.family)}"></span>{data.family}
-					{#if data.bpm} · {Math.round(data.bpm)} BPM{/if}{#if data.key} · {data.key} {data.scale || ''}{/if}
+					{#if data.bpm}, {Math.round(data.bpm)} BPM{/if}{#if data.key}, {data.key} {data.scale || ''}{/if}
 				</p>
 			{:else if error}
 				<p class="text-red-400">{error}</p>

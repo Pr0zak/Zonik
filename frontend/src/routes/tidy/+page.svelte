@@ -152,6 +152,7 @@
 </script>
 
 
+<div class="max-w-6xl">
 <PageHeader title="Library tidy" subtitle="Rename and move music files without losing favorites" icon={FolderTree} color={COLOR} />
 
 <Card class="mb-4">
@@ -163,7 +164,7 @@
 				The plan reads every file's tags and works out where it belongs: <code>Artist/Album/NN - Title</code>,
 				<code>Artist/Singles/</code> for singles, <code>Various Artists/Album/</code> for compilations and
 				<code>_Untagged/</code> for files with no artist. Tracks keep their ID when moved, so favorites, playlists and
-				history stay with them. A backup of the folder structure and favorites was taken on 5 October.
+				history stay with them.
 			</p>
 		</div>
 	</div>
@@ -243,7 +244,7 @@
 		list and the whole database. Take one before applying a tidy. To undo from one, run its <code>tidy-restore.py</code> on the
 		server: it previews by default and needs <code>--apply</code> to act.
 	</p>
-	{#if backupState?.state === 'error'}<p class="text-xs text-[var(--color-error)] mb-2">Backup failed: {backupState.error}</p>{/if}
+	{#if backupState?.state === 'error'}<p class="text-xs text-[var(--color-error)] mb-2">Couldn't take the backup: {backupState.error}</p>{/if}
 	{#if backups.length}
 		<div class="space-y-2">
 			{#each backups as b (b.name)}
@@ -251,7 +252,7 @@
 					<div class="flex flex-wrap items-center justify-between gap-2">
 						<span class="font-medium text-[var(--text-primary)]">{b.summary ? new Date(b.summary.taken_at).toLocaleString() : b.name}</span>
 						<span class="text-[var(--text-muted)]">
-							{#if b.summary}{b.summary.db.tracks.toLocaleString()} tracks · {b.summary.db.favorites} favorites · {b.summary.disk.files.toLocaleString()} files · {/if}{fmtBytes(b.size)}
+							{#if b.summary}{b.summary.db.tracks.toLocaleString()} tracks, {b.summary.db.favorites} favorites and {b.summary.disk.files.toLocaleString()} files; {/if}{fmtBytes(b.size)}
 						</span>
 					</div>
 					<div class="flex flex-wrap gap-x-3 gap-y-1 mt-1">
@@ -277,7 +278,7 @@
 					<div class="h-full transition-all" style="width: {status.total ? (100 * status.done) / status.total : 0}%; background: {COLOR}"></div>
 				</div>
 			{:else if status?.state === 'error'}
-				<span class="text-[var(--color-error)]">Plan failed: {status.error}</span>
+				<span class="text-[var(--color-error)]">Couldn't build the plan: {status.error}</span>
 			{:else if summary}
 				<span class="text-[var(--text-muted)]">Plan built {fmtTime(summary.built_at)} for {summary.tracks.toLocaleString()} tracks.</span>
 			{:else}
@@ -317,7 +318,7 @@
 				{ value: 'skip', label: 'Skipped', count: summary.status.skip ?? 0, color: 'tidy' },
 				{ value: 'unchanged', label: 'Already right', count: summary.status.unchanged ?? 0, color: 'tidy' },
 			]} />
-			<select class="{inputClass} !w-auto" bind:value={rule} onchange={refilter}>
+			<select class="{inputClass} !w-auto" bind:value={rule} onchange={refilter} aria-label="Show one rule">
 				<option value="">Every rule</option>
 				{#each Object.entries(RULES) as [k, label]}<option value={k}>{label}</option>{/each}
 			</select>
@@ -326,7 +327,7 @@
 			</label>
 			<label class="relative flex-1 min-w-[200px] max-w-md">
 				<Search class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
-				<input class="{inputClass} pl-8" placeholder="Filter by path…" bind:value={query} oninput={onSearch} />
+				<input class="{inputClass} pl-8" placeholder="Filter by path…" aria-label="Filter by path" bind:value={query} oninput={onSearch} />
 			</label>
 		</div>
 
@@ -339,7 +340,7 @@
 				<div class="text-xs px-3 py-2 rounded-lg bg-[var(--surface-container-high)]/55 hover:bg-[var(--surface-container-high)] transition-colors">
 					<div class="flex items-center gap-2 mb-1">
 						<span class="px-2 py-0.5 rounded-md bg-[var(--surface-lowest)] font-medium text-[11px] text-[var(--text-secondary)]">{RULES[m.rule] ?? m.rule}</span>
-						{#if m.status !== 'move'}<span class="text-[11px] {m.status === 'conflict' ? 'text-amber-400 font-medium' : 'text-[var(--text-muted)]'}">{NOTES[m.status] ?? m.status}{m.note ? ` · ${m.note}` : ''}</span>{/if}
+						{#if m.status !== 'move'}<span class="text-[11px] {m.status === 'conflict' ? 'text-amber-400 font-medium' : 'text-[var(--text-muted)]'}">{NOTES[m.status] ?? m.status}{m.note ? `: ${m.note}` : ''}</span>{/if}
 						{#if m.favorite}<Heart class="w-3 h-3 text-red-400 fill-current" />{/if}
 						{#if m.playlists}<span class="text-[11px] text-[var(--text-muted)]">in {m.playlists} playlist{m.playlists > 1 ? 's' : ''}</span>{/if}
 					</div>
@@ -370,3 +371,4 @@
 		{/if}
 	</Card>
 {/if}
+</div>

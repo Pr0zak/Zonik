@@ -7,7 +7,7 @@
 	import { onMount, onDestroy, tick } from 'svelte';
 	import { currentUser, isAdmin } from '$lib/auth.js';
 	import { api } from '$lib/api.js';
-	import { formatSize, formatRelativeTime, formatCountdown, formatWhen, coverUrl, realVersion } from '$lib/utils.js';
+	import { formatSize, formatRelativeTime, formatCountdown, formatWhen, coverUrl, realVersion, soulseekState } from '$lib/utils.js';
 	import { activeTransfers, addToast } from '$lib/stores.js';
 	import {
 		RefreshCw, ChevronDown, Download, CalendarClock, Library, Disc3, Clock, CheckCircle2,
@@ -66,14 +66,14 @@
 			if (!res.ok) throw new Error(res.status === 403 ? 'needs an admin' : `server answered ${res.status}`);
 			addToast(`${label} started`, 'success');
 		} catch (e) {
-			addToast(`${label} didn't start: ${e.message || 'no answer from the server'}`, 'error');
+			addToast(`Couldn't start ${label}: ${e.message || 'no answer from the server'}`, 'error');
 		}
 	}
 	async function quickScan() {
 		try {
 			await api.scanLibrary();
 			addToast('Library scan started', 'success');
-		} catch (e) { addToast(`Library scan didn't start: ${e.message || 'no answer from the server'}`, 'error'); }
+		} catch (e) { addToast(`Couldn't start the library scan: ${e.message || 'no answer from the server'}`, 'error'); }
 	}
 	const RUN_TASKS = [
 		{ label: 'Music Discovery AI', hint: 'Score new music against your taste', run: () => startTask('/api/recommendations/refresh', 'Music Discovery AI', { limit: 100 }) },
@@ -182,7 +182,7 @@
 						<span class="tx">
 							<b>Nothing downloading</b>
 							<span>
-								{#if slsk && !slsk.connected}Soulseek is not connected.
+								{#if slsk && !slsk.connected}Soulseek is {soulseekState(slsk).toLowerCase()}.
 								{:else if slsk}{slsk.completed_transfers ?? 0} finished and {slsk.failed_transfers ?? 0} failed since the last restart.
 								{:else}Downloads wait here while they run.{/if}
 							</span>
@@ -290,10 +290,10 @@
 							</span>
 						</div>
 					{:else}
-						<div class="zrow">
+						<svelte:element this={admin ? 'a' : 'div'} href={admin ? '/schedule' : undefined} class="zrow">
 							<span class="ic mute"><CalendarClock class="w-5 h-5" /></span>
-							<span class="tx"><b>No scheduled tasks are on</b><span>Switch tasks on in the Schedule page.</span></span>
-						</div>
+							<span class="tx"><b>No scheduled tasks are on</b><span>{admin ? 'Switch tasks on in Schedule.' : 'An admin can switch tasks on in Schedule.'}</span></span>
+						</svelte:element>
 					{/each}
 					{#if ran24}
 						<a href={admin ? '/logs' : '/downloads'} class="zrow">

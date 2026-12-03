@@ -1,6 +1,7 @@
 /**
  * Schedule helper functions — shared across Library, Discover, Analysis, Playlists, Settings pages.
  */
+import { jobTypeLabel } from './utils.js';
 
 export function createScheduleHelpers(getSchedTasks, setSchedTask, addToast) {
 	async function toggleSched(name) {
@@ -17,10 +18,12 @@ export function createScheduleHelpers(getSchedTasks, setSchedTask, addToast) {
 	}
 
 	async function runSched(name) {
+		const label = name === 'library_scan' ? 'Library scan' : (getSchedTasks()[name]?.label || jobTypeLabel(name));
 		try {
-			await fetch(`/api/schedule/${name}/run`, { method: 'POST' });
-			addToast('Task started', 'success');
-		} catch { addToast('Failed to run task', 'error'); }
+			const res = await fetch(`/api/schedule/${name}/run`, { method: 'POST' });
+			if (!res.ok) throw new Error(`the server answered ${res.status}`);
+			addToast(`${label} started`, 'success');
+		} catch (e) { addToast(`Couldn't start ${label}: ${e?.message || 'no answer from the server'}`, 'error'); }
 	}
 
 	async function toggleAutoDownload(name) {

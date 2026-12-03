@@ -29,15 +29,15 @@
 	let prevEnrichment = $state(false);
 
 	$effect(() => {
-		if (prevAnalysis && !analysisJob) { refreshStats(); addToast('Audio analysis complete', 'success'); }
+		if (prevAnalysis && !analysisJob) { refreshStats(); addToast('Audio analysis finished', 'success'); }
 		prevAnalysis = !!analysisJob;
 	});
 	$effect(() => {
-		if (prevEmbeddings && !embeddingsJob) { refreshStats(); addToast('Vibe embeddings complete', 'success'); }
+		if (prevEmbeddings && !embeddingsJob) { refreshStats(); addToast('Sound-alike data finished', 'success'); }
 		prevEmbeddings = !!embeddingsJob;
 	});
 	$effect(() => {
-		if (prevEnrichment && !enrichmentJob) { refreshStats(); addToast('Metadata enrichment complete', 'success'); }
+		if (prevEnrichment && !enrichmentJob) { refreshStats(); addToast('Metadata enrichment finished', 'success'); }
 		prevEnrichment = !!enrichmentJob;
 	});
 
@@ -80,7 +80,7 @@
 			addToast('Audio analysis started', 'success');
 			pollForJob('audio_analysis');
 		} catch (e) {
-			addToast('Failed to start analysis', 'error');
+			addToast(`Couldn't start the audio analysis: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			setTimeout(() => startingAnalysis = false, 3000);
 		}
@@ -90,10 +90,10 @@
 		startingEmbeddings = true;
 		try {
 			await fetch('/api/analysis/embeddings/start', { method: 'POST' }).then(r => r.json());
-			addToast('Vibe embedding generation started', 'success');
+			addToast('Sound-alike data started', 'success');
 			pollForJob('vibe_embeddings');
 		} catch (e) {
-			addToast('Failed to start embeddings', 'error');
+			addToast(`Couldn't start the sound-alike data: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			setTimeout(() => startingEmbeddings = false, 3000);
 		}
@@ -106,7 +106,7 @@
 			addToast('Metadata enrichment started', 'success');
 			pollForJob('enrichment');
 		} catch (e) {
-			addToast('Failed to start enrichment', 'error');
+			addToast(`Couldn't start metadata enrichment: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			setTimeout(() => startingEnrichment = false, 3000);
 		}
@@ -122,9 +122,9 @@
 				body: JSON.stringify({ query: vibeQuery.trim() })
 			}).then(r => r.json());
 			vibeResults = data.results || [];
-			if (!vibeResults.length) addToast('No vibe matches found', 'warning');
+			if (!vibeResults.length) addToast('No tracks match that description', 'warning');
 		} catch (e) {
-			addToast('Vibe search failed', 'error');
+			addToast(`Couldn't search by sound: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			searching = false;
 		}
@@ -166,7 +166,7 @@
 					<div class="flex items-center justify-between mb-2">
 						<div class="flex items-center gap-2">
 							<AudioWaveform class="w-4 h-4 text-[var(--s1)]" />
-							<span class="text-xs text-[var(--text-muted)] font-mono">Audio Analyzed</span>
+							<span class="text-xs text-[var(--text-muted)] font-mono">Audio analyzed</span>
 						</div>
 						<span class="text-xs font-mono font-semibold text-[var(--color-accent-light)] bg-[var(--color-accent)]/15 px-2 py-0.5 rounded-full">
 							{stats.analyzable ? (stats.analyzed / stats.analyzable * 100).toFixed(1) : stats.analysis_pct}%
@@ -181,7 +181,7 @@
 					</div>
 					{#if stats.skipped > 0}
 						<p class="text-xs text-amber-500 mt-1.5" title={Object.entries(stats.skipped_by_format || {}).map(([f, c]) => `${c} ${f}`).join(', ')}>
-							{stats.skipped} skipped — unsupported ({Object.keys(stats.skipped_by_format || {}).join(', ')})
+							{stats.skipped} skipped, format not supported ({Object.keys(stats.skipped_by_format || {}).join(', ')})
 						</p>
 					{/if}
 				</div>
@@ -199,7 +199,7 @@
 				{:else}
 					<Button variant="primary" size="sm" class="mt-4 w-full" onclick={startAnalysis} loading={startingAnalysis}>
 						<AudioWaveform class="w-3.5 h-3.5" />
-						{startingAnalysis ? 'Starting...' : 'Run Analysis'}
+						{startingAnalysis ? 'Starting...' : 'Run analysis'}
 					</Button>
 				{/if}
 			</Card>
@@ -209,7 +209,7 @@
 					<div class="flex items-center justify-between mb-2">
 						<div class="flex items-center gap-2">
 							<Sparkles class="w-4 h-4 text-[var(--color-analysis)]" />
-							<span class="text-xs text-[var(--text-muted)] font-mono">Vibe Embeddings</span>
+							<span class="text-xs text-[var(--text-muted)] font-mono">Sound-alike data</span>
 						</div>
 						<span class="text-xs font-mono font-semibold text-purple-300 bg-purple-500/15 px-2 py-0.5 rounded-full">
 							{stats.embedding_pct}%
@@ -227,13 +227,13 @@
 						<div class="mt-2.5 h-1.5 bg-[var(--border-interactive)] rounded-full">
 							<div class="h-full bg-[var(--color-analysis)] rounded-full transition-all" style="width: {stats.embedding_pct}%"></div>
 						</div>
-						<p class="text-xs text-[var(--text-muted)] mt-1.5">CLAP 512-dim sonic vectors</p>
+						<p class="text-xs text-[var(--text-muted)] mt-1.5">Sound-alike data from an audio-similarity model, used to find tracks that sound alike</p>
 					{/if}
 				</div>
 				{#if !embeddingsJob}
 					<Button variant="secondary" size="sm" class="mt-4 w-full" onclick={startEmbeddings} loading={startingEmbeddings}>
 						<Sparkles class="w-3.5 h-3.5 text-[var(--color-analysis)]" />
-						{startingEmbeddings ? 'Starting...' : 'Generate Embeddings'}
+						{startingEmbeddings ? 'Starting...' : 'Build sound-alike data'}
 					</Button>
 				{/if}
 			</Card>
@@ -245,10 +245,10 @@
 							<Database class="w-4 h-4 text-emerald-400" />
 							<span class="text-xs text-[var(--text-muted)] font-mono">Enrichment</span>
 						</div>
-						<span class="text-xs font-mono font-semibold text-emerald-400 bg-emerald-500/15 px-2 py-0.5 rounded-full">Online Sync</span>
+						<span class="text-xs font-mono font-semibold text-emerald-400 bg-emerald-500/15 px-2 py-0.5 rounded-full">From online sources</span>
 					</div>
-					<p class="text-lg font-bold text-[var(--text-primary)]">Tags &amp; Artwork</p>
-					<p class="text-xs text-[var(--text-muted)] mt-1.5 leading-relaxed">Fill missing genres, release years, and album cover art from MusicBrainz &amp; Last.fm.</p>
+					<p class="text-lg font-bold text-[var(--text-primary)]">Tags and artwork</p>
+					<p class="text-xs text-[var(--text-muted)] mt-1.5 leading-relaxed">Fill missing genres, release years, and album cover art from MusicBrainz and Last.fm.</p>
 				</div>
 				{#if enrichmentJob}
 					<div class="mt-4 p-2 rounded bg-[var(--bg-primary)]">
@@ -263,7 +263,7 @@
 				{:else}
 					<Button variant="success" size="sm" class="mt-4 w-full" onclick={startEnrichment} loading={startingEnrichment}>
 						<Database class="w-3.5 h-3.5" />
-						{startingEnrichment ? 'Starting...' : 'Enrich Metadata'}
+						{startingEnrichment ? 'Starting...' : 'Enrich metadata'}
 					</Button>
 				{/if}
 			</Card>
@@ -273,20 +273,21 @@
 	<Card padding="p-4" class="mb-6">
 		<div class="flex items-center gap-2 mb-1">
 			<Search class="w-4 h-4 text-[var(--color-analysis)]" />
-			<h2 class="text-base font-semibold text-[var(--text-primary)]">Vibe Search</h2>
+			<h2 class="text-base font-semibold text-[var(--text-primary)]">Search by sound</h2>
 		</div>
-		<p class="text-xs text-[var(--text-muted)] mb-3">Search your library using natural language sound descriptions powered by CLAP audio embeddings</p>
+		<p class="text-xs text-[var(--text-muted)] mb-3">Describe a sound in plain words and find the tracks in your library that sound like it.</p>
 		<div class="flex gap-3">
 			<FormInput
 				type="text"
 				bind:value={vibeQuery}
 				placeholder="e.g., chill ambient beats, energetic dance music..."
+				aria-label="Describe a sound"
 				onkeydown={(e) => { if (e.key === 'Enter') vibeSearch(); }}
 				class="flex-1"
 			/>
 			<Button variant="primary" loading={searching} disabled={!vibeQuery} onclick={vibeSearch}>
 				<Sparkles class="w-3.5 h-3.5" />
-				Search Vibes
+				Search
 			</Button>
 		</div>
 		<div class="flex items-center gap-1.5 flex-wrap mt-2.5">
@@ -322,7 +323,7 @@
 				</div>
 				<div>
 					<h2 class="text-sm font-semibold text-[var(--text-primary)] mb-1">Echo Match</h2>
-					<p class="text-xs text-[var(--text-muted)] leading-relaxed">Find tracks with similar sonic textures to any track in your library. Click "Echo Match" on any track in the <a href="/library" class="text-[var(--color-accent-light)] hover:underline">Library</a> to explore acoustic neighbors.</p>
+					<p class="text-xs text-[var(--text-muted)] leading-relaxed">Find tracks with similar sonic textures to any track in your library. Choose "Echo Match" on any track in the <a href="/library" class="text-[var(--color-accent-light)] hover:underline">Library</a> to explore acoustic neighbors.</p>
 				</div>
 			</div>
 		</Card>

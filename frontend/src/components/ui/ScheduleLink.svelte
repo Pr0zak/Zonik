@@ -2,7 +2,7 @@
 	// One line on a section page saying when its background tasks run, linking to /schedule
 	// where they are edited. Replaces the per-page schedule panels.
 	import { onMount } from 'svelte';
-	import { Clock, ArrowRight } from 'lucide-svelte';
+	import { Clock } from 'lucide-svelte';
 
 	let { tasks = [], anchor = '', class: className = '' } = $props();
 
@@ -43,7 +43,7 @@
 		{/each}
 		<a href="/schedule{anchor ? `#${anchor}` : ''}"
 			class="inline-flex items-center gap-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline underline-offset-2 decoration-[var(--border-interactive)] rounded">
-			Edit schedule <ArrowRight class="w-3 h-3" />
+			Edit schedule
 		</a>
 	</div>
 {/if}

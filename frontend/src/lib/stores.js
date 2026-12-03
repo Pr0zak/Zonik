@@ -71,3 +71,18 @@ export function addToast(message, type = 'info', duration = 5000, extra = null) 
 export function dismissToast(id) {
 	toasts.update(t => t.filter(toast => toast.id !== id));
 }
+
+/**
+ * Ask before a destructive action, in the app's own sheet (ConfirmSheet.svelte, mounted in the
+ * layout) instead of the browser's confirm(). Resolves true when confirmed, false otherwise.
+ *   await confirmAction({ title: 'Delete "Song"?', body: 'The file is removed from disk.', confirm: 'Delete track' })
+ * `danger` (default true) styles the confirm button as destructive.
+ */
+export const confirmRequest = writable(null);
+export function confirmAction({ title, body = '', confirm = 'Confirm', cancel = 'Cancel', danger = true }) {
+	return new Promise((resolve) => {
+		const prev = get(confirmRequest);
+		prev?.resolve(false);
+		confirmRequest.set({ title, body, confirm, cancel, danger, resolve });
+	});
+}

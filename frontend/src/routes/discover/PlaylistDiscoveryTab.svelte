@@ -65,7 +65,7 @@
 			const data = await api.searchExternalPlaylists(searchQuery.trim(), null, 20);
 			searchResults = data.results || [];
 		} catch (e) {
-			addToast('Search failed: ' + e.message, 'error');
+			addToast(`Couldn't search playlists: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			searchLoading = false;
 		}
@@ -142,7 +142,7 @@
 					if (ranked.playlists) playlists = ranked.playlists;
 				} catch {}
 			}
-		} catch (e) { addToast('Failed to discover playlists: ' + e.message, 'error'); }
+		} catch (e) { addToast(`Couldn't find playlists: ${e.message || 'no answer from the server'}`, 'error'); }
 		finally { loading = false; }
 	}
 
@@ -154,13 +154,13 @@
 		try {
 			const data = await api.fetchExternalPlaylist(pl.id, pl.source);
 			if (data.error) {
-				addToast('Failed to fetch playlist: ' + data.error, 'error');
+				addToast(`Couldn't load the playlist: ${data.error}`, 'error');
 				selectedPlaylist = null;
 				return;
 			}
 			playlistTracks = data.tracks || [];
 		} catch (e) {
-			addToast('Failed to fetch playlist: ' + e.message, 'error');
+			addToast(`Couldn't load the playlist: ${e.message || 'no answer from the server'}`, 'error');
 			selectedPlaylist = null;
 		} finally {
 			tracksLoading = false;
@@ -237,7 +237,7 @@
 				<div class="flex-1 min-w-0">
 					<p class="text-sm font-medium text-[var(--text-primary)] truncate">{pl.name}</p>
 					<p class="text-xs text-[var(--text-muted)] truncate">
-						{pl.owner} &middot; {pl.track_count} tracks &middot;
+						{pl.owner}, {pl.track_count} tracks,
 						<span class="capitalize">{pl.source.replace('_', ' ')}</span>
 					</p>
 					{#if pl.matched_query}
@@ -273,7 +273,7 @@
 			<div class="min-w-0">
 				<p class="text-sm font-medium text-[var(--text-primary)] truncate">{selectedPlaylist.name}</p>
 				<p class="text-xs text-[var(--text-muted)]">
-					{selectedPlaylist.owner} &middot; <span class="capitalize">{selectedPlaylist.source.replace('_', ' ')}</span>
+					{selectedPlaylist.owner}, <span class="capitalize">{selectedPlaylist.source.replace('_', ' ')}</span>
 				</p>
 			</div>
 		</div>
@@ -324,7 +324,7 @@
 								<td class="px-4 py-3 text-[var(--text-disabled)] font-mono text-xs">{i + 1}</td>
 								<td class="px-4 py-3">
 									<div class="flex items-center gap-3">
-										<button aria-label="Play preview" onclick={() => playPreview(art?.preview, tKey)}
+										<button aria-label={previewKey === tKey ? 'Stop preview' : 'Play preview'} onclick={() => playPreview(art?.preview, tKey)}
 											class="relative w-8 h-8 rounded overflow-hidden flex-shrink-0 group" disabled={!art?.preview}>
 											{#if art?.image}
 												<img src={art.image} alt="" class="w-full h-full object-cover" />
@@ -352,7 +352,7 @@
 								<td class="px-4 py-3 text-[var(--text-secondary)] hidden sm:table-cell">{t.artist}</td>
 								<td class="px-4 py-3 text-right">
 									{#if t.in_library}
-										<Badge variant="success">In Library</Badge>
+										<Badge variant="success">In library</Badge>
 									{:else if status === 'completed'}
 										<span class="inline-flex items-center gap-1 text-green-400 text-xs font-medium">
 											<Check class="w-3.5 h-3.5" /> Downloaded
@@ -363,7 +363,7 @@
 												<X class="w-3.5 h-3.5" /> Failed
 											</span>
 											<button onclick={() => downloadTrack(t)}
-												class="text-[var(--text-muted)] hover:text-white text-xs underline">retry</button>
+												class="text-[var(--text-muted)] hover:text-white text-xs underline">Retry</button>
 										</span>
 									{:else if status === 'downloading' || status === 'queued'}
 										<span class="inline-flex items-center gap-1.5 text-blue-400 text-xs font-medium">
@@ -371,7 +371,7 @@
 											{status === 'queued' ? 'Queued' : 'Downloading'}
 										</span>
 									{:else}
-										<Button variant="success" size="sm" onclick={() => downloadTrack(t)}>
+										<Button variant="success" size="sm" onclick={() => downloadTrack(t)} aria-label="Download {t.name}" title="Download">
 											<Download class="w-3 h-3" />
 										</Button>
 									{/if}
@@ -397,7 +397,8 @@
 				type="text"
 				bind:value={searchQuery}
 				onkeydown={handleSearchKeydown}
-				placeholder="Search playlists on Spotify & Deezer..."
+				placeholder="Search playlists on Spotify and Deezer…"
+				aria-label="Search playlists on Spotify and Deezer"
 				class="w-full pl-9 pr-3 py-2 text-sm bg-[var(--surface-base)] ghost-border rounded-lg text-[var(--text-primary)] placeholder:text-[var(--text-disabled)] focus:outline-none focus:border-[var(--border-interactive)]"
 			/>
 		</div>
@@ -417,7 +418,7 @@
 	{:else if searchResults.length}
 		<div class="mb-6">
 			<span class="text-xs font-medium text-[var(--text-muted)] mb-3 block">
-				Search Results ({searchResults.length})
+				Search results ({searchResults.length})
 			</span>
 			<div class="grid grid-cols-1 md:grid-cols-2 gap-3">
 				{#each searchResults as pl}
@@ -452,7 +453,7 @@
 	<div class="flex items-center gap-3 mb-3">
 		<Button variant="ghost" onclick={loadPlaylists} disabled={loading}>
 			{#if loading}<Loader2 class="w-4 h-4 animate-spin" />{:else}<RefreshCw class="w-4 h-4" />{/if}
-			For You
+			For you
 		</Button>
 		{#if queries.length}
 			<span class="text-xs text-[var(--text-muted)]">Based on: {queries.join(', ')}</span>
@@ -497,8 +498,11 @@
 			</div>
 		{:else}
 			<Card>
-				<EmptyState title="No playlists" description="Could not load playlists. Check your Spotify/Deezer credentials in Settings.">
+				<EmptyState title="No playlists" description="Couldn't load playlists. Check your Spotify and Deezer credentials in Settings.">
 					{#snippet icon()}<ListMusic class="w-12 h-12" />{/snippet}
+					{#snippet action()}
+						<Button variant="secondary" size="sm" onclick={loadRandomPlaylists} loading={randomLoading}>Try again</Button>
+					{/snippet}
 				</EmptyState>
 			</Card>
 		{/if}

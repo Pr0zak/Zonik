@@ -47,8 +47,8 @@
 		type="button"
 		role="switch"
 		aria-checked={enabled}
-		aria-label={label ? `Toggle ${label}` : 'Toggle schedule'}
-		title={label ? `${enabled ? 'Disable' : 'Enable'} ${label}` : (enabled ? 'Disable schedule' : 'Enable schedule')}
+		aria-label={label ? `Run ${label} on its schedule` : 'Run on a schedule'}
+		title={label ? `${enabled ? 'Switch off' : 'Switch on'} ${label}` : (enabled ? 'Switch off the schedule' : 'Switch on the schedule')}
 		onclick={onToggle}
 		class="zbtn-hit w-8 h-5 rounded-full transition-colors relative flex-shrink-0 border
 			{enabled ? 'bg-[var(--color-accent)] border-[var(--color-accent)]' : 'bg-[var(--surface-2)] border-[var(--control-edge)]'}">
@@ -83,8 +83,8 @@
 			onclick={onToggleAutoDownload}
 			class="flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium transition-colors flex-shrink-0
 				{autoDownload ? 'bg-green-500/15 text-green-400' : 'bg-[var(--surface-container-high)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'}"
-			title="{autoDownload ? 'Auto-download enabled — missing tracks will be downloaded after scan' : 'Enable auto-download of missing tracks after scan'}"
-			aria-label="{autoDownload ? 'Auto-download enabled — missing tracks will be downloaded after scan' : 'Enable auto-download of missing tracks after scan'}">
+			title="{autoDownload ? 'Downloads missing tracks after each run' : 'Download missing tracks after each run'}"
+			aria-label="Download missing tracks after each run">
 			<Download class="w-3 h-3" />
 			Auto-download
 		</button>

@@ -154,14 +154,15 @@
 		if (downloadingKeys.has(key)) return;
 		downloadingKeys = new Set([...downloadingKeys, key]);
 		try {
-			await fetch('/api/download/trigger', {
+			const res = await fetch('/api/download/trigger', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ artist: track.artist, track: track.name, source: 'search' }),
 			});
+			if (!res.ok) throw new Error(`the server answered ${res.status}`);
 			addToast(`Downloading ${track.artist} — ${track.name}`, 'success');
-		} catch {
-			addToast('Download failed', 'error');
+		} catch (e) {
+			addToast(`Couldn't start the download: ${e?.message || 'no answer from the server'}`, 'error');
 		}
 	}
 
@@ -174,7 +175,7 @@
 		const artist = parts[0] || '';
 		const track = parts.slice(1).join(' ') || '';
 		try {
-			await fetch('/api/download/trigger', {
+			const res = await fetch('/api/download/trigger', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
@@ -184,9 +185,10 @@
 					source: 'search',
 				}),
 			});
+			if (!res.ok) throw new Error(`the server answered ${res.status}`);
 			addToast(`Downloading from ${result.username}`, 'success');
-		} catch {
-			addToast('Download failed', 'error');
+		} catch (e) {
+			addToast(`Couldn't start the download: ${e?.message || 'no answer from the server'}`, 'error');
 		}
 	}
 
@@ -236,14 +238,14 @@
 <div class="absolute top-full left-0 right-0 mt-1 w-full max-w-80 sm:max-w-none glass rounded-lg shadow-float z-50 overflow-hidden animate-fade-slide-in max-h-[70vh] overflow-y-auto">
 	<!-- Library Section -->
 	{#if libraryLoading && !libraryResults.length}
-		<div class="px-3 py-1.5 text-xs text-[var(--text-disabled)] ">In Your Library</div>
+		<div class="px-3 py-1.5 text-xs text-[var(--text-disabled)] ">In your library</div>
 		<div class="px-3 py-2 space-y-2">
 			<Skeleton class="h-4 w-3/4" />
 			<Skeleton class="h-4 w-1/2" />
 		</div>
 	{:else if libraryResults.length}
 		<div class="px-3 py-1.5 text-xs text-[var(--text-disabled)]  flex items-center justify-between">
-			<span>In Your Library</span>
+			<span>In your library</span>
 			<span class="text-[var(--text-disabled)]">{libraryResults.length}</span>
 		</div>
 		{#each libraryResults as track, i}
@@ -292,7 +294,7 @@
 				{:else}
 					<button onclick={() => downloadLastfm(track)}
 						class="p-1 rounded hover:bg-[var(--surface-container)] text-[var(--text-disabled)] hover:text-[var(--color-downloads)] transition-colors flex-shrink-0"
-						title="Download">
+						title="Download" aria-label="Download">
 						<Download class="w-3.5 h-3.5" />
 					</button>
 				{/if}
@@ -302,14 +304,14 @@
 
 	<!-- P2P Section -->
 	{#if p2pLoading && !p2pResults.length}
-		<div class="px-3 py-1.5 text-xs text-[var(--color-downloads)] ">P2P Sources</div>
+		<div class="px-3 py-1.5 text-xs text-[var(--color-downloads)] ">Soulseek</div>
 		<div class="px-3 py-2 space-y-2">
 			<Skeleton class="h-4 w-full" />
 			<Skeleton class="h-4 w-2/3" />
 		</div>
 	{:else if p2pResults.length}
 		<div class="px-3 py-1.5 text-xs text-[var(--color-downloads)]  flex items-center justify-between">
-			<span>P2P Sources</span>
+			<span>Soulseek</span>
 			<span class="text-[var(--text-disabled)]">{p2pResults.length}</span>
 		</div>
 		{#each p2pResults as result, i}
@@ -329,7 +331,7 @@
 				{:else}
 					<button onclick={() => downloadP2P(result)}
 						class="p-1 rounded hover:bg-[var(--surface-container)] text-[var(--text-disabled)] hover:text-[var(--color-downloads)] transition-colors flex-shrink-0"
-						title="Download">
+						title="Download" aria-label="Download">
 						<Download class="w-3.5 h-3.5" />
 					</button>
 				{/if}

@@ -81,7 +81,7 @@
 			skips = skips.filter((s) => s.track_id !== item.track_id);
 			addToast('Skips cleared', 'success');
 		} catch (e) {
-			addToast('Failed to clear skips', 'error');
+			addToast(`Couldn't clear skips: ${e.message || 'no answer from the server'}`, 'error');
 		}
 	}
 
@@ -141,7 +141,7 @@
 			history = history.map(flip);
 			skips = skips.map(flip);
 		} catch (e) {
-			addToast('Failed to toggle favorite', 'error');
+			addToast(`Couldn't update favorites: ${e.message || 'no answer from the server'}`, 'error');
 		}
 	}
 
@@ -153,9 +153,9 @@
 	function deviceLabel(userAgent) {
 		if (!userAgent) return 'Unknown';
 		const ua = userAgent.toLowerCase();
-		if (ua.includes('zonikapp') || ua.includes('zonik-mobile')) return 'Zonik Mobile';
+		if (ua.includes('zonikapp') || ua.includes('zonik-mobile')) return 'Zonik phone app';
 		if (ua.includes('symfonium')) return 'Symfonium';
-		if (ua.includes('dsub') || ua.includes('ultrasonic')) return 'Subsonic Client';
+		if (ua.includes('dsub') || ua.includes('ultrasonic')) return 'Subsonic client';
 		if (ua.includes('chrome')) return 'Chrome';
 		if (ua.includes('firefox')) return 'Firefox';
 		if (ua.includes('safari')) return 'Safari';
@@ -181,7 +181,7 @@
 		title="Live"
 		icon={Radio}
 		color={SECTION_COLOR}
-		subtitle="Real-time activity across all clients">
+		subtitle="What every client is doing right now">
 		{#snippet actions()}
 			<Badge variant="info">
 				<span class="inline-block w-1.5 h-1.5 rounded-full bg-current animate-pulse mr-1.5"></span>
@@ -197,7 +197,7 @@
 			<div class="flex items-center justify-between mb-2">
 				<div class="flex items-center gap-2">
 					<Plug class="w-4 h-4" style="color: {SECTION_COLOR}" />
-					<h2 class="text-xs font-mono font-bold text-[var(--text-muted)]">Connected Clients</h2>
+					<h2 class="text-xs font-mono font-bold text-[var(--text-muted)]">Connected clients</h2>
 				</div>
 				{#if !loadingClients}
 					<span class="text-xs font-mono text-[var(--text-disabled)]">{clients.ws_clients.length + clients.api_clients.length} active</span>
@@ -210,7 +210,7 @@
 					<EmptyState
 						compact
 						title="No clients connected"
-						description="Active WebSocket and Subsonic API clients will appear here."
+						description="Web pages, apps and Subsonic clients that are connected show here."
 					>
 						{#snippet icon()}<Plug class="w-6 h-6" />{/snippet}
 					</EmptyState>
@@ -224,7 +224,7 @@
 								<div class="flex-1 min-w-0">
 									<p class="text-sm font-medium text-[var(--text-primary)] truncate">{deviceLabel(ws.user_agent)} (WebSocket)</p>
 									<p class="text-xs text-[var(--text-muted)] truncate">
-										{ws.ip || '—'} &middot; connected {formatRelativeTime(ws.connected_at)}
+										{ws.ip ? `${ws.ip}, ` : ''}connected {formatRelativeTime(ws.connected_at)}
 									</p>
 								</div>
 								<Badge variant="success">WS</Badge>
@@ -238,10 +238,10 @@
 								<div class="flex-1 min-w-0">
 									<p class="text-sm font-medium text-[var(--text-primary)] truncate">
 										{api.client_name || 'Subsonic'}
-										<span class="text-[var(--text-disabled)] font-normal">&middot; {api.username}</span>
+										<span class="text-[var(--text-disabled)] font-normal">({api.username})</span>
 									</p>
 									<p class="text-xs text-[var(--text-muted)] truncate">
-										{api.ip || '—'} &middot; last activity {formatRelativeTime(api.last_seen)}
+										{api.ip ? `${api.ip}, ` : ''}last activity {formatRelativeTime(api.last_seen)}
 									</p>
 								</div>
 								<span class="text-xs text-[var(--text-muted)] font-mono mr-2 hidden sm:inline">
@@ -260,7 +260,7 @@
 			<div class="flex items-center justify-between mb-2">
 				<div class="flex items-center gap-2">
 					<Disc3 class="w-4 h-4" style="color: {SECTION_COLOR}" />
-					<h2 class="text-xs font-mono font-bold text-[var(--text-muted)]">Now Playing</h2>
+					<h2 class="text-xs font-mono font-bold text-[var(--text-muted)]">Now playing</h2>
 				</div>
 				{#if !loadingNow}
 					<span class="text-xs font-mono text-[var(--text-disabled)]">{nowPlaying.length} streaming</span>
@@ -283,7 +283,7 @@
 							<div class="flex items-center gap-3 px-4 py-3 group">
 								<button class="relative w-14 h-14 rounded-md bg-[var(--surface-base)] overflow-hidden flex-shrink-0"
 									onclick={() => play(np)}
-									title="Play">
+									title="Play" aria-label="Play">
 									{#if coverUrl(np.cover_art)}
 										<img src={coverUrl(np.cover_art, 56)} alt="" class="w-full h-full object-cover" loading="lazy" />
 									{:else}
@@ -295,16 +295,16 @@
 								<div class="flex-1 min-w-0">
 									<p class="text-sm font-medium text-[var(--text-primary)] truncate">{np.title}</p>
 									<p class="text-xs text-[var(--text-muted)] truncate">
-										{np.artist || 'Unknown artist'}{#if np.album} &middot; {np.album}{/if}
+										{np.artist || 'Unknown artist'}{#if np.album}, {np.album}{/if}
 									</p>
 									<p class="text-xs text-[var(--text-disabled)] mt-0.5 truncate">
-										{#if showUser && np.username}{np.username} &middot; {/if}{#if np.client}{np.client} &middot; {/if}started {formatRelativeTime(np.started_at)}
+										{#if showUser && np.username}{np.username}, {/if}{#if np.client}{np.client}, {/if}started {formatRelativeTime(np.started_at)}
 									</p>
 								</div>
 								<button onclick={() => toggleStar(np)}
 									class="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center transition-colors flex-shrink-0
 										{np.starred ? 'text-red-400 hover:text-red-300' : 'text-[var(--text-muted)] hover:text-red-300'}"
-									title={np.starred ? 'Unstar' : 'Star'}>
+									title={np.starred ? 'Remove from favorites' : 'Add to favorites'} aria-label={np.starred ? 'Remove from favorites' : 'Add to favorites'}>
 									<Heart class="w-4 h-4" fill={np.starred ? 'currentColor' : 'none'} />
 								</button>
 							</div>
@@ -319,7 +319,7 @@
 	<section class="mb-6">
 		<div class="flex items-center gap-2 mb-2">
 			<History class="w-4 h-4" style="color: {SECTION_COLOR}" />
-			<h2 class="text-sm font-semibold text-[var(--text-primary)]">Recently Played</h2>
+			<h2 class="text-sm font-semibold text-[var(--text-primary)]">Recently played</h2>
 		</div>
 		<Card padding="p-0">
 			{#if loadingHistory}
@@ -327,7 +327,7 @@
 			{:else if !history.length}
 				<EmptyState
 					title="No plays yet"
-					description="Scrobbled plays will appear here as soon as a client reports them."
+					description="Plays show here as soon as a client reports them."
 				>
 					{#snippet icon()}<History class="w-10 h-10" />{/snippet}
 				</EmptyState>
@@ -337,7 +337,7 @@
 						<div class="flex items-center gap-3 px-4 py-2.5 group">
 							<button class="relative w-10 h-10 rounded bg-[var(--surface-base)] overflow-hidden flex-shrink-0"
 								onclick={() => play(h)}
-								title="Play">
+								title="Play" aria-label="Play">
 								{#if coverUrl(h.cover_art)}
 									<img src={coverUrl(h.cover_art, 40)} alt="" class="w-full h-full object-cover" loading="lazy" />
 								{:else}
@@ -349,10 +349,10 @@
 							<div class="flex-1 min-w-0">
 								<p class="text-sm text-[var(--text-primary)] truncate">{h.title}</p>
 								<p class="text-xs text-[var(--text-muted)] truncate">
-									{h.artist || 'Unknown'}{#if h.album} &middot; {h.album}{/if}
+									{h.artist || 'Unknown artist'}{#if h.album}, {h.album}{/if}
 								</p>
 								<p class="text-xs text-[var(--text-disabled)] truncate">
-									{#if showUser && h.username}{h.username} &middot; {/if}{#if clientLabel(h.source)}{clientLabel(h.source)} &middot; {/if}{formatRelativeTime(h.played_at)}
+									{#if showUser && h.username}{h.username}, {/if}{#if clientLabel(h.source)}{clientLabel(h.source)}, {/if}{formatRelativeTime(h.played_at)}
 								</p>
 							</div>
 							{#if h.duration}
@@ -361,7 +361,7 @@
 							<button onclick={() => toggleStar(h)}
 								class="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center transition-colors flex-shrink-0
 									{h.starred ? 'text-red-400 hover:text-red-300' : 'text-[var(--text-muted)] hover:text-red-300'}"
-								title={h.starred ? 'Unstar' : 'Star'}>
+								title={h.starred ? 'Remove from favorites' : 'Add to favorites'} aria-label={h.starred ? 'Remove from favorites' : 'Add to favorites'}>
 								<Heart class="w-4 h-4" fill={h.starred ? 'currentColor' : 'none'} />
 							</button>
 						</div>
@@ -378,7 +378,7 @@
 			<h2 class="text-sm font-semibold text-[var(--text-primary)]">Skipped</h2>
 			<div class="ml-auto flex rounded-md border border-[var(--border-subtle)] overflow-hidden text-xs">
 				{#each [['recent', 'Recent'], ['most', 'Most skipped']] as [key, label]}
-					<button onclick={() => setSkipSort(key)}
+					<button onclick={() => setSkipSort(key)} aria-pressed={skipSort === key}
 						class="px-2.5 py-1 transition-colors
 							{skipSort === key ? 'bg-[var(--surface-container-high)] text-[var(--text-primary)]' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'}">
 						{label}
@@ -402,7 +402,7 @@
 						<div class="flex items-center gap-3 px-4 py-2.5 group">
 							<button class="relative w-10 h-10 rounded bg-[var(--surface-base)] overflow-hidden flex-shrink-0"
 								onclick={() => play(s)}
-								title="Play">
+								title="Play" aria-label="Play">
 								{#if coverUrl(s.cover_art)}
 									<img src={coverUrl(s.cover_art, 40)} alt="" class="w-full h-full object-cover" loading="lazy" />
 								{:else}
@@ -414,10 +414,10 @@
 							<div class="flex-1 min-w-0">
 								<p class="text-sm text-[var(--text-primary)] truncate">{s.title}</p>
 								<p class="text-xs text-[var(--text-muted)] truncate">
-									{s.artist || 'Unknown'}{#if s.album} &middot; {s.album}{/if}
+									{s.artist || 'Unknown artist'}{#if s.album}, {s.album}{/if}
 								</p>
 								<p class="text-xs text-[var(--text-disabled)] truncate">
-									Last skipped {formatRelativeTime(s.last_skipped_at)} &middot; {s.play_count} {s.play_count === 1 ? 'play' : 'plays'}
+									Last skipped {formatRelativeTime(s.last_skipped_at)}, {s.play_count} {s.play_count === 1 ? 'play' : 'plays'}
 								</p>
 							</div>
 							<span title="Skips on this track (each full listen removes one)">
@@ -427,13 +427,13 @@
 							</span>
 							<button onclick={() => resetSkips(s)}
 								class="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center transition-colors flex-shrink-0 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-								title="Clear skips">
+								title="Clear skips" aria-label="Clear skips">
 								<RotateCcw class="w-4 h-4" />
 							</button>
 							<button onclick={() => toggleStar(s)}
 								class="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center transition-colors flex-shrink-0
 									{s.starred ? 'text-red-400 hover:text-red-300' : 'text-[var(--text-muted)] hover:text-red-300'}"
-								title={s.starred ? 'Unstar' : 'Star'}>
+								title={s.starred ? 'Remove from favorites' : 'Add to favorites'} aria-label={s.starred ? 'Remove from favorites' : 'Add to favorites'}>
 								<Heart class="w-4 h-4" fill={s.starred ? 'currentColor' : 'none'} />
 							</button>
 						</div>

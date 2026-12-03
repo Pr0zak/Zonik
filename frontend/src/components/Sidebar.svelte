@@ -1,5 +1,5 @@
 <script>
-	import { realVersion } from '$lib/utils.js';
+	import { realVersion, jobTypeLabel } from '$lib/utils.js';
 	import { onMount } from 'svelte';
 	import { page } from '$app/stores';
 	import { sidebarOpen, updateAvailable, activeJobs, activeTransfers } from '$lib/stores.js';
@@ -44,7 +44,7 @@
 			label: 'Curate',
 			items: [
 				{ href: '/duplicates', label: 'Duplicates', icon: Copy, color: 'var(--color-duplicates)' },
-				{ href: '/tidy', label: 'Library Tidy', icon: FolderTree, color: 'var(--color-tidy)' },
+				{ href: '/tidy', label: 'Library tidy', icon: FolderTree, color: 'var(--color-tidy)' },
 				{ href: '/lyrics', label: 'Lyrics', icon: Mic2, color: 'var(--color-lyrics)' },
 				{ href: '/analysis', label: 'Analysis', icon: AudioWaveform, color: 'var(--color-analysis)' },
 			]
@@ -145,7 +145,7 @@
 				<div class="flex items-center gap-2 mb-1">
 					<Download class="w-3 h-3 text-[var(--color-downloads)] flex-shrink-0" />
 					<span class="text-xs text-[var(--text-primary)] truncate flex-1">
-						{currentTransfer.filename?.split(/[/\\]/).pop() || 'Downloading...'}
+						{currentTransfer.filename?.split(/[/\\]/).pop() || 'Downloading…'}
 					</span>
 					<span class="text-xs text-[var(--color-downloads)] font-mono flex-shrink-0">{currentTransfer.progress || 0}%</span>
 				</div>
@@ -160,9 +160,9 @@
 				onclick={() => { if (window.innerWidth < 768) $sidebarOpen = false; }}>
 				<Loader2 class="w-3.5 h-3.5 text-[var(--color-info)] animate-spin" />
 				<div class="flex-1 min-w-0">
-					<span class="text-xs text-[var(--color-info)]">{$activeJobs.length} active job{$activeJobs.length > 1 ? 's' : ''}</span>
+					<span class="text-xs text-[var(--color-info)]">{$activeJobs.length} {$activeJobs.length > 1 ? 'jobs' : 'job'} running</span>
 					{#if $activeJobs[0]}
-						<p class="text-xs text-[var(--text-muted)] truncate">{$activeJobs[0].type.replace('_', ' ')}{$activeJobs[0].total ? ` ${$activeJobs[0].progress || 0}/${$activeJobs[0].total}` : ''}</p>
+						<p class="text-xs text-[var(--text-muted)] truncate">{jobTypeLabel($activeJobs[0].type)}{$activeJobs[0].total ? `, ${$activeJobs[0].progress || 0} of ${$activeJobs[0].total}` : ''}</p>
 					{/if}
 				</div>
 			</a>
@@ -170,7 +170,7 @@
 		<div class="flex items-center justify-between">
 			<p class="text-xs text-[var(--muted)]">OpenSubsonic server</p>
 			<a href="https://github.com/Pr0zak/Zonik" target="_blank" rel="noopener noreferrer"
-				class="flex items-center gap-1.5 text-[var(--text-disabled)] hover:text-[var(--text-secondary)] transition-colors group" title="View on GitHub">
+				class="flex items-center gap-1.5 text-[var(--text-disabled)] hover:text-[var(--text-secondary)] transition-colors group" title="Zonik on GitHub" aria-label="Zonik on GitHub">
 				<Github class="w-3.5 h-3.5 group-hover:text-white transition-colors" />
 			</a>
 		</div>

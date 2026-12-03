@@ -56,7 +56,7 @@
 			if (which === 'start') { startResults = items; startOpen = true; }
 			else { destResults = items; destOpen = true; }
 		} catch (e) {
-			if (e?.name !== 'AbortError') addToast('Track search failed', 'error');
+			if (e?.name !== 'AbortError') addToast(`Couldn't search tracks: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			if (which === 'start') startSearching = false; else destSearching = false;
 		}
@@ -114,8 +114,8 @@
 				return;
 			}
 			path = p;
-		} catch {
-			addToast('Failed to build journey', 'error');
+		} catch (e) {
+			addToast(`Couldn't build the journey: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			building = false;
 		}
@@ -174,6 +174,7 @@
 					oninput={(e) => onInput('start', e.currentTarget.value)}
 					onfocus={() => { if (startResults.length) startOpen = true; }}
 					placeholder="Search a starting track…"
+					aria-label="Starting track"
 					class="w-full pl-8 pr-8 py-2 text-sm rounded-md bg-[var(--surface-lowest)] text-[var(--text-primary)] placeholder:text-[var(--text-disabled)] border {start ? 'border-[#22d3ee]/50' : 'border-[var(--border-subtle)]'} focus:outline-none focus:ring-2 focus:ring-[#22d3ee]/30" />
 				{#if startSearching}
 					<Loader2 class="w-4 h-4 absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] animate-spin" />
@@ -210,6 +211,7 @@
 					oninput={(e) => onInput('dest', e.currentTarget.value)}
 					onfocus={() => { if (destResults.length) destOpen = true; }}
 					placeholder="Search a destination track…"
+					aria-label="Destination track"
 					class="w-full pl-8 pr-8 py-2 text-sm rounded-md bg-[var(--surface-lowest)] text-[var(--text-primary)] placeholder:text-[var(--text-disabled)] border {dest ? 'border-[#22d3ee]/50' : 'border-[var(--border-subtle)]'} focus:outline-none focus:ring-2 focus:ring-[#22d3ee]/30" />
 				{#if destSearching}
 					<Loader2 class="w-4 h-4 absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] animate-spin" />

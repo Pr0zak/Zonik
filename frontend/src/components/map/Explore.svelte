@@ -93,7 +93,7 @@
 				const s = await api.getSoundscape();
 				if (!s.computing) {
 					clearInterval(pollTimer); pollTimer = 0; rebuilding = false;
-					addToast(`Sound atlas rebuilt — ${s.count.toLocaleString()} tracks`, 'success');
+					addToast(`Sound atlas rebuilt with ${s.count.toLocaleString()} tracks`, 'success');
 					await loadAll();
 				}
 			} catch {}
@@ -101,8 +101,8 @@
 	}
 
 	async function rebuildAtlas() {
-		try { rebuilding = true; await api.recomputeSoundscape(); addToast('Rebuilding the sound atlas… (a few minutes)', 'info'); poll(); }
-		catch { rebuilding = false; addToast('Could not start the rebuild', 'error'); }
+		try { rebuilding = true; await api.recomputeSoundscape(); addToast('Rebuilding the sound atlas; this takes a few minutes', 'info'); poll(); }
+		catch (e) { rebuilding = false; addToast(`Couldn't start the rebuild: ${e.message || 'no answer from the server'}`, 'error'); }
 	}
 
 	async function analyse() {
@@ -110,8 +110,8 @@
 		try {
 			await api.startAnalysis();
 			await api.startEmbeddings();
-			addToast('Analysis queued — follow it on the Analysis page', 'success');
-		} catch (e) { addToast(`Could not start analysis: ${e.message}`, 'error'); }
+			addToast('Analysis queued; follow it on the Analysis page', 'success');
+		} catch (e) { addToast(`Couldn't start the analysis: ${e.message || 'no answer from the server'}`, 'error'); }
 		finally { analysing = false; }
 	}
 
@@ -180,10 +180,10 @@
 			if (r.error && !r.tracks) { addToast(r.error, 'error'); return; }
 			const byId = new Map(points.map((p) => [p.id, p.i]));
 			const idxs = (r.tracks || []).map((t) => byId.get(t.track_id)).filter((i) => i != null);
-			sel = { idxs, name: `Vibe: ${q}` };
+			sel = { idxs, name: `Sounds like: ${q}` };
 			pin = r.x != null ? { x: r.x, y: r.y } : null;
-			if (!idxs.length) addToast('No tracks match that vibe', 'info');
-		} catch { addToast('Vibe search failed', 'error'); }
+			if (!idxs.length) addToast('No tracks match that description', 'info');
+		} catch (e) { addToast(`Couldn't search by sound: ${e.message || 'no answer from the server'}`, 'error'); }
 		finally { vibeBusy = false; }
 	}
 	function clearVibe() { vibe = ''; pin = null; }
@@ -242,7 +242,7 @@
 		const top = (m) => [...m.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
 		const o = top(own), q = top(play);
 		if (!o || !q) return '';
-		return o === q ? `Most owned and most played: ${o}` : `Most owned: ${o} · most played: ${q}`;
+		return o === q ? `Most owned and most played: ${o}` : `Most owned: ${o}; most played: ${q}`;
 	});
 
 	// Health items worth a banner, each with a fix.
@@ -265,7 +265,7 @@
 				<TriangleAlert class="w-3 h-3 text-amber-400 flex-shrink-0" />
 				<span class="text-[var(--text-secondary)]">{it.text}</span>
 				{#if it.href}
-					<a href={it.href} class="px-1.5 py-0.5 text-amber-300 font-medium hover:underline whitespace-nowrap">{it.action} →</a>
+					<a href={it.href} class="px-1.5 py-0.5 text-amber-300 font-medium hover:underline whitespace-nowrap">{it.action}</a>
 				{:else}
 					<Button variant="warning" size="sm" loading={it.busy} onclick={it.run} class="whitespace-nowrap">{it.action}</Button>
 				{/if}
@@ -284,10 +284,10 @@
 	</div>
 	<form class="relative flex-1 min-w-[180px] max-w-xs" onsubmit={(e) => { e.preventDefault(); findVibe(); }}>
 		<Search class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
-		<input type="text" bind:value={vibe} placeholder="Select by vibe… e.g. “rainy lo-fi jazz”"
+		<input type="text" bind:value={vibe} placeholder="Select by sound… e.g. “rainy lo-fi jazz”" aria-label="Select tracks by describing their sound"
 			class="pl-8 pr-7 py-1 text-xs rounded-lg bg-[var(--surface-lowest)] ghost-border text-[var(--text-primary)] placeholder:text-[var(--text-disabled)] w-full focus:outline-none focus:ring-1 focus:ring-[#22d3ee]/40" />
 		{#if vibeBusy}<Loader2 class="w-3.5 h-3.5 absolute right-2 top-1/2 -translate-y-1/2 animate-spin text-[var(--text-muted)]" />
-		{:else if vibe}<button type="button" onclick={clearVibe} class="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)]" aria-label="Clear vibe"><X class="w-3.5 h-3.5" /></button>{/if}
+		{:else if vibe}<button type="button" onclick={clearVibe} class="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)]" aria-label="Clear the description"><X class="w-3.5 h-3.5" /></button>{/if}
 	</form>
 	{#if layout === 'wheel'}
 		<div class="flex rounded-lg overflow-hidden bg-[var(--surface-lowest)] p-0.5 text-xs items-center">
@@ -341,7 +341,7 @@
 		<SelectionBar tracks={selTracks} name={sel.name} onclear={() => (sel = { idxs: [], name: '' })} />
 	{:else}
 		<div class="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)] py-1 px-1">
-			<span><strong class="text-[var(--text-secondary)] font-mono">{visibleCount.toLocaleString()}</strong> of {points.length.toLocaleString()} tracks shown · click or drag on the map to build a playlist</span>
+			<span><strong class="text-[var(--text-secondary)] font-mono">{visibleCount.toLocaleString()}</strong> of {points.length.toLocaleString()} tracks shown. Select or drag on the map to build a playlist.</span>
 			{#if layout === 'wheel' && keyInsight}<span class="font-mono text-[11px] text-[#22d3ee]/80">{keyInsight}</span>{/if}
 		</div>
 	{/if}
@@ -374,7 +374,7 @@
 	{/if}
 	<span class="text-[var(--text-muted)] mr-1">Genres:</span>
 	{#each familyCounts as [f, n] (f)}
-		<button onclick={(e) => toggleFamily(f, e.altKey || e.metaKey)} title="Click to hide/show · Alt-click to show only this"
+		<button onclick={(e) => toggleFamily(f, e.altKey || e.metaKey)} title="Select to hide or show; Alt-select to show only this genre"
 			class="flex items-center gap-1.5 px-2 py-1 rounded-md border transition-colors {hiddenFamilies.has(f) ? 'border-transparent text-[var(--text-disabled)] line-through' : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--surface-container-high)]'}">
 			<span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background:{FAMILY_COLORS[f] || familyColor(f)}; opacity:{hiddenFamilies.has(f) ? 0.3 : 1}"></span>{f}<span class="text-[var(--text-disabled)]">{n.toLocaleString()}</span>
 		</button>

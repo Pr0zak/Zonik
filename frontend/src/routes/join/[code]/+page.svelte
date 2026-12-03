@@ -39,7 +39,7 @@
 			await loadStatus();
 			await goto('/', { replaceState: true });
 		} catch (err) {
-			error = err.message || 'Could not create the account';
+			error = err.message || "Couldn't create the account: no answer from the server";
 			if (err.status === 404) { invalid = err.message; invite = null; }
 			password = '';
 			confirm = '';
@@ -56,7 +56,7 @@
 		<div class="text-center mb-8">
 			<img src="/favicon.svg" alt="" class="w-12 h-12 rounded-xl mx-auto mb-4" />
 			<h1 class="text-3xl font-bold tracking-editorial"><span class="bg-gradient-primary bg-clip-text text-transparent">Z</span><span class="text-[var(--text-primary)]">ONIK</span></h1>
-			<p class="text-[11px] font-mono text-[var(--text-disabled)] mt-1">Music Backend</p>
+			<p class="text-[11px] font-mono text-[var(--text-disabled)] mt-1">Music server</p>
 		</div>
 
 		{#if loading}

@@ -17,7 +17,7 @@
 		const parts = [];
 		if (meta.deduped) parts.push(`${meta.deduped.toLocaleString()} duplicate or already-played ${meta.deduped === 1 ? 'copy' : 'copies'} skipped`);
 		if (meta.hidden_seasonal) parts.push(`${meta.hidden_seasonal} holiday ${meta.hidden_seasonal === 1 ? 'song' : 'songs'} hidden until November`);
-		return parts.join(' · ');
+		return parts.join('; ');
 	});
 
 	async function load() {
@@ -26,9 +26,9 @@
 			const r = await api.getNeglectedGems(48);
 			gems = r.gems || [];
 			meta = { deduped: r.deduped || 0, hidden_seasonal: r.hidden_seasonal || 0, has_centroid: r.has_centroid !== false };
-		} catch {
+		} catch (e) {
 			gems = gems || [];
-			addToast('Failed to load gems', 'error');
+			addToast(`Couldn't load the gems: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			loading = false;
 		}

@@ -1,9 +1,11 @@
 <script>
+	import Skeleton from '../../components/ui/Skeleton.svelte';
 	import ScheduleLink from '../../components/ui/ScheduleLink.svelte';
 	import { onMount } from 'svelte';
+	import { beforeNavigate, goto } from '$app/navigation';
 	import { api } from '$lib/api.js';
-	import { addToast } from '$lib/stores.js';
-	import { realVersion, inputClass, formatDateTime, formatRelativeTime } from '$lib/utils.js';
+	import { confirmAction, addToast } from '$lib/stores.js';
+	import { realVersion, inputClass, formatDateTime, formatRelativeTime, healthStatusLabel, soulseekState } from '$lib/utils.js';
 	import { currentUser } from '$lib/auth.js';
 	import InvitesPanel from '../../components/InvitesPanel.svelte';
 	import UserDevices from '../../components/UserDevices.svelte';
@@ -81,12 +83,27 @@
 	async function saveShuffle(key, value) {
 		try {
 			shuffle = await api.putShuffleSettings({ [key]: value });
-		} catch {
-			addToast("Couldn't save the shuffle setting", 'error');
+		} catch (e) {
+			addToast(`Couldn't save the shuffle setting: ${e?.message || 'no answer from the server'}`, 'error');
 		}
 	}
 	let saving = $state(false);
 	let dirty = $state(false);
+
+	// Leaving with unsaved changes asks first: in-app links through the shared sheet, closing or
+	// reloading the tab through the browser's own prompt (the only thing a page may show there).
+	let leaving = false;
+	beforeNavigate((nav) => {
+		if (!dirty || leaving || nav.to?.url.pathname === '/settings') return;
+		if (nav.type === 'leave') return; // tab close or reload: handled by beforeunload below
+		nav.cancel();
+		const to = nav.to?.url;
+		confirmAction({ title: 'Leave without saving?', body: 'Your changes in Settings have not been saved and will be lost.', confirm: 'Discard changes', cancel: 'Keep editing' })
+			.then((ok) => { if (ok && to) { leaving = true; dirty = false; goto(to.pathname + to.search + to.hash); } });
+	});
+	function onbeforeunload(e) {
+		if (dirty) { e.preventDefault(); e.returnValue = ''; }
+	}
 
 	// --- Section navigation (one section at a time, deep-linkable as #key) ---
 	const SECTION_GROUPS = ['Library', 'Sources', 'Server'];
@@ -112,7 +129,7 @@
 		off: 'bg-[var(--text-disabled)]',
 	};
 	let activeSection = $state('library');
-	let slskLoggedIn = $state(null);
+	let slskBlock = $state(null);
 
 	function showSection(key) {
 		if (!SECTIONS.some(x => x.key === key)) return;
@@ -125,24 +142,27 @@
 		const sv = services || {};
 		switch (key) {
 			case 'soulseek':
-				if (!sv.slsk_username) return { tone: 'off', text: 'not set up' };
-				if (slskLoggedIn === false) return { tone: 'bad', text: 'disconnected' };
-				return { tone: 'ok', text: slskLoggedIn ? 'connected' : '' };
+				if (!sv.slsk_username) return { tone: 'off', text: 'Not set up' };
+				if (!slskBlock) return { tone: 'ok', text: '' };
+				{
+					const word = soulseekState(slskBlock);
+					return { tone: word === 'Connected' ? 'ok' : word === 'Connecting' ? 'warn' : word === 'Not set up' ? 'off' : 'bad', text: word };
+				}
 			case 'lastfm':
-				if (sv.has_lastfm_session_key) return { tone: 'ok', text: 'linked' };
-				return sv.has_lastfm_api_key ? { tone: 'warn', text: 'not linked' } : { tone: 'off', text: 'off' };
+				if (sv.has_lastfm_session_key) return { tone: 'ok', text: 'Linked' };
+				return sv.has_lastfm_api_key ? { tone: 'warn', text: 'Not linked' } : { tone: 'off', text: 'Off' };
 			case 'spotify':
-				return sv.spotify_client_id ? { tone: 'ok', text: 'set up' } : { tone: 'off', text: 'off' };
+				return sv.spotify_client_id ? { tone: 'ok', text: 'Set up' } : { tone: 'off', text: 'Off' };
 			case 'lidarr':
-				return sv.lidarr_enabled ? { tone: 'ok', text: 'on' } : { tone: 'off', text: 'off' };
+				return sv.lidarr_enabled ? { tone: 'ok', text: 'On' } : { tone: 'off', text: 'Off' };
 			case 'apple':
-				return sv.has_apple_music_developer_token ? { tone: 'ok', text: 'set up' } : { tone: 'off', text: 'off' };
+				return sv.has_apple_music_developer_token ? { tone: 'ok', text: 'Set up' } : { tone: 'off', text: 'Off' };
 			case 'ai':
-				return sv.has_claude_api_key ? { tone: 'ok', text: 'on' } : { tone: 'off', text: 'no key' };
+				return sv.has_claude_api_key ? { tone: 'ok', text: 'On' } : { tone: 'off', text: 'No key' };
 			case 'users':
 				return { tone: 'ok', text: users.length ? `${users.length}` : '' };
 			case 'about':
-				if (updateInfo?.update_available) return { tone: 'warn', text: 'update' };
+				if (updateInfo?.update_available) return { tone: 'warn', text: 'Update available' };
 				return { tone: 'ok', text: realVersion(versionInfo?.version) ? `v${versionInfo.version}` : '' };
 			default:
 				return { tone: 'ok', text: '' };
@@ -154,8 +174,8 @@
 			applyServices(await api.getServices());
 			dirty = false;
 			addToast('Changes discarded', 'success');
-		} catch {
-			addToast("Couldn't reload settings", 'error');
+		} catch (e) {
+			addToast(`Couldn't reload settings: ${e?.message || 'no answer from the server'}`, 'error');
 		}
 	}
 	let showField = $state({});
@@ -195,7 +215,7 @@
 			if (SECTIONS.some(x => x.key === k)) activeSection = k;
 		};
 		window.addEventListener('hashchange', onHash);
-		fetch('/api/download/status').then(r => r.json()).then(d => slskLoggedIn = !!d.logged_in).catch(() => {});
+		fetch('/api/download/status').then(r => r.json()).then(d => slskBlock = d.soulseek || { connected: !!d.logged_in }).catch(() => {});
 
 		// Load each section independently so one failure doesn't block the page
 		api.getStats().then(d => stats = d).catch(() => {});
@@ -211,11 +231,11 @@
 		const params = new URLSearchParams(window.location.search);
 		if (params.get('lastfm_auth') === 'ok') {
 			activeSection = 'lastfm';
-			addToast('Last.fm authenticated successfully!', 'success');
+			addToast('Last.fm is linked', 'success');
 			window.history.replaceState({}, '', '/settings');
 			api.getServices().then(applyServices).catch(() => {});
 		} else if (params.get('lastfm_auth') === 'failed') {
-			addToast('Last.fm authentication failed', 'error');
+			addToast("Couldn't link Last.fm: it did not accept the sign-in", 'error');
 			window.history.replaceState({}, '', '/settings');
 		}
 		return () => window.removeEventListener('hashchange', onHash);
@@ -227,18 +247,18 @@
 		try {
 			updateInfo = await api.checkUpdates();
 		} catch (e) {
-			addToast('Failed to check for updates: ' + e.message, 'error');
+			addToast(`Couldn't check for updates: ${e?.message || 'no answer from the server'}`, 'error');
 		} finally {
 			checkingUpdates = false;
 		}
 	}
 
 	async function restartApp() {
-		if (!confirm('Restart Zonik? The app will be briefly unavailable.')) return;
+		if (!(await confirmAction({ title: 'Restart Zonik?', body: 'Playback, downloads and this page stop for about half a minute while the server restarts.', confirm: 'Restart server' }))) return;
 		restarting = true;
 		try {
 			await api.restart();
-			addToast('Restarting...', 'success');
+			addToast('Restarting', 'success');
 			const reloadCheck = setInterval(async () => {
 				try {
 					await api.getVersion();
@@ -249,8 +269,8 @@
 					// still restarting
 				}
 			}, 3000);
-		} catch {
-			addToast('Restart failed', 'error');
+		} catch (e) {
+			addToast(`Couldn't restart: ${e?.message || 'no answer from the server'}`, 'error');
 			restarting = false;
 		}
 	}
@@ -267,7 +287,7 @@
 			upgradeJobId = data.job_id;
 			pollUpgradeJob();
 		} catch (e) {
-			addToast('Failed to start upgrade: ' + e.message, 'error');
+			addToast(`Couldn't start the upgrade: ${e?.message || 'no answer from the server'}`, 'error');
 			upgrading = false;
 		}
 	}
@@ -284,10 +304,10 @@
 					clearInterval(interval);
 					upgrading = false;
 					if (data.status === 'completed') {
-						addToast('Upgrade completed! Reloading...', 'success');
+						addToast('Upgrade finished. Reloading the page.', 'success');
 						setTimeout(() => window.location.reload(), 5000);
 					} else {
-						addToast('Upgrade failed. Check log for details.', 'error');
+						addToast("Couldn't upgrade. The upgrade log below has the reason.", 'error');
 					}
 				}
 			} catch {
@@ -295,7 +315,7 @@
 				if (failCount > 3) {
 					clearInterval(interval);
 					upgrading = false;
-					addToast('Server is restarting after upgrade...', 'success');
+					addToast('The server is restarting after the upgrade', 'success');
 					const reloadCheck = setInterval(async () => {
 						try {
 							await api.getVersion();
@@ -322,27 +342,28 @@
 			dirty = false;
 			services = await api.getServices();
 		} catch (e) {
-			addToast('Failed to save: ' + e.message, 'error');
+			addToast(`Couldn't save settings: ${e?.message || 'no answer from the server'}`, 'error');
 		} finally {
 			saving = false;
 		}
 	}
 
 	async function testConnection(service) {
-		testResults[service] = { status: 'testing', message: 'Testing...' };
+		testResults[service] = { status: 'testing', message: 'Testing' };
 		testResults = { ...testResults };
 		try {
 			if (service === 'subsonic') {
 				const data = await fetch('/rest/ping?f=json').then(r => r.json());
 				const ok = data['subsonic-response']?.status === 'ok';
-				testResults[service] = { status: ok ? 'ok' : 'error', message: ok ? 'Connected' : 'Failed' };
+				testResults[service] = { status: ok ? 'ok' : 'error', message: ok ? healthStatusLabel('ok') : 'Error: no answer' };
 			} else {
 				if (dirty) await saveServices();
 				const data = await api.testService(service);
-				testResults[service] = { status: data.status, message: data.status === 'ok' ? 'Connected' : data.message || 'Failed' };
+				const word = healthStatusLabel(data.status, data.message);
+				testResults[service] = { status: data.status, message: word === 'Error' && data.message ? `Error: ${data.message}` : word };
 			}
 		} catch (e) {
-			testResults[service] = { status: 'error', message: e.message };
+			testResults[service] = { status: 'error', message: `Error: ${e.message || 'no answer from the server'}` };
 		}
 		testResults = { ...testResults };
 	}
@@ -390,7 +411,7 @@
 			newUser = { username: '', display_name: '', password: '', role: 'user' };
 			await loadUsers();
 		} catch (e) {
-			addToast(e.message || 'Failed to create user', 'error');
+			addToast(`Couldn't create the user: ${e?.message || 'no answer from the server'}`, 'error');
 		}
 	}
 
@@ -401,7 +422,7 @@
 			changingPw = null;
 			pwForm = { new_password: '' };
 		} catch (e) {
-			addToast(e.message || 'Failed to change password', 'error');
+			addToast(`Couldn't reset the password: ${e?.message || 'no answer from the server'}`, 'error');
 		}
 	}
 
@@ -411,40 +432,41 @@
 			await api.updateUser(user.id, patch);
 			await loadUsers();
 		} catch (e) {
-			addToast(e.message || 'Failed to update user', 'error');
+			addToast(`Couldn't update the user: ${e?.message || 'no answer from the server'}`, 'error');
 			await loadUsers();
 		}
 	}
 
 	async function deleteUser(userId) {
-		if (!confirm('Are you sure you want to delete this user?')) return;
+		const u = users.find(x => x.id === userId);
+		if (!(await confirmAction({ title: `Delete ${u?.username ? `"${u.username}"` : 'this user'}?`, body: 'Their sign-in, devices, playlists, favorites and listening history are deleted. The music library is not touched.', confirm: 'Delete user' }))) return;
 		try {
 			await api.deleteUser(userId);
 			addToast('User deleted', 'success');
 			await loadUsers();
 		} catch (e) {
-			addToast(e.message || 'Failed to delete user', 'error');
+			addToast(`Couldn't delete the user: ${e?.message || 'no answer from the server'}`, 'error');
 		}
 	}
 
 	async function generateApiKey(userId) {
 		try {
 			await api.generateApiKey(userId);
-			addToast('API key generated — copy it now', 'success');
+			addToast('API key made. Copy it now.', 'success');
 			await loadUsers();
 		} catch (e) {
-			addToast('Failed to generate API key: ' + e.message, 'error');
+			addToast(`Couldn't make an API key: ${e?.message || 'no answer from the server'}`, 'error');
 		}
 	}
 
 	async function revokeApiKey(userId) {
-		if (!confirm('Revoke this API key? Zonik-mobile will need a new one.')) return;
+		if (!(await confirmAction({ title: 'Revoke this API key?', body: 'Apps using it stop working until they get a new key.', confirm: 'Revoke key' }))) return;
 		try {
 			await api.revokeApiKey(userId);
 			addToast('API key revoked', 'success');
 			await loadUsers();
 		} catch (e) {
-			addToast('Failed to revoke API key: ' + e.message, 'error');
+			addToast(`Couldn't revoke the API key: ${e?.message || 'no answer from the server'}`, 'error');
 		}
 	}
 
@@ -460,17 +482,17 @@
 			if (data.error) { addToast(data.error, 'error'); return; }
 			addToast('Backup created', 'success');
 			backups = await api.getBackups();
-		} catch (e) { addToast('Backup failed', 'error'); }
+		} catch (e) { addToast(`Couldn't back up the database: ${e?.message || 'no answer from the server'}`, 'error'); }
 		finally { creatingBackup = false; }
 	}
 
 	async function restoreBackup(filename) {
-		if (!confirm('Restore this backup? Current data will be backed up first. Services must be restarted after restore.')) return;
+		if (!(await confirmAction({ title: `Restore ${filename}?`, body: 'The current database is backed up first, then replaced by this backup. Restart Zonik afterwards for it to take effect.', confirm: 'Restore backup' }))) return;
 		try {
 			const data = await api.restoreBackup(filename);
 			if (data.error) { addToast(data.error, 'error'); return; }
 			addToast(data.message, 'success');
-		} catch (e) { addToast('Restore failed', 'error'); }
+		} catch (e) { addToast(`Couldn't restore the backup: ${e?.message || 'no answer from the server'}`, 'error'); }
 	}
 
 	let analysisStats = $state(null);
@@ -494,7 +516,7 @@
 				addToast('Authorize on Last.fm, then paste the token below', 'info');
 			}
 		} catch (e) {
-			addToast('Failed to get auth URL', 'error');
+			addToast(`Couldn't start linking Last.fm: ${e?.message || 'no answer from the server'}`, 'error');
 		} finally {
 			lastfmAuthLoading = false;
 		}
@@ -505,14 +527,14 @@
 		try {
 			const data = await api.lastfmCallback(lastfmToken.trim());
 			if (data.error) {
-				addToast(`Last.fm auth failed: ${data.error}`, 'error');
+				addToast(`Couldn't link Last.fm: ${data.error}`, 'error');
 			} else {
 				lastfmSession = { username: data.username || 'Authenticated', authenticated: true };
 				lastfmToken = '';
-				addToast(`Authenticated as ${data.username}`, 'success');
+				addToast(`Linked to Last.fm as ${data.username}`, 'success');
 			}
 		} catch (e) {
-			addToast('Failed to exchange token', 'error');
+			addToast(`Couldn't link Last.fm: ${e?.message || 'no answer from the server'}`, 'error');
 		}
 	}
 </script>
@@ -552,7 +574,7 @@
 
 		<div class="min-w-0">
 		<div id="sec-library" class={activeSection === 'library' ? 'space-y-6' : 'hidden'}>
-		<!-- 1. Library & Storage -->
+		<!-- 1. Library & storage -->
 		<Card padding="p-5">
 			<div class="flex items-center justify-between mb-4">
 				<div class="flex items-center gap-3">
@@ -560,12 +582,12 @@
 						<Music class="w-4 h-4" style="color: var(--color-library)" />
 					</div>
 					<div>
-						<h2 class="text-base font-semibold text-[var(--text-primary)]">Library &amp; Storage</h2>
-						<p class="text-xs text-[var(--text-muted)]">Core media directories, file naming rules, and P2P sharing</p>
+						<h2 class="text-base font-semibold text-[var(--text-primary)]">Library &amp; storage</h2>
+						<p class="text-xs text-[var(--text-muted)]">Folders, file naming and sharing on Soulseek</p>
 					</div>
 				</div>
 				<span class="hidden sm:inline-flex items-center px-2.5 py-1 rounded-md text-xs font-mono bg-[var(--surface-container-high)] text-[var(--text-muted)]">
-					zonik.toml
+					Set in zonik.toml
 				</span>
 			</div>
 
@@ -582,30 +604,30 @@
 
 			<div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
 				<div>
-					<label for="set-download-directory" class="block text-xs text-[var(--text-muted)] mb-1.5 font-mono">Download Directory</label>
+					<label for="set-download-directory" class="block text-xs text-[var(--text-muted)] mb-1.5 font-mono">Download folder</label>
 					<input id="set-download-directory" type="text" bind:value={services.download_dir} oninput={markDirty}
 						placeholder="/music/Downloads" class={inputClass} />
 				</div>
 				<div>
-					<label for="set-cover-art-cache" class="block text-xs text-[var(--text-muted)] mb-1.5 font-mono">Cover Art Cache</label>
+					<label for="set-cover-art-cache" class="block text-xs text-[var(--text-muted)] mb-1.5 font-mono">Cover art cache</label>
 					<input id="set-cover-art-cache" type="text" bind:value={services.cover_cache_dir} oninput={markDirty}
 						placeholder="/opt/zonik/cache/covers" class={inputClass} />
 				</div>
 			</div>
 
 			<div class="mt-3.5">
-				<label for="set-file-naming-scheme" class="block text-xs text-[var(--text-muted)] mb-1.5 font-mono">File Naming Scheme</label>
+				<label for="set-file-naming-scheme" class="block text-xs text-[var(--text-muted)] mb-1.5 font-mono">File naming scheme</label>
 				<input id="set-file-naming-scheme" type="text" bind:value={services.naming_scheme} oninput={markDirty}
 					placeholder={'{artist}/{album}/{track_number} - {title}'} class={inputClass} />
 				<p class="mt-1.5 text-xs text-[var(--text-disabled)]">
-					Variables: <code class="px-1 py-0.5 rounded bg-[var(--surface-container-high)] text-[var(--color-accent-light)]">{'{artist}'}</code>, <code class="px-1 py-0.5 rounded bg-[var(--surface-container-high)] text-[var(--color-accent-light)]">{'{album}'}</code>, <code class="px-1 py-0.5 rounded bg-[var(--surface-container-high)] text-[var(--color-accent-light)]">{'{track_number}'}</code>, <code class="px-1 py-0.5 rounded bg-[var(--surface-container-high)] text-[var(--color-accent-light)]">{'{title}'}</code> — used by Rename &amp; Sort
+					Variables: <code class="px-1 py-0.5 rounded bg-[var(--surface-container-high)] text-[var(--color-accent-light)]">{'{artist}'}</code>, <code class="px-1 py-0.5 rounded bg-[var(--surface-container-high)] text-[var(--color-accent-light)]">{'{album}'}</code>, <code class="px-1 py-0.5 rounded bg-[var(--surface-container-high)] text-[var(--color-accent-light)]">{'{track_number}'}</code>, <code class="px-1 py-0.5 rounded bg-[var(--surface-container-high)] text-[var(--color-accent-light)]">{'{title}'}</code> ; Rename and sort uses it
 				</p>
 			</div>
 
 			<div class="mt-4 pt-4 border-t border-white/[0.04] flex items-center justify-between gap-4">
 				<div>
-					<span class="text-sm font-medium text-[var(--text-primary)]">Share Library on Soulseek</span>
-					<p class="text-xs text-[var(--text-muted)] mt-0.5">Allow Soulseek peers to browse and download from your indexed music library</p>
+					<span class="text-sm font-medium text-[var(--text-primary)]">Share library on Soulseek</span>
+					<p class="text-xs text-[var(--text-muted)] mt-0.5">Let Soulseek users browse and download your music library</p>
 				</div>
 				<Toggle
 					checked={services.slsk_share_library}
@@ -633,7 +655,7 @@
 					{/if}
 				</div>
 				<Button variant="secondary" size="sm" onclick={() => testConnection('soulseek')}>
-					{testBtnLabel('soulseek', 'Test Connection')}
+					{testBtnLabel('soulseek', 'Test connection')}
 				</Button>
 			</div>
 
@@ -659,17 +681,17 @@
 					</div>
 				</div>
 				<div>
-					<label for="set-listen-port" class="block text-xs text-[var(--text-muted)] mb-1">Listen Port</label>
+					<label for="set-listen-port" class="block text-xs text-[var(--text-muted)] mb-1">Listen port</label>
 					<input id="set-listen-port" type="number" bind:value={services.slsk_listen_port} oninput={markDirty}
 						placeholder="2234" class={inputClass} />
 				</div>
 			</div>
 
-			<div class="text-xs text-[var(--text-muted)] font-mono mt-4 mb-2">Download Settings</div>
+			<div class="text-xs text-[var(--text-muted)] font-mono mt-4 mb-2">Download settings</div>
 
 			<div class="grid grid-cols-1 md:grid-cols-3 gap-3">
 				<div>
-					<label for="set-download-queue" class="block text-xs text-[var(--text-muted)] mb-1">Download Queue</label>
+					<label for="set-download-queue" class="block text-xs text-[var(--text-muted)] mb-1">Download queue</label>
 					<select id="set-download-queue" bind:value={services.slsk_max_concurrent_downloads} onchange={markDirty} class={inputClass}>
 						<option value={1}>1 at a time</option>
 						<option value={2}>2 concurrent</option>
@@ -681,7 +703,7 @@
 					</select>
 				</div>
 				<div>
-					<label for="set-sources-per-track" class="block text-xs text-[var(--text-muted)] mb-1">Sources per Track</label>
+					<label for="set-sources-per-track" class="block text-xs text-[var(--text-muted)] mb-1">Sources per track</label>
 					<select id="set-sources-per-track" bind:value={services.slsk_parallel_sources} onchange={markDirty} class={inputClass}>
 						<option value={1}>1 (sequential)</option>
 						<option value={2}>2 sources</option>
@@ -691,7 +713,7 @@
 					</select>
 				</div>
 				<div>
-					<label for="set-source-strategy" class="block text-xs text-[var(--text-muted)] mb-1">Source Strategy</label>
+					<label for="set-source-strategy" class="block text-xs text-[var(--text-muted)] mb-1">Source strategy</label>
 					<select id="set-source-strategy" bind:value={services.slsk_source_strategy} onchange={markDirty} class={inputClass}>
 						<option value="first">First completed</option>
 						<option value="best">Best quality</option>
@@ -716,15 +738,15 @@
 					{/if}
 				</div>
 				<Button variant="secondary" size="sm" onclick={() => testConnection('lastfm')}>
-					{testBtnLabel('lastfm', 'Test Connection')}
+					{testBtnLabel('lastfm', 'Test connection')}
 				</Button>
 			</div>
 
 			<div class="grid grid-cols-1 md:grid-cols-3 gap-3">
 				{#each [
-					{ key: 'lastfm_read', bind: 'lastfm_api_key', label: 'Read API Key', placeholder: 'Last.fm API key' },
-					{ key: 'lastfm_write', bind: 'lastfm_write_api_key', label: 'Write API Key', placeholder: 'Write API key' },
-					{ key: 'lastfm_secret', bind: 'lastfm_write_api_secret', label: 'Write API Secret', placeholder: 'Write API secret' },
+					{ key: 'lastfm_read', bind: 'lastfm_api_key', label: 'Read API key', placeholder: 'Last.fm API key' },
+					{ key: 'lastfm_write', bind: 'lastfm_write_api_key', label: 'Write API key', placeholder: 'Write API key' },
+					{ key: 'lastfm_secret', bind: 'lastfm_write_api_secret', label: 'Write API secret', placeholder: 'Write API secret' },
 				] as field}
 					<div>
 						<label for="set-{field.key}" class="block text-xs text-[var(--text-muted)] mb-1">{field.label}</label>
@@ -748,27 +770,27 @@
 			<div class="text-xs text-[var(--text-muted)] font-mono mt-4 mb-2">Authentication</div>
 			<div class="flex items-center gap-3 flex-wrap">
 				{#if lastfmSession.authenticated}
-					<Badge variant="success">Authenticated as {lastfmSession.username}</Badge>
+					<Badge variant="success">Linked as {lastfmSession.username}</Badge>
 				{:else}
-					<Badge variant="default">Not authenticated — scrobbling & favorites sync disabled</Badge>
+					<Badge variant="default">Not linked, so scrobbling and favorites sync are off</Badge>
 				{/if}
 				<button onclick={startLastfmAuth} disabled={lastfmAuthLoading}
 					class="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-md bg-[var(--surface-container)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-container-high)] transition-colors">
 					<ExternalLink class="w-3 h-3" />
-					{lastfmSession.authenticated ? 'Re-authenticate' : 'Authenticate with Last.fm'}
+					{lastfmSession.authenticated ? 'Link again' : 'Link Last.fm'}
 				</button>
 			</div>
 			{#if !lastfmSession.authenticated}
 				<div class="flex items-center gap-2 mt-2">
-					<input type="text" bind:value={lastfmToken} placeholder="Paste token from Last.fm callback URL"
+					<input type="text" bind:value={lastfmToken} aria-label="Last.fm token" placeholder="Paste the token from the Last.fm redirect address"
 						class="{inputClass} flex-1 text-xs" />
 					<button onclick={submitLastfmToken} disabled={!lastfmToken.trim()}
 						class="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-md bg-green-600/20 text-green-400 hover:bg-green-600/30 transition-colors disabled:opacity-50">
 						<LogIn class="w-3 h-3" />
-						Submit Token
+						Submit token
 					</button>
 				</div>
-				<p class="text-xs text-[var(--text-disabled)] mt-1">Click Authenticate, authorize on Last.fm, then copy the <code>token</code> parameter from the redirect URL and paste it above.</p>
+				<p class="text-xs text-[var(--text-disabled)] mt-1">Select Link Last.fm, allow access on Last.fm, then copy the <code>token</code> part of the address it sends you to and paste it above.</p>
 			{/if}
 
 			<ScheduleLink tasks={['lastfm_sync']} anchor="lastfm" class="mt-4" />
@@ -797,7 +819,7 @@
 				</div>
 				{#if services.lidarr_enabled}
 					<Button variant="secondary" size="sm" onclick={() => testConnection('lidarr')}>
-						{testBtnLabel('lidarr', 'Test Connection')}
+						{testBtnLabel('lidarr', 'Test connection')}
 					</Button>
 				{/if}
 			</div>
@@ -810,7 +832,7 @@
 							placeholder="http://host:8686" class={inputClass} />
 					</div>
 					<div>
-						<label for="set-api-key" class="block text-xs text-[var(--text-muted)] mb-1">API Key</label>
+						<label for="set-api-key" class="block text-xs text-[var(--text-muted)] mb-1">API key</label>
 						<div class="relative">
 							<input id="set-api-key" type={showField.lidarr ? 'text' : 'password'} bind:value={services.lidarr_api_key} oninput={markDirty}
 								placeholder={services.has_lidarr_api_key ? SECRET_SET : 'Lidarr API key'} class="{inputClass} pr-8" />
@@ -826,7 +848,7 @@
 					</div>
 				</div>
 			{:else}
-				<p class="text-sm text-[var(--text-disabled)]">Secondary download source. Enable to configure.</p>
+				<p class="text-sm text-[var(--text-disabled)]">A second download source. Turn it on to set it up.</p>
 			{/if}
 		</Card>
 
@@ -841,16 +863,16 @@
 				</div>
 				<h2 class="text-base font-semibold text-[var(--text-primary)]">Spotify</h2>
 			</div>
-			<p class="text-xs text-[var(--text-muted)] mb-3">For importing Spotify playlists. Get credentials from <a href="https://developer.spotify.com/dashboard" target="_blank" class="text-green-400 hover:underline">Spotify Developer Dashboard</a>.</p>
+			<p class="text-xs text-[var(--text-muted)] mb-3">For importing Spotify playlists. Get the ID and secret from the <a href="https://developer.spotify.com/dashboard" target="_blank" class="text-green-400 hover:underline">Spotify developer dashboard</a>.</p>
 			<div class="grid grid-cols-1 md:grid-cols-2 gap-3">
 				<div>
 					<label for="set-client-id" class="block text-xs text-[var(--text-muted)] mb-1.5">Client ID</label>
-					<input id="set-client-id" type="text" bind:value={services.spotify_client_id} oninput={markDirty} placeholder="Spotify Client ID" class={inputClass} />
+					<input id="set-client-id" type="text" bind:value={services.spotify_client_id} oninput={markDirty} placeholder="Spotify client ID" class={inputClass} />
 				</div>
 				<div>
-					<label for="set-client-secret" class="block text-xs text-[var(--text-muted)] mb-1.5">Client Secret</label>
+					<label for="set-client-secret" class="block text-xs text-[var(--text-muted)] mb-1.5">Client secret</label>
 					<div class="relative">
-						<input id="set-client-secret" type={showField.spotify ? 'text' : 'password'} bind:value={services.spotify_client_secret} oninput={markDirty} placeholder={services.has_spotify_client_secret ? SECRET_SET : 'Spotify Client Secret'} class="{inputClass} pr-8" />
+						<input id="set-client-secret" type={showField.spotify ? 'text' : 'password'} bind:value={services.spotify_client_secret} oninput={markDirty} placeholder={services.has_spotify_client_secret ? SECRET_SET : 'Spotify client secret'} class="{inputClass} pr-8" />
 						<button aria-label="Show value" aria-pressed={!!showField.spotify} type="button" onclick={() => toggleField('spotify')}
 							class="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-disabled)] hover:text-[var(--text-secondary)] transition-colors">
 							{#if showField.spotify}<EyeOff class="w-4 h-4" />{:else}<Eye class="w-4 h-4" />{/if}
@@ -873,7 +895,7 @@
 			</div>
 			<p class="text-xs text-[var(--text-muted)] mb-3">For importing Apple Music playlists. Requires a developer token from Apple.</p>
 			<div>
-				<label for="set-developer-token" class="block text-xs text-[var(--text-muted)] mb-1.5">Developer Token</label>
+				<label for="set-developer-token" class="block text-xs text-[var(--text-muted)] mb-1.5">Developer token</label>
 				<div class="relative">
 					<input id="set-developer-token" type={showField.apple ? 'text' : 'password'} bind:value={services.apple_music_developer_token} oninput={markDirty} placeholder="Apple Music developer JWT" class="{inputClass} pr-8" />
 					<button aria-label="Show value" aria-pressed={!!showField.apple} type="button" onclick={() => toggleField('apple')}
@@ -900,14 +922,13 @@
 					{/if}
 				</div>
 				<Button variant="secondary" size="sm" onclick={() => testConnection('subsonic')}>
-					{testBtnLabel('subsonic', 'Test Connection')}
+					{testBtnLabel('subsonic', 'Test connection')}
 				</Button>
 			</div>
 			<div class="space-y-3 text-sm">
 				{#each [
-					['Server Name', 'Zonik'],
-					['API Version', '1.16.1 (OpenSubsonic)'],
-					['Default User', 'admin / admin'],
+					['Server name', 'Zonik'],
+					['API version', '1.16.1 (OpenSubsonic)'],
 					['Endpoint', '/rest/*'],
 				] as [label, val]}
 					<div class="flex items-center justify-between">
@@ -921,14 +942,14 @@
 		</div>
 
 		<div id="sec-users" class={activeSection === 'users' ? 'space-y-6' : 'hidden'}>
-		<!-- 6. Users & Access -->
+		<!-- 6. Users & access -->
 		<Card padding="p-4">
 			<div class="flex items-center justify-between mb-4">
 				<div class="flex items-center gap-3">
 					<div class="w-8 h-8 rounded-lg flex items-center justify-center" style="background: color-mix(in srgb, var(--color-playlists) 15%, transparent)">
 						<Users class="w-4 h-4" style="color: var(--color-playlists)" />
 					</div>
-					<h2 class="text-base font-semibold text-[var(--text-primary)]">Users & Access</h2>
+					<h2 class="text-base font-semibold text-[var(--text-primary)]">Users &amp; access</h2>
 				</div>
 			</div>
 
@@ -951,7 +972,7 @@
 									<Badge variant="success" size="sm">Active</Badge>
 								{/if}
 								{#if user.has_api_key}
-									<Badge variant="success" size="sm">API Key</Badge>
+									<Badge variant="success" size="sm">API key</Badge>
 								{/if}
 							</div>
 							<div class="flex items-center gap-2 flex-wrap">
@@ -966,40 +987,40 @@
 									<input type="checkbox" checked={!!user.disabled} disabled={isSelf}
 										onchange={(e) => patchUser(user, { disabled: e.currentTarget.checked })} /> Disabled
 								</label>
-								<Button variant="ghost" size="sm" onclick={() => { devicesOpen = devicesOpen === user.id ? null : user.id; }} title="Devices & sessions">
+								<Button variant="ghost" size="sm" onclick={() => { devicesOpen = devicesOpen === user.id ? null : user.id; }} title="Devices and sessions" aria-label="Devices and sessions for {user.username}" aria-expanded={devicesOpen === user.id}>
 									<MonitorSmartphone class="w-3.5 h-3.5" />
 								</Button>
-								<Button variant="ghost" size="sm" onclick={() => { changingPw = changingPw === user.id ? null : user.id; pwForm = { new_password: '' }; }} title="Reset password">
+								<Button variant="ghost" size="sm" onclick={() => { changingPw = changingPw === user.id ? null : user.id; pwForm = { new_password: '' }; }} title="Reset password" aria-label="Reset password for {user.username}" aria-expanded={changingPw === user.id}>
 									<Key class="w-3.5 h-3.5" />
 								</Button>
 								{#if user.has_api_key}
-									<Button variant="ghost" size="sm" onclick={() => copyApiKey(user.subsonic_api_key)} title="Copy API key">
+									<Button variant="ghost" size="sm" onclick={() => copyApiKey(user.subsonic_api_key)} title="Copy API key" aria-label="Copy API key for {user.username}">
 										<Copy class="w-3.5 h-3.5" />
 									</Button>
-									<Button variant="ghost" size="sm" onclick={() => revokeApiKey(user.id)} title="Revoke API key">
+									<Button variant="ghost" size="sm" onclick={() => revokeApiKey(user.id)} title="Revoke API key" aria-label="Revoke API key for {user.username}">
 										<Shield class="w-3.5 h-3.5 text-red-400" />
 									</Button>
 								{:else}
-									<Button variant="ghost" size="sm" onclick={() => generateApiKey(user.id)} title="Generate API key for Zonik-mobile">
+									<Button variant="ghost" size="sm" onclick={() => generateApiKey(user.id)} title="Make an API key for the phone app" aria-label="Make an API key for {user.username}">
 										<Shield class="w-3.5 h-3.5" />
 									</Button>
 								{/if}
 								{#if !isSelf}
-									<Button variant="ghost" size="sm" onclick={() => deleteUser(user.id)} title="Delete user">
+									<Button variant="ghost" size="sm" onclick={() => deleteUser(user.id)} title="Delete user" aria-label="Delete {user.username}">
 										<Trash2 class="w-3.5 h-3.5 text-red-400" />
 									</Button>
 								{/if}
 							</div>
 						</div>
 						<p class="mt-1 text-[11px] text-[var(--text-disabled)]">
-							Last login: {user.last_login_at ? `${formatRelativeTime(user.last_login_at)} (${formatDateTime(user.last_login_at)})` : 'never'}
+							Last signed in: {user.last_login_at ? `${formatRelativeTime(user.last_login_at)} (${formatDateTime(user.last_login_at)})` : 'never'}
 						</p>
 						{#if user.has_api_key}
 							<div class="mt-1.5 flex items-center gap-2">
 								<code class="text-xs font-code text-[var(--text-muted)] bg-[var(--bg-primary)] px-2 py-0.5 rounded">
 									{showField['apikey_' + user.id] ? user.subsonic_api_key : '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022'}
 								</code>
-								<button aria-label="Show value" aria-pressed={!!showField['apikey_' + user.id]} class="text-[var(--text-disabled)] hover:text-[var(--text-muted)]" onclick={() => toggleField('apikey_' + user.id)}>
+								<button aria-label="Show API key" aria-pressed={!!showField['apikey_' + user.id]} class="text-[var(--text-disabled)] hover:text-[var(--text-muted)]" onclick={() => toggleField('apikey_' + user.id)}>
 									{#if showField['apikey_' + user.id]}
 										<EyeOff class="w-3 h-3" />
 									{:else}
@@ -1014,26 +1035,26 @@
 					{/if}
 					{#if changingPw === user.id}
 						<div class="ml-3 flex gap-2 animate-fade-slide-in">
-							<input type="password" placeholder="New password for {user.username} (min 8)" bind:value={pwForm.new_password} class={inputClass + ' flex-1'} />
+							<input type="password" aria-label="New password for {user.username}" placeholder="New password for {user.username} (at least 8 characters)" bind:value={pwForm.new_password} class={inputClass + ' flex-1'} />
 							<Button variant="primary" size="sm" disabled={pwForm.new_password.length < 8} onclick={() => changePassword(user.id)}>Reset</Button>
 						</div>
 					{/if}
 				{/each}
 			</div>
 
-			<!-- Add User -->
+			<!-- Add user -->
 			<div class="mt-4 pt-4 ">
 				<div class="flex gap-2 flex-wrap">
-					<input type="text" placeholder="Username" bind:value={newUser.username} class={inputClass + ' flex-1 min-w-[8rem]'} />
-					<input type="text" placeholder="Display name (optional)" bind:value={newUser.display_name} class={inputClass + ' flex-1 min-w-[8rem]'} />
-					<input type="password" placeholder="Password" bind:value={newUser.password} class={inputClass + ' flex-1 min-w-[8rem]'} />
+					<input type="text" aria-label="Username" placeholder="Username" bind:value={newUser.username} class={inputClass + ' flex-1 min-w-[8rem]'} />
+					<input type="text" aria-label="Display name (optional)" placeholder="Display name (optional)" bind:value={newUser.display_name} class={inputClass + ' flex-1 min-w-[8rem]'} />
+					<input type="password" aria-label="Password" placeholder="Password" bind:value={newUser.password} class={inputClass + ' flex-1 min-w-[8rem]'} />
 					<select aria-label="Role" bind:value={newUser.role} class="{inputClass} !w-auto">
 						<option value="user">User</option>
 						<option value="admin">Admin</option>
 					</select>
 					<Button variant="primary" size="sm" disabled={!newUser.username || !newUser.password} onclick={addUser}>
 						<Plus class="w-3.5 h-3.5" />
-						Add
+						Add user
 					</Button>
 				</div>
 			</div>
@@ -1042,26 +1063,26 @@
 		</div>
 
 		<div id="sec-ai" class={activeSection === 'ai' ? 'space-y-6' : 'hidden'}>
-		<!-- 7. AI Assistant -->
+		<!-- 7. AI assistant -->
 		<Card padding="p-4">
 			<div class="flex items-center justify-between mb-4">
 				<div class="flex items-center gap-3">
 					<div class="w-8 h-8 rounded-lg flex items-center justify-center" style="background: color-mix(in srgb, var(--color-discover) 15%, transparent)">
 						<Sparkles class="w-4 h-4" style="color: var(--color-discover)" />
 					</div>
-					<h2 class="text-base font-semibold text-[var(--text-primary)]">AI Assistant</h2>
+					<h2 class="text-base font-semibold text-[var(--text-primary)]">AI assistant</h2>
 					{#if testDotColor('claude')}
 						<span class="w-2 h-2 rounded-full {testDotColor('claude')}"></span>
 					{/if}
 				</div>
 				<Button variant="secondary" size="sm" onclick={() => testConnection('claude')}>
-					{testBtnLabel('claude', 'Test Connection')}
+					{testBtnLabel('claude', 'Test connection')}
 				</Button>
 			</div>
 			<div class="space-y-3">
 				<div class="grid grid-cols-1 md:grid-cols-2 gap-3">
 					<div>
-						<label for="set-claude-api-key" class="block text-xs text-[var(--text-muted)] mb-1">Claude API Key</label>
+						<label for="set-claude-api-key" class="block text-xs text-[var(--text-muted)] mb-1">Claude API key</label>
 						<div class="relative">
 							<input id="set-claude-api-key" type={showField.claude_api_key ? 'text' : 'password'} bind:value={services.claude_api_key}
 								oninput={() => dirty = true}
@@ -1097,7 +1118,7 @@
 				<!-- Usage stats -->
 				{#if aiUsage && aiUsage.requests > 0}
 					<div class="flex items-center gap-4 text-xs text-[var(--text-muted)] bg-[var(--surface-container)] rounded-lg px-3 py-2">
-						<span>Session: <span class="text-[var(--text-secondary)] font-mono">{aiUsage.requests}</span> requests</span>
+						<span>Since the last restart: <span class="text-[var(--text-secondary)] font-mono">{aiUsage.requests}</span> requests</span>
 						<span><span class="text-[var(--text-secondary)] font-mono">{(aiUsage.input_tokens + aiUsage.output_tokens).toLocaleString()}</span> tokens</span>
 						<span>~<span class="text-[var(--text-secondary)] font-mono">${aiUsage.estimated_cost_usd}</span></span>
 						{#if aiUsage.errors > 0}
@@ -1107,19 +1128,19 @@
 				{/if}
 
 				<!-- Feature toggles -->
-				<div class="text-xs text-[var(--text-muted)] font-mono mt-4 mb-2">AI Features</div>
+				<div class="text-xs text-[var(--text-muted)] font-mono mt-4 mb-2">AI features</div>
 				<div class="grid grid-cols-1 md:grid-cols-2 gap-2">
 					{#each [
-						{ key: 'ai_reranking', label: 'AI Re-ranking', desc: 'Claude re-ranks recommendations' },
-						{ key: 'ai_search', label: 'Natural Language Search', desc: 'Search with plain English' },
-						{ key: 'ai_playlist_gen', label: 'AI Playlist Generation', desc: 'Generate playlists from prompts' },
-						{ key: 'ai_explanations', label: 'Why? Explanations', desc: 'Deep recommendation explanations' },
-						{ key: 'ai_auto_tagging', label: 'Auto-Tagging', desc: 'AI genre tag suggestions' },
-						{ key: 'ai_mood_tags', label: 'Mood Tags', desc: 'CLAP-based mood labeling' },
-						{ key: 'ai_insights', label: 'Listening Insights', desc: 'Weekly AI listening summary' },
-						{ key: 'ai_duplicate_resolver', label: 'Duplicate Resolver', desc: 'AI picks best duplicate' },
-						{ key: 'ai_download_advisor', label: 'Download Advisor', desc: 'AI ranks search results' },
-						{ key: 'ai_playlist_curator', label: 'Playlist Curator', desc: 'AI ranks discovered playlists' },
+						{ key: 'ai_reranking', label: 'AI re-ranking', desc: 'Claude re-orders recommendations' },
+						{ key: 'ai_search', label: 'Plain-language search', desc: 'Search in your own words' },
+						{ key: 'ai_playlist_gen', label: 'AI playlists', desc: 'Make playlists from a description' },
+						{ key: 'ai_explanations', label: 'Why this? explanations', desc: 'Explains each recommendation' },
+						{ key: 'ai_auto_tagging', label: 'Genre suggestions', desc: 'Suggests genre tags' },
+						{ key: 'ai_mood_tags', label: 'Mood tags', desc: 'Labels moods with the sound-alike model' },
+						{ key: 'ai_insights', label: 'Listening insights', desc: 'A weekly summary of your listening' },
+						{ key: 'ai_duplicate_resolver', label: 'Duplicate picker', desc: 'Picks the best copy of a duplicate' },
+						{ key: 'ai_download_advisor', label: 'Download advisor', desc: 'Ranks Soulseek search results' },
+						{ key: 'ai_playlist_curator', label: 'Playlist curator', desc: 'Ranks the playlists Discover finds' },
 					] as toggle}
 						<div class="flex items-center justify-between py-1.5 px-2.5 rounded-md bg-[var(--surface-container)]">
 							<div class="min-w-0">
@@ -1137,7 +1158,7 @@
 						</div>
 					{/each}
 				</div>
-				<p class="text-xs text-[var(--text-disabled)]">Features require a Claude API key. Mood Tags uses CLAP locally (zero API cost) with optional Claude enhancement.</p>
+				<p class="text-xs text-[var(--text-disabled)]">These need a Claude API key, except Mood tags: it runs a sound-alike audio model on this server at no API cost, and uses Claude only to refine its labels.</p>
 			</div>
 		</Card>
 
@@ -1150,9 +1171,10 @@
 					<Shuffle class="w-4 h-4" style="color: var(--color-library)" />
 				</div>
 				<h2 class="text-base font-semibold text-[var(--text-primary)]">Shuffle Mix</h2>
+				<span class="ml-auto text-xs font-semibold text-[var(--good)]">Saves automatically</span>
 			</div>
 			<p class="text-xs text-[var(--text-disabled)] mb-4">
-				How random mixes are picked — Shuffle Mix, genre mixes and anything else that asks for random songs, on every app.
+				How random mixes are picked: Shuffle Mix, genre mixes and anything else that asks for random songs, on every app.
 				Changes save straight away and are the same settings as in the phone app.
 				{#if shuffle?.library}
 					Library: {shuffle.library.tracks.toLocaleString()} tracks, {shuffle.library.never_played.toLocaleString()} never played,
@@ -1160,7 +1182,7 @@
 				{/if}
 			</p>
 			{#if !shuffle}
-				<p class="text-sm text-[var(--text-muted)]">Loading…</p>
+				<Skeleton variant="list-item" count={3} tone="high" />
 			{:else}
 				{#snippet pick(key, label, hint)}
 					<div>
@@ -1191,14 +1213,14 @@
 		</div>
 
 		<div id="sec-analysis" class={activeSection === 'analysis' ? 'space-y-6' : 'hidden'}>
-		<!-- 8. Audio Analysis -->
+		<!-- 8. Audio analysis -->
 		<Card padding="p-4">
 			<div class="flex items-center justify-between mb-4">
 				<div class="flex items-center gap-3">
 					<div class="w-8 h-8 rounded-lg flex items-center justify-center" style="background: color-mix(in srgb, var(--color-analysis) 15%, transparent)">
 						<AudioWaveform class="w-4 h-4" style="color: var(--color-analysis)" />
 					</div>
-					<h2 class="text-base font-semibold text-[var(--text-primary)]">Audio Analysis</h2>
+					<h2 class="text-base font-semibold text-[var(--text-primary)]">Audio analysis</h2>
 				</div>
 			</div>
 
@@ -1211,7 +1233,7 @@
 					</div>
 					<div class="px-3 py-2 rounded-lg bg-[var(--surface-container)]">
 						<p class="text-lg font-bold text-[var(--text-primary)]">{analysisStats.total_tracks?.toLocaleString() || 0}</p>
-						<p class="text-xs text-[var(--text-muted)]">Total Tracks</p>
+						<p class="text-xs text-[var(--text-muted)]">Total tracks</p>
 					</div>
 					<div class="px-3 py-2 rounded-lg bg-[var(--surface-container)]">
 						<p class="text-lg font-bold text-[var(--text-primary)]">{analysisStats.total_tracks ? Math.round((analysisStats.analyzed / analysisStats.total_tracks) * 100) : 0}%</p>
@@ -1229,7 +1251,7 @@
 				{/if}
 			{/if}
 
-			<p class="text-xs text-[var(--text-muted)] mb-4">Essentia audio analysis extracts BPM, key, energy, danceability, and loudness from each track. Used by Music Map, vibe search, and AI recommendations.</p>
+			<p class="text-xs text-[var(--text-muted)] mb-4">Audio analysis (Essentia) measures each track's BPM, key, energy, danceability and loudness. Music Map, sound-alike search and AI recommendations use it.</p>
 
 			<ScheduleLink tasks={['audio_analysis', 'vibe_embeddings']} anchor="analysis" />
 		</Card>
@@ -1248,7 +1270,7 @@
 				</div>
 				<Button variant="secondary" size="sm" loading={creatingBackup} onclick={createBackup}>
 					<Database class="w-3.5 h-3.5" />
-					Create Backup
+					Back up now
 				</Button>
 			</div>
 			{#if backups.length}
@@ -1258,25 +1280,25 @@
 							<div class="flex flex-col">
 								<span class="font-code text-xs text-[var(--text-body)]">{backup.filename}</span>
 								<span class="text-xs text-[var(--text-muted)]">
-									{formatDateTime(backup.created_at)} &middot; {(backup.size / 1024 / 1024).toFixed(1)} MB
+									{formatDateTime(backup.created_at)}, {(backup.size / 1024 / 1024).toFixed(1)} MB
 								</span>
 							</div>
 							<button onclick={() => restoreBackup(backup.filename)}
-								class="text-[var(--text-muted)] hover:text-amber-400 transition-colors" title="Restore this backup">
+								class="text-[var(--text-muted)] hover:text-amber-400 transition-colors" title="Restore this backup" aria-label="Restore {backup.filename}">
 								<RotateCcw class="w-4 h-4" />
 							</button>
 						</div>
 					{/each}
 				</div>
 			{:else}
-				<p class="text-sm text-[var(--text-muted)]">No backups yet. Create one to protect your data.</p>
+				<p class="text-sm text-[var(--text-muted)]">No backups yet. Back up now to keep a copy of the database.</p>
 			{/if}
 		</Card>
 
 		</div>
 
 		<div id="sec-about" class={activeSection === 'about' ? 'space-y-6' : 'hidden'}>
-		<!-- 8. About & Updates -->
+		<!-- 8. About & updates -->
 		<Card padding="p-4">
 			<div class="flex items-center justify-between mb-4">
 				<div class="flex items-center gap-3">
@@ -1284,23 +1306,23 @@
 						<Info class="w-4 h-4" style="color: var(--color-settings)" />
 					</div>
 					<div>
-						<h2 class="text-base font-semibold text-[var(--text-primary)]">About & Updates</h2>
+						<h2 class="text-base font-semibold text-[var(--text-primary)]">About &amp; updates</h2>
 						{#if versionInfo}
 							<p class="text-xs text-[var(--text-muted)] mt-0.5">{realVersion(versionInfo.version) ? `Zonik v${versionInfo.version}` : 'Version not recorded'}{#if realVersion(versionInfo.commit) || /^[0-9a-f]{7,}$/.test(versionInfo.commit || '')} <span class="font-code">({versionInfo.commit})</span>{/if}</p>
 						{/if}
 					</div>
 				</div>
 				{#if updateInfo?.update_available}
-					<Badge variant="warning">Update Available</Badge>
+					<Badge variant="warning">Update available</Badge>
 				{:else if updateInfo && !updateInfo.error}
-					<Badge variant="success">Up to Date</Badge>
+					<Badge variant="success">Up to date</Badge>
 				{/if}
 			</div>
 
 			<div class="space-y-4">
 				{#if versionInfo}
 					<div class="flex items-center justify-between text-sm">
-						<span class="text-[var(--text-secondary)]">Current Version</span>
+						<span class="text-[var(--text-secondary)]">Current version</span>
 						<span class="text-xs text-[var(--text-body)]">{realVersion(versionInfo.version) ? `v${versionInfo.version}` : 'Not recorded'}{#if /^[0-9a-f]{7,}$/.test(versionInfo.commit || '')} <span class="font-code">({versionInfo.commit})</span>{/if}</span>
 					</div>
 				{/if}
@@ -1309,11 +1331,11 @@
 					<div class="flex gap-2">
 						<Button variant="secondary" size="sm" loading={checkingUpdates} onclick={checkForUpdates}>
 							<RefreshCw class="w-3.5 h-3.5" />
-							Check for Updates
+							Check for updates
 						</Button>
 						{#if updateInfo?.update_available}
 							<Button variant="primary" size="sm" onclick={triggerUpgrade}>
-								Upgrade Now
+								Upgrade now
 							</Button>
 						{/if}
 						<Button variant="ghost" size="sm" loading={restarting} onclick={restartApp}>
@@ -1354,7 +1376,7 @@
 					<div class="space-y-3">
 						<div>
 							<div class="flex justify-between text-xs mb-1">
-								<span class="text-blue-400">Upgrading...</span>
+								<span class="text-blue-400">Upgrading</span>
 								<span class="text-[var(--text-muted)] font-mono">{upgradeJob?.progress || 0}/5</span>
 							</div>
 							<div class="w-full bg-[var(--border-interactive)] rounded-full h-2">
@@ -1378,9 +1400,9 @@
 						{/if}
 
 						{#if upgradeJob?.status === 'completed'}
-							<p class="text-sm text-emerald-400">Upgrade completed! Page will reload shortly...</p>
+							<p class="text-sm text-emerald-400">Upgrade finished. The page reloads in a few seconds.</p>
 						{:else if upgradeJob?.status === 'failed'}
-							<p class="text-sm text-red-400">Upgrade failed. Review the log above for details.</p>
+							<p class="text-sm text-red-400">Couldn't upgrade. The log above has the reason.</p>
 						{/if}
 					</div>
 				{/if}
@@ -1390,12 +1412,12 @@
 					<a href="/pair"
 						class="flex items-center gap-2 px-3 py-2 rounded-lg bg-[var(--surface-container)] hover:bg-[var(--surface-container-high)] transition-colors text-sm text-[var(--text-secondary)]">
 						<Tv class="w-4 h-4 text-[var(--color-primary)]" />
-						Pair a Device
+						Pair a device
 					</a>
 					<a href="/app" target="_blank"
 						class="flex items-center gap-2 px-3 py-2 rounded-lg bg-[var(--surface-container)] hover:bg-[var(--surface-container-high)] transition-colors text-sm text-[var(--text-secondary)]">
 						<Smartphone class="w-4 h-4 text-[var(--color-discover)]" />
-						Download Mobile App
+						Download the phone app
 					</a>
 				</div>
 			</div>
@@ -1405,13 +1427,15 @@
 	</div>
 </div>
 
+<svelte:window {onbeforeunload} />
+
 <!-- Sticky save bar -->
 {#if dirty}
-	<div class="sticky bottom-0 left-0 right-0 bg-[var(--surface-base)]/95 backdrop-blur px-4 py-3 flex items-center justify-between z-10">
-		<span class="text-xs text-[var(--text-muted)]">Unsaved changes — they apply across all sections</span>
+	<div class="sticky bottom-0 left-0 right-0 bg-[var(--surface-2)] border-t border-[var(--grid)] px-4 py-3 flex items-center justify-between gap-3 z-10">
+		<span class="text-sm text-[var(--ink-2)]">Unsaved changes. Save applies them in every section.</span>
 		<div class="flex items-center gap-2">
 			<Button variant="secondary" size="sm" disabled={saving} onclick={discardChanges}>Discard</Button>
-			<Button variant="primary" size="sm" loading={saving} onclick={saveServices}>Save Changes</Button>
+			<Button variant="primary" size="sm" loading={saving} onclick={saveServices}>Save changes</Button>
 		</div>
 	</div>
 {/if}

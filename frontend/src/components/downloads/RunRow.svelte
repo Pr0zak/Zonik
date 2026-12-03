@@ -60,7 +60,7 @@
 		const words = formatDurationWords(secs);
 		return secs < 3600 ? `${Math.round(secs / 60)} m` : words;
 	});
-	let meta = $derived([plural(tracks, 'track'), duration].filter(Boolean).join(' · '));
+	let meta = $derived([plural(tracks, 'track'), duration].filter(Boolean).join(', '));
 	let chips = $derived(
 		[
 			[n(c.new), (k) => `${k} added`, 'success'],

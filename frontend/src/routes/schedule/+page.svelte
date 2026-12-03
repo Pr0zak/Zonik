@@ -1,7 +1,8 @@
 <script>
+	import ErrorState from '../../components/ui/ErrorState.svelte';
 	import { onMount } from 'svelte';
 	import { page } from '$app/stores';
-	import { Clock, Music, AudioWaveform, Compass, ListMusic, Radio, Trash2, ArrowRight, RotateCw } from 'lucide-svelte';
+	import { Clock, Music, AudioWaveform, Compass, ListMusic, Radio, Trash2, RotateCw } from 'lucide-svelte';
 	import PageHeader from '../../components/ui/PageHeader.svelte';
 	import Card from '../../components/ui/Card.svelte';
 	import Skeleton from '../../components/ui/Skeleton.svelte';
@@ -157,7 +158,7 @@
 								class="w-16 bg-[var(--surface-lowest)] ghost-border rounded px-2 py-1 text-xs text-[var(--text-body)] text-center" />
 						</label>
 					{/if}
-					<label class="flex items-center gap-1.5" title="Needs a Claude API key (Settings → AI assistant). About $0.01-0.03 per run.">
+					<label class="flex items-center gap-1.5" title="Needs a Claude API key (in Settings, under AI assistant). About $0.01-0.03 per run.">
 						<input type="checkbox"
 							checked={t.config?.use_claude ?? true}
 							onchange={(e) => updateSchedConfig(name, { use_claude: e.target.checked })} />
@@ -187,11 +188,7 @@
 	{#if loading}
 		<Skeleton variant="card" count={4} class="space-y-4" />
 	{:else if loadError}
-		<Card padding="p-6">
-			<p class="text-sm text-[var(--text-primary)] mb-1">Couldn't load the schedule.</p>
-			<p class="text-xs text-[var(--text-muted)] mb-3">The server didn't answer. Check that it's running, then try again.</p>
-			<Button size="sm" onclick={load}><RotateCw class="w-3.5 h-3.5" /> Try again</Button>
-		</Card>
+		<ErrorState title="Couldn't load the schedule" onretry={load} />
 	{:else if total}
 		<div class="space-y-4">
 			{#each GROUPS as group (group.id)}
@@ -206,7 +203,7 @@
 								</div>
 								<h2 class="text-sm font-semibold text-[var(--text-primary)] flex-1">{group.label}</h2>
 								<a href={group.href} class="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 rounded">
-									Open {group.link || group.label} <ArrowRight class="w-3 h-3" />
+									Open {group.link || group.label}
 								</a>
 							</div>
 							<div class="divide-y divide-white/[0.04]">

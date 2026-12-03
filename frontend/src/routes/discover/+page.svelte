@@ -2,7 +2,7 @@
 	import ScheduleLink from '../../components/ui/ScheduleLink.svelte';
 	import { onMount, onDestroy } from 'svelte';
 	import { addToast, discoverTrackStatus } from '$lib/stores.js';
-	import { parseUTC, formatRelativeTime } from '$lib/utils.js';
+	import { parseUTC, formatRelativeTime, jobTypeLabel } from '$lib/utils.js';
 	import { Download, TrendingUp, Users, Music, Check, X, Loader2, RefreshCw, ListMusic, Search, Clock, ArrowUp, ArrowDown, Sparkles, ThumbsUp, ThumbsDown, Info, ChevronDown, ChevronUp, Play, Pause, Disc3, HelpCircle, ExternalLink } from 'lucide-svelte';
 	import { api } from '$lib/api.js';
 	import { createScheduleHelpers } from '$lib/schedule.js';
@@ -187,7 +187,7 @@
 	// Three places to look: what Zonik picked for you, what's new, and sources to dig through.
 	// Each section remembers its last sub-tab.
 	const sections = [
-		{ key: 'foryou', label: 'For You', icon: Sparkles, tabs: [] },
+		{ key: 'foryou', label: 'For you', icon: Sparkles, tabs: [] },
 		{ key: 'releases', label: 'Releases', icon: Rocket, tabs: [
 			{ key: 'newreleases', label: 'New releases', icon: Rocket },
 			{ key: 'weeklyradar', label: 'Weekly radar', icon: Radar },
@@ -338,7 +338,7 @@
 			await syncDownloadStatuses(searchResults);
 			if (!searchResults.length) addToast('No results found on Last.fm', 'warning');
 		} catch (e) {
-			addToast('Search failed', 'error');
+			addToast(`Couldn't search Last.fm: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			searchLoading = false;
 		}
@@ -417,7 +417,7 @@
 			topLastScanned = new Date().toISOString();
 			await syncDownloadStatuses(topTracks);
 		} catch (e) {
-			addToast('Failed to load top tracks', 'error');
+			addToast(`Couldn't load top tracks: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			topLoading = false;
 		}
@@ -431,7 +431,7 @@
 			similarLastScanned = new Date().toISOString();
 			await syncDownloadStatuses(similarTracks);
 		} catch (e) {
-			addToast('Failed to load similar tracks', 'error');
+			addToast(`Couldn't load similar tracks: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			similarLoading = false;
 		}
@@ -443,7 +443,7 @@
 			const data = await fetch('/api/discovery/similar-artists?limit=30').then(r => r.json());
 			similarArtists = data.artists || [];
 		} catch (e) {
-			addToast('Failed to load similar artists', 'error');
+			addToast(`Couldn't load similar artists: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			artistsLoading = false;
 		}
@@ -482,7 +482,7 @@
 				}
 			}
 		} catch (e) {
-			addToast('Failed to load remix suggestions', 'error');
+			addToast(`Couldn't load remix suggestions: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			remixLoading = false;
 		}
@@ -598,7 +598,7 @@
 			if (data.job_id) {
 				pollSchedJob(name, data.job_id);
 			}
-		} catch { addToast('Failed to run task', 'error'); schedRunning[name] = false; }
+		} catch (e) { addToast(`Couldn't run the task: ${e.message || 'no answer from the server'}`, 'error'); schedRunning[name] = false; }
 	}
 
 	// Shared job polling — batches all pending job IDs into a single timer
@@ -648,16 +648,15 @@
 	}
 
 	async function pollSchedJob(name, jobId) {
-		const taskLabels = { lastfm_top_tracks: 'Top Charts', discover_similar: 'Similar Tracks', discover_artists: 'Similar Artists', recommendation_refresh: 'AI Recommendations' };
 		startPollingJob(jobId, name, {
 			onComplete: async () => {
-				addToast(`${taskLabels[name] || name} completed`, 'success');
+				addToast(`${jobTypeLabel(name)} finished`, 'success');
 				if (name === 'lastfm_top_tracks') scanTopTracks();
 				else if (name === 'discover_similar') scanSimilarTracks();
 				else if (name === 'discover_artists') scanSimilarArtists();
 				else if (name === 'recommendation_refresh') loadRecommendations();
 			},
-			onFail: () => addToast('Task failed', 'error'),
+			onFail: () => addToast(`${jobTypeLabel(name)} failed. Logs has the reason.`, 'error'),
 		});
 	}
 
@@ -676,7 +675,7 @@
 			tasteProfile = profileData.exists ? profileData : null;
 			recStats = statsData;
 		} catch (e) {
-			addToast('Failed to load recommendations', 'error');
+			addToast(`Couldn't load recommendations: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			recLoading = false;
 		}
@@ -691,19 +690,19 @@
 				startPollingJob(data.job_id, null, {
 					onComplete: async () => {
 						recRefreshing = false;
-						addToast('Recommendations ready!', 'success');
+						addToast('Recommendations ready', 'success');
 						await loadRecommendations();
 					},
 					onFail: () => {
 						recRefreshing = false;
-						addToast('Recommendation refresh failed', 'error');
+						addToast("Couldn't refresh recommendations: the job failed. Logs has the reason.", 'error');
 					},
 				});
 			} else {
 				recRefreshing = false;
 			}
-		} catch {
-			addToast('Failed to start refresh', 'error');
+		} catch (e) {
+			addToast(`Couldn't start the refresh: ${e.message || 'no answer from the server'}`, 'error');
 			recRefreshing = false;
 		}
 	}
@@ -717,19 +716,19 @@
 				startPollingJob(data.job_id, null, {
 					onComplete: async () => {
 						aiRefreshing = false;
-						addToast('AI recommendations ready!', 'success');
+						addToast('AI recommendations ready', 'success');
 						await loadRecommendations();
 					},
 					onFail: () => {
 						aiRefreshing = false;
-						addToast('AI recommendation refresh failed', 'error');
+						addToast("Couldn't refresh AI recommendations: the job failed. Logs has the reason.", 'error');
 					},
 				});
 			} else {
 				aiRefreshing = false;
 			}
-		} catch {
-			addToast('Failed to start AI refresh', 'error');
+		} catch (e) {
+			addToast(`Couldn't start the AI refresh: ${e.message || 'no answer from the server'}`, 'error');
 			aiRefreshing = false;
 		}
 	}
@@ -744,8 +743,8 @@
 					r.id === rec.id ? { ...r, feedback: 'thumbs_up', status: 'accepted' } : r
 				);
 			}
-		} catch {
-			addToast('Failed to submit feedback', 'error');
+		} catch (e) {
+			addToast(`Couldn't send your feedback: ${e.message || 'no answer from the server'}`, 'error');
 		}
 	}
 
@@ -764,8 +763,8 @@
 			} else {
 				addToast(data.error || 'No recommendations to download', 'warning');
 			}
-		} catch {
-			addToast('Bulk download failed', 'error');
+		} catch (e) {
+			addToast(`Couldn't start the downloads: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			setTimeout(() => bulkDownloading = false, 3000);
 		}
@@ -875,7 +874,7 @@
 		<div class="flex gap-3 mb-4">
 			<div class="flex-1 relative">
 				<Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-disabled)]" />
-				<input type="text" placeholder="Search Last.fm for tracks or artists..." bind:value={searchQuery}
+				<input type="text" placeholder="Search Last.fm for tracks or artists…" aria-label="Search Last.fm for tracks or artists" bind:value={searchQuery}
 					onkeydown={(e) => e.key === 'Enter' && discoverSearch()}
 					class="w-full bg-[var(--surface-base)] ghost-border rounded-lg pl-10 pr-4 py-2.5 text-sm text-[var(--text-body)]
 						placeholder-[var(--text-disabled)] focus:outline-none focus:ring-1 focus:border-[var(--color-discover)]/50 focus:ring-[var(--color-discover)]/20" />
@@ -911,7 +910,7 @@
 							<div class="text-xs text-[var(--text-muted)] font-mono hidden sm:block">
 								{tracks.length} total
 								{#if lastScanned}
-									<span class="mx-1">&middot;</span> scanned {formatAge(lastScanned)}
+									, checked {formatAge(lastScanned)}
 								{/if}
 							</div>
 							{#if activeTab === 'search'}
@@ -949,20 +948,20 @@
 			<!-- Taste Profile Summary -->
 			{#if tasteProfile}
 				<Card padding="p-4" class="mb-4">
-					<button onclick={() => profileExpanded = !profileExpanded}
+					<button onclick={() => profileExpanded = !profileExpanded} aria-expanded={profileExpanded}
 						class="w-full flex items-center justify-between">
 						<div class="flex items-center gap-3">
 							<div class="w-7 h-7 rounded-lg flex items-center justify-center bg-[var(--color-discover)]/15">
 								<Sparkles class="w-3.5 h-3.5 text-[var(--color-discover)]" />
 							</div>
-							<span class="text-sm font-semibold text-[var(--text-primary)]">Your Taste Profile</span>
+							<span class="text-sm font-semibold text-[var(--text-primary)]">Your taste profile</span>
 							{#if recProfileComputedAt}
 								<span class="text-xs text-[var(--text-muted)] font-mono">{formatAge(recProfileComputedAt)}</span>
 							{/if}
 						</div>
 						<div class="flex items-center gap-2">
 							<span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-xs font-mono bg-[var(--surface-container-high)] text-[var(--text-secondary)]">
-								{tasteProfile.track_count.toLocaleString()} tracks · {tasteProfile.favorite_count.toLocaleString()} ★
+								{tasteProfile.track_count.toLocaleString()} tracks, {tasteProfile.favorite_count.toLocaleString()} favorites
 							</span>
 							{#if profileExpanded}
 								<ChevronUp class="w-4 h-4 text-[var(--text-muted)]" />
@@ -975,7 +974,7 @@
 						<div class="mt-3 pt-3  grid grid-cols-1 md:grid-cols-3 gap-4">
 							<!-- Genres -->
 							<div>
-								<span class="text-xs text-[var(--text-muted)] font-medium">Top Genres</span>
+								<span class="text-xs text-[var(--text-muted)] font-medium">Top genres</span>
 								<div class="mt-2 space-y-1">
 									{#each Object.entries(tasteProfile.genre_distribution || {}).slice(0, 8) as [genre, pct]}
 										<div class="flex items-center gap-2">
@@ -990,7 +989,7 @@
 							</div>
 							<!-- Top Artists -->
 							<div>
-								<span class="text-xs text-[var(--text-muted)] font-medium">Top Artists</span>
+								<span class="text-xs text-[var(--text-muted)] font-medium">Top artists</span>
 								<div class="mt-2 space-y-1">
 									{#each (tasteProfile.top_artists || []).slice(0, 8) as artist}
 										<div class="flex items-center justify-between">
@@ -1002,23 +1001,23 @@
 							</div>
 							<!-- Audio Stats -->
 							<div>
-								<span class="text-xs text-[var(--text-muted)] font-medium">Audio Profile</span>
+								<span class="text-xs text-[var(--text-muted)] font-medium">Audio profile</span>
 								<div class="mt-2 space-y-2">
 									{#if tasteProfile.audio?.avg_bpm}
 										<div class="flex justify-between text-xs">
-											<span class="text-[var(--text-secondary)]">Avg BPM</span>
+											<span class="text-[var(--text-secondary)]">Average BPM</span>
 											<span class="text-[var(--text-primary)] font-mono">{tasteProfile.audio.avg_bpm}{tasteProfile.audio.bpm_std ? ` ±${tasteProfile.audio.bpm_std}` : ''}</span>
 										</div>
 									{/if}
 									{#if tasteProfile.audio?.avg_energy != null}
 										<div class="flex justify-between text-xs">
-											<span class="text-[var(--text-secondary)]">Avg Energy</span>
+											<span class="text-[var(--text-secondary)]">Average energy</span>
 											<span class="text-[var(--text-primary)] font-mono">{(tasteProfile.audio.avg_energy * 100).toFixed(0)}%</span>
 										</div>
 									{/if}
 									{#if tasteProfile.audio?.avg_danceability != null}
 										<div class="flex justify-between text-xs">
-											<span class="text-[var(--text-secondary)]">Avg Danceability</span>
+											<span class="text-[var(--text-secondary)]">Average danceability</span>
 											<span class="text-[var(--text-primary)] font-mono">{(tasteProfile.audio.avg_danceability * 100).toFixed(0)}%</span>
 										</div>
 									{/if}
@@ -1028,7 +1027,7 @@
 									</div>
 									{#if tasteProfile.has_clap_centroid}
 										<div class="flex items-center gap-1 text-xs text-green-400">
-											<Check class="w-3 h-3" /> CLAP vibe centroid active
+											<Check class="w-3 h-3" /> Sound-alike matching on (uses how your favorites sound)
 										</div>
 									{/if}
 								</div>
@@ -1054,7 +1053,7 @@
 						<Button variant="primary" size="sm" onclick={refreshRecs} loading={recRefreshing}
 							title="Refresh recommendations (rule-based scoring)">
 							<RefreshCw class="w-3.5 h-3.5" />
-							Refresh
+							Refresh recommendations
 						</Button>
 						{#if tasteProfile?.has_claude_key}
 							<Button variant="default" size="sm" onclick={refreshRecsAI} loading={aiRefreshing}
@@ -1065,7 +1064,7 @@
 						{/if}
 						{#if recommendations.length}
 							<div class="relative">
-								<Button variant="default" size="sm" onclick={() => showBulkMenu = !showBulkMenu} loading={bulkDownloading}>
+								<Button variant="default" size="sm" onclick={() => showBulkMenu = !showBulkMenu} loading={bulkDownloading} aria-expanded={showBulkMenu} aria-haspopup="menu">
 									<Download class="w-3.5 h-3.5" />
 									Download
 									<ChevronDown class="w-3 h-3" />
@@ -1080,9 +1079,9 @@
 										<button onclick={() => bulkDownloadRecs('top', 20)}
 											class="w-full text-left px-3 py-2 text-sm hover:bg-[var(--surface-container-high)] text-[var(--text-body)]">Top 20</button>
 										<button onclick={() => bulkDownloadRecs('above_score', 0, 0.7)}
-											class="w-full text-left px-3 py-2 text-sm hover:bg-[var(--surface-container-high)] text-[var(--text-body)] ">Score &gt; 70%</button>
+											class="w-full text-left px-3 py-2 text-sm hover:bg-[var(--surface-container-high)] text-[var(--text-body)] ">Score above 70%</button>
 										<button onclick={() => bulkDownloadRecs('above_score', 0, 0.5)}
-											class="w-full text-left px-3 py-2 text-sm hover:bg-[var(--surface-container-high)] text-[var(--text-body)]">Score &gt; 50%</button>
+											class="w-full text-left px-3 py-2 text-sm hover:bg-[var(--surface-container-high)] text-[var(--text-body)]">Score above 50%</button>
 									</div>
 								{/if}
 							</div>
@@ -1092,13 +1091,10 @@
 				<!-- Stats bar -->
 				{#if recStats && recStats.total > 0}
 					<div class="flex items-center gap-3 text-xs flex-wrap mb-3">
-						<span class="text-[var(--text-muted)]">{recStats.total} recommended</span>
-						<span class="text-[var(--text-disabled)]">→</span>
-						<span class="text-[var(--color-downloads)]">{recStats.downloaded} downloaded</span>
-						<span class="text-[var(--text-disabled)]">→</span>
-						<span class="text-green-400">{recStats.thumbs_up} liked</span>
+						<span class="text-[var(--text-muted)]">{recStats.total} recommended,</span>
+						<span class="text-[var(--color-downloads)]">{recStats.downloaded} downloaded,</span>
+						<span class="text-green-400">{recStats.thumbs_up} liked{recStats.thumbs_down > 0 ? ',' : ''}</span>
 						{#if recStats.thumbs_down > 0}
-							<span class="text-[var(--text-disabled)]">·</span>
 							<span class="text-red-400">{recStats.thumbs_down} disliked</span>
 						{/if}
 					</div>
@@ -1109,7 +1105,7 @@
 						{#each sourceFilters as sf}
 							{@const count = sourceFilterCount(sf.key)}
 							{#if count > 0 || sf.key === 'all'}
-								<button onclick={() => recFilter = sf.key}
+								<button onclick={() => recFilter = sf.key} aria-pressed={recFilter === sf.key}
 									class="px-3 py-1 rounded-lg text-xs font-medium transition-colors
 										{recFilter === sf.key
 											? 'bg-[var(--color-discover)] text-[var(--on-fill)] shadow-sm'
@@ -1176,7 +1172,7 @@
 								<div class="hidden sm:block flex-shrink-0 w-14 text-center">
 									<button onclick={() => expandedScoreId = expandedScoreId === rec.id ? null : rec.id}
 										class="inline-flex items-center justify-center px-2 py-1 rounded-md text-xs font-mono font-bold border cursor-pointer hover:opacity-80 transition-opacity {scoreBg(rec.score)} {scoreColor(rec.score)}"
-										title="Match score out of 100 — click for the breakdown">
+										title="Match score out of 100; select for the breakdown" aria-label="Match score {Math.round(rec.score * 100)} out of 100, show the breakdown" aria-expanded={expandedScoreId === rec.id}>
 										{Math.round(rec.score * 100)}%
 									</button>
 								</div>
@@ -1190,14 +1186,14 @@
 									<div class="flex items-center gap-2 mt-0.5 min-w-0">
 										<span class="text-xs text-[var(--text-secondary)] truncate">{rec.artist}</span>
 										{#if rec.lastfm_listeners}
-											<span class="hidden sm:inline text-xs text-[var(--text-muted)] font-mono whitespace-nowrap">· {rec.lastfm_listeners.toLocaleString()} listeners</span>
+											<span class="hidden sm:inline text-xs text-[var(--text-muted)] font-mono whitespace-nowrap">{rec.lastfm_listeners.toLocaleString()} listeners</span>
 										{/if}
 									</div>
 									<!-- Phones: score and source share one compact line under the artist. -->
 									<div class="sm:hidden flex items-center gap-2 mt-1 text-xs">
 										<button onclick={() => expandedScoreId = expandedScoreId === rec.id ? null : rec.id}
 											class="px-1.5 rounded font-mono font-bold border {scoreBg(rec.score)} {scoreColor(rec.score)}"
-											title="Match score out of 100">{Math.round(rec.score * 100)}%</button>
+											title="Match score out of 100" aria-label="Match score {Math.round(rec.score * 100)} out of 100, show the breakdown" aria-expanded={expandedScoreId === rec.id}>{Math.round(rec.score * 100)}%</button>
 										<span class="text-[var(--text-muted)] truncate">{sourceLabel(rec.source)}</span>
 									</div>
 									{#if rec.explanation}
@@ -1232,19 +1228,19 @@
 											<span class="hidden sm:inline">{dlStatus === 'queued' ? 'Queued' : 'Downloading'}</span>
 										</span>
 									{:else if dlStatus === 'failed'}
-										<button onclick={() => downloadRec(rec)} class="text-xs text-red-400 hover:text-red-300 underline px-2 py-1">retry</button>
+										<button onclick={() => downloadRec(rec)} class="text-xs text-red-400 hover:text-red-300 underline px-2 py-1" aria-label="Retry download of {rec.track}">Retry</button>
 									{:else}
 										<button onclick={() => downloadRec(rec)}
 											class="px-2.5 py-1.5 flex items-center gap-1.5 rounded-lg bg-[var(--surface-container-high)] hover:bg-emerald-500/20 text-[var(--text-secondary)] hover:text-emerald-400 text-xs font-medium transition-colors"
-											title="Download track">
+											title="Download track" aria-label="Download {rec.track}">
 											<Download class="w-3.5 h-3.5" />
-											<span class="hidden md:inline">Get</span>
+											<span class="hidden md:inline">Download</span>
 										</button>
 									{/if}
 
 									<button onclick={() => explainRec(rec)}
 										class="hidden sm:inline-flex p-1.5 rounded-lg hover:bg-amber-500/20 text-[var(--text-muted)] hover:text-amber-400 transition-colors"
-										title="Why this?">
+										title="Why this?" aria-label="Why was {rec.track} recommended?">
 										<HelpCircle class="w-4 h-4" />
 									</button>
 									{#if rec.feedback === 'thumbs_up'}
@@ -1252,12 +1248,12 @@
 									{:else if rec.feedback !== 'thumbs_down'}
 										<button onclick={() => recFeedback(rec, 'thumbs_up')}
 											class="p-1.5 rounded-lg hover:bg-green-500/20 text-[var(--text-muted)] hover:text-green-400 transition-colors"
-											title="Like">
+											title="Like" aria-label="Like {rec.track}">
 											<ThumbsUp class="w-4 h-4" />
 										</button>
 										<button onclick={() => recFeedback(rec, 'thumbs_down')}
 											class="p-1.5 rounded-lg hover:bg-red-500/20 text-[var(--text-muted)] hover:text-red-400 transition-colors"
-											title="Not for me">
+											title="Not for me" aria-label="Not for me: {rec.track}">
 											<ThumbsDown class="w-4 h-4" />
 										</button>
 									{/if}
@@ -1267,7 +1263,7 @@
 								<div class="px-4 pb-3 animate-fade-slide-in">
 									{#if explainLoading}
 										<div class="flex items-center gap-2 text-xs text-[var(--text-muted)]">
-											<Loader2 class="w-3 h-3 animate-spin" /> Analyzing...
+											<Loader2 class="w-3 h-3 animate-spin" /> Working out why…
 										</div>
 									{:else if explainData?.error}
 										<p class="text-xs text-red-400">{explainData.error}</p>
@@ -1293,11 +1289,20 @@
 				</Card>
 			{:else if recommendations.length && !filteredRecs.length}
 				<Card>
-					<EmptyState title="No matching recommendations" description="No recommendations match this filter. Try a different source filter." />
+					<EmptyState title="No matching recommendations" description="No recommendations match this source.">
+						{#snippet action()}<Button variant="secondary" size="sm" onclick={() => recFilter = 'all'}>Show all sources</Button>{/snippet}
+					</EmptyState>
 				</Card>
 			{:else}
 				<Card>
-					<EmptyState title="No recommendations yet" description="Click 'Refresh' to build your taste profile and generate personalized recommendations from Last.fm." />
+					<EmptyState title="No recommendations yet" description="Refreshing builds your taste profile and finds recommendations from Last.fm.">
+						{#snippet action()}
+							<Button variant="primary" size="sm" onclick={refreshRecs} loading={recRefreshing}>
+								<RefreshCw class="w-3.5 h-3.5" />
+								Refresh recommendations
+							</Button>
+						{/snippet}
+					</EmptyState>
 				</Card>
 			{/if}
 
@@ -1353,7 +1358,7 @@
 							<td class="px-4 py-3 text-[var(--text-muted)] font-mono text-xs">{i + 1}</td>
 							<td class="px-4 py-3">
 								<div class="flex items-center gap-3">
-									<button onclick={() => playPreview(art?.preview, tKey)}
+									<button onclick={() => playPreview(art?.preview, tKey)} aria-label={previewKey === tKey ? 'Stop preview' : 'Play preview'}
 										class="relative w-8 h-8 rounded overflow-hidden flex-shrink-0 group" disabled={!art?.preview}>
 										<div class="w-full h-full bg-[var(--surface-container)] flex items-center justify-center">
 											<Music class="w-3.5 h-3.5 text-[var(--text-disabled)]" />
@@ -1382,7 +1387,7 @@
 							<td class="px-4 py-3 text-[var(--text-muted)] font-mono text-xs hidden md:table-cell">{t.listeners?.toLocaleString() || ''}</td>
 							<td class="px-4 py-3 text-right">
 								{#if t.in_library}
-									<Badge variant="success">In Library</Badge>
+									<Badge variant="success">In library</Badge>
 								{:else if status === 'completed'}
 									<span class="inline-flex items-center gap-1 text-green-400 text-xs font-medium">
 										<Check class="w-3.5 h-3.5" /> Downloaded
@@ -1393,7 +1398,7 @@
 											<X class="w-3.5 h-3.5" /> Failed
 										</span>
 										<button onclick={() => downloadTrack(t)}
-											class="text-[var(--text-muted)] hover:text-white text-xs underline">retry</button>
+											class="text-[var(--text-muted)] hover:text-white text-xs underline">Retry</button>
 									</span>
 								{:else if status === 'downloading' || status === 'queued'}
 									<span class="inline-flex items-center gap-1.5 text-blue-400 text-xs font-medium">
@@ -1401,7 +1406,7 @@
 										{status === 'queued' ? 'Queued' : 'Downloading'}
 									</span>
 								{:else}
-									<Button variant="success" size="sm" onclick={() => downloadTrack(t)}>
+									<Button variant="success" size="sm" onclick={() => downloadTrack(t)} aria-label="Download {t.name}" title="Download">
 										<Download class="w-3 h-3" />
 									</Button>
 								{/if}
@@ -1468,7 +1473,7 @@
 							{@const tKey = `${t.artist}::${t.name}`.toLowerCase()}
 							<td class="px-4 py-3">
 								<div class="flex items-center gap-3">
-									<button onclick={() => playPreview(art?.preview, tKey)}
+									<button onclick={() => playPreview(art?.preview, tKey)} aria-label={previewKey === tKey ? 'Stop preview' : 'Play preview'}
 										class="relative w-8 h-8 rounded overflow-hidden flex-shrink-0 group" disabled={!art?.preview}>
 										<div class="w-full h-full bg-[var(--surface-container)] flex items-center justify-center">
 											<Music class="w-3.5 h-3.5 text-[var(--text-disabled)]" />
@@ -1501,7 +1506,7 @@
 							</td>
 							<td class="px-4 py-3 text-right">
 								{#if t.in_library}
-									<Badge variant="success">In Library</Badge>
+									<Badge variant="success">In library</Badge>
 								{:else if status === 'completed'}
 									<span class="inline-flex items-center gap-1 text-green-400 text-xs font-medium">
 										<Check class="w-3.5 h-3.5" /> Downloaded
@@ -1512,7 +1517,7 @@
 											<X class="w-3.5 h-3.5" /> Failed
 										</span>
 										<button onclick={() => downloadTrack(t)}
-											class="text-[var(--text-muted)] hover:text-white text-xs underline">retry</button>
+											class="text-[var(--text-muted)] hover:text-white text-xs underline">Retry</button>
 									</span>
 								{:else if status === 'downloading' || status === 'queued'}
 									<span class="inline-flex items-center gap-1.5 text-blue-400 text-xs font-medium">
@@ -1520,7 +1525,7 @@
 										{status === 'queued' ? 'Queued' : 'Downloading'}
 									</span>
 								{:else}
-									<Button variant="success" size="sm" onclick={() => downloadTrack(t)}>
+									<Button variant="success" size="sm" onclick={() => downloadTrack(t)} aria-label="Download {t.name}" title="Download">
 										<Download class="w-3 h-3" />
 									</Button>
 								{/if}
@@ -1585,7 +1590,7 @@
 							<td class="px-4 py-3 text-[var(--text-muted)] font-mono text-xs hidden md:table-cell">{t.listeners?.toLocaleString() || ''}</td>
 							<td class="px-4 py-3 text-right">
 								{#if t.in_library}
-									<Badge variant="success">In Library</Badge>
+									<Badge variant="success">In library</Badge>
 								{:else if status === 'completed'}
 									<span class="inline-flex items-center gap-1 text-green-400 text-xs font-medium">
 										<Check class="w-3.5 h-3.5" /> Downloaded
@@ -1596,11 +1601,12 @@
 											<X class="w-3.5 h-3.5" /> Failed
 										</span>
 										<button onclick={() => downloadTrack(t)}
-											class="text-[var(--text-muted)] hover:text-white text-xs underline">retry</button>
+											class="text-[var(--text-muted)] hover:text-white text-xs underline">Retry</button>
 									</span>
 								{:else if status === 'downloading' || status === 'queued'}
 									<span class="inline-flex items-center gap-1 text-[var(--s1)] text-xs">
 										<Loader2 class="w-3.5 h-3.5 animate-spin" />
+										{status === 'queued' ? 'Queued' : 'Downloading'}
 									</span>
 								{:else}
 									<button onclick={() => downloadTrack(t)}
@@ -1654,7 +1660,7 @@
 								</div>
 								<div class="flex items-center gap-2">
 									{#if a.in_library}
-										<Badge variant="success">In Library</Badge>
+										<Badge variant="success">In library</Badge>
 									{:else}
 										<Badge variant="warning">New</Badge>
 									{/if}
@@ -1665,7 +1671,11 @@
 				</Card>
 			{:else}
 				<Card>
-					<EmptyState title="No similar artists" description="Star some tracks first to get artist suggestions." />
+					<EmptyState title="No similar artists yet" description="Find artists similar to the ones you star. Star some tracks first if you have none.">
+						{#snippet action()}
+							<Button variant="primary" size="sm" onclick={scanSimilarArtists} loading={artistsLoading}><Users class="w-3.5 h-3.5" /> Find similar artists</Button>
+						{/snippet}
+					</EmptyState>
 				</Card>
 			{/if}
 
@@ -1674,7 +1684,7 @@
 			<div class="flex items-center gap-3 mb-4 flex-wrap">
 				{#each [{ key: 'popular', label: 'Popular' }, { key: 'favorites', label: 'Favorites' }, { key: 'random', label: 'Random' }] as src}
 					<button
-						onclick={() => { remixSource = src.key; remixTypeFilter = 'all'; loadRemixes(); }}
+						onclick={() => { remixSource = src.key; remixTypeFilter = 'all'; loadRemixes(); }} aria-pressed={remixSource === src.key}
 						class="px-3 py-1.5 text-xs rounded-md transition-colors {remixSource === src.key ? 'bg-purple-500/20 text-purple-400 border border-purple-500/30' : 'bg-[var(--surface-base)] text-[var(--text-secondary)] ghost-border hover:bg-[var(--surface-container-high)]'}"
 					>{src.label}</button>
 				{/each}
@@ -1685,7 +1695,7 @@
 				{#if remixes.filter(r => !r.in_library).length > 0}
 					<Button variant="primary" onclick={downloadAllRemixes}>
 						<Download class="w-4 h-4" />
-						Download All Missing ({remixes.filter(r => !r.in_library).length})
+						Download all missing ({remixes.filter(r => !r.in_library).length})
 					</Button>
 				{/if}
 			</div>
@@ -1695,12 +1705,12 @@
 				{@const counts = remixTypeCounts()}
 				<div class="flex items-center gap-1.5 mb-4 flex-wrap">
 					<button
-						onclick={() => remixTypeFilter = 'all'}
+						onclick={() => remixTypeFilter = 'all'} aria-pressed={remixTypeFilter === 'all'}
 						class="px-2.5 py-1 text-xs rounded-md transition-colors {remixTypeFilter === 'all' ? 'bg-[var(--color-accent)]/20 text-[var(--color-accent-light)] border border-[var(--color-accent)]/30' : 'bg-[var(--surface-base)] text-[var(--text-secondary)] ghost-border hover:bg-[var(--surface-container-high)]'}"
 					>All {counts.all || 0}</button>
 					{#each Object.entries(counts).filter(([k]) => k !== 'all').sort((a, b) => b[1] - a[1]) as [type, count]}
 						<button
-							onclick={() => remixTypeFilter = type}
+							onclick={() => remixTypeFilter = type} aria-pressed={remixTypeFilter === type}
 							class="px-2.5 py-1 text-xs rounded-md transition-colors capitalize {remixTypeFilter === type ? (versionTypeColors[type] || 'bg-gray-500/20 text-gray-400') + ' border border-current/30' : 'bg-[var(--surface-base)] text-[var(--text-secondary)] ghost-border hover:bg-[var(--surface-container-high)]'}"
 						>{type} {count}</button>
 					{/each}
@@ -1767,7 +1777,7 @@
 							{@const art = getArtwork(r.artist, r.name)}
 							<td class="px-4 py-3">
 								<div class="flex items-center gap-3">
-									<button onclick={() => playPreview(art?.preview, key)}
+									<button onclick={() => playPreview(art?.preview, key)} aria-label={previewKey === key ? 'Stop preview' : 'Play preview'}
 										class="relative w-8 h-8 rounded overflow-hidden flex-shrink-0 group" disabled={!art?.preview}>
 										<div class="w-full h-full bg-[var(--surface-container)] flex items-center justify-center">
 											<Music class="w-3.5 h-3.5 text-[var(--text-disabled)]" />
@@ -1803,17 +1813,17 @@
 							<td class="px-4 py-3 text-[var(--text-muted)] font-mono text-xs hidden md:table-cell">{r.listeners ? Number(r.listeners).toLocaleString() : ''}</td>
 							<td class="px-4 py-3 text-right">
 								{#if r.in_library || status === 'completed'}
-									<Badge variant="success">In Library</Badge>
+									<Badge variant="success">In library</Badge>
 								{:else if status === 'downloading' || status === 'queued'}
 									<Loader2 class="w-4 h-4 text-[var(--color-info)] animate-spin inline" />
 								{:else if status === 'failed'}
 									<button onclick={() => downloadTrack({artist: r.artist, name: r.name})}
-										class="p-1.5 text-red-400 hover:text-red-300 transition-colors" title="Retry download">
+										class="p-1.5 text-red-400 hover:text-red-300 transition-colors" title="Retry download" aria-label="Retry download of {r.name}">
 										<X class="w-4 h-4" />
 									</button>
 								{:else}
 									<button onclick={() => downloadTrack({artist: r.artist, name: r.name})}
-										class="p-1.5 text-[var(--text-muted)] hover:text-[var(--color-downloads)] transition-colors" title="Download">
+										class="p-1.5 text-[var(--text-muted)] hover:text-[var(--color-downloads)] transition-colors" title="Download" aria-label="Download {r.name}">
 										<Download class="w-4 h-4" />
 									</button>
 								{/if}
@@ -1823,8 +1833,11 @@
 				</Card>
 			{:else}
 				<Card>
-					<EmptyState title="No remixes found" description="Try a different source or play more tracks to build history.">
+					<EmptyState title="No remixes found" description="Try a different source above, or play more tracks to build history.">
 						{#snippet icon()}<Disc3 class="w-12 h-12" />{/snippet}
+						{#snippet action()}
+							<Button variant="secondary" size="sm" onclick={loadRemixes} loading={remixLoading}><RefreshCw class="w-3.5 h-3.5" /> Refresh</Button>
+						{/snippet}
 					</EmptyState>
 				</Card>
 			{/if}

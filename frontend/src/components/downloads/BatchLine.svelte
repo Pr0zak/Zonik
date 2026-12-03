@@ -47,7 +47,7 @@
 	let heading = $derived.by(() => {
 		const label = (batch?.label || '').trim();
 		if (!label || label.toLowerCase() === kind.label.toLowerCase()) return kind.label;
-		return `${kind.label} · ${label}`;
+		return `${kind.label}: ${label}`;
 	});
 	let addedText = $derived.by(() => {
 		if (!done) return '';
@@ -59,7 +59,7 @@
 	});
 	let tail = $derived(
 		[total ? `${total} ${total === 1 ? 'track' : 'tracks'}` : '', addedText, `${live} live`, waiting ? `${waiting} waiting` : '']
-			.filter(Boolean).join(' · ')
+			.filter(Boolean).join(', ')
 	);
 	let fallback = $derived(`${live} live from ${/^[aeiou]/i.test(sourceLabel || 'import') ? 'an' : 'a'} ${(sourceLabel || '').toLowerCase()}${sourceLabel ? ' ' : ''}import`);
 </script>

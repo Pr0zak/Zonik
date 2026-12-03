@@ -1,7 +1,7 @@
 <script>
 	import { onMount } from 'svelte';
 	import { api } from '$lib/api.js';
-	import { addToast, playTrack as storePlayTrack } from '$lib/stores.js';
+	import { confirmAction, addToast, playTrack as storePlayTrack } from '$lib/stores.js';
 	import { formatDuration, coverUrl } from '$lib/utils.js';
 	import { Heart, Music, Play, Upload, Shuffle, Search } from 'lucide-svelte';
 	import PageHeader from '../../components/ui/PageHeader.svelte';
@@ -56,14 +56,14 @@
 	}
 
 	async function unstar(fav) {
-		if (!window.confirm(`Remove "${fav.title || fav.name}" from favorites?`)) return;
+		if (!(await confirmAction({ title: `Remove "${fav.title || fav.name}" from favorites?`, body: 'Only the favorite goes; the music stays in the library.', confirm: 'Remove favorite' }))) return;
 		try {
 			if (fav.track_id) await api.unstar({ track_id: fav.track_id });
 			else if (fav.album_id) await api.unstar({ album_id: fav.album_id });
 			else if (fav.artist_id) await api.unstar({ artist_id: fav.artist_id });
 			favorites = favorites.filter(f => f.id !== fav.id);
 			total--;
-		} catch { addToast('Failed to unstar', 'error'); }
+		} catch (e) { addToast(`Couldn't remove the favorite: ${e?.message || 'no answer from the server'}`, 'error'); }
 	}
 
 	function playTrack(fav) {
@@ -93,7 +93,7 @@
 			offset = 0;
 			await loadFavorites();
 		} catch (e) {
-			addToast('Import failed: ' + e.message, 'error');
+			addToast(`Couldn't import favorites: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			importing = false;
 		}
@@ -105,16 +105,16 @@
 		title="Favorites"
 		icon={Heart}
 		color="var(--color-favorites)"
-		subtitle={!loading && total ? `${total} starred tracks` : ''}>
+		subtitle={!loading && total ? `${total} favorites` : ''}>
 		{#snippet actions()}
 			{#if favorites.length}
 				<div class="relative hidden sm:block">
 					<Search class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-disabled)]" />
-					<input type="text" bind:value={filterQuery} placeholder="Filter page..."
+					<input type="text" bind:value={filterQuery} placeholder="Filter this page" aria-label="Filter this page"
 						class="bg-[var(--surface-lowest)] ghost-border rounded-lg pl-8 pr-3 py-1.5 text-xs w-44 text-[var(--text-body)] placeholder-[var(--text-disabled)] focus:outline-none focus:border-[var(--border-focus)]" />
 				</div>
 				<Button variant="primary" size="sm" onclick={() => playAllFavorites(false)}>
-					<Play class="w-3.5 h-3.5" fill="currentColor" /> Play All
+					<Play class="w-3.5 h-3.5" fill="currentColor" /> Play all
 				</Button>
 				<Button variant="secondary" size="sm" onclick={() => playAllFavorites(true)}>
 					<Shuffle class="w-3.5 h-3.5" /> Shuffle
@@ -156,7 +156,7 @@
 								<p class="text-sm font-medium text-[var(--text-primary)] truncate group-hover:text-white transition-colors">{fav.title || 'Unknown'}</p>
 								<p class="text-xs text-[var(--text-muted)] truncate">
 									{#if fav.artist}<span class="text-[var(--text-secondary)]">{fav.artist}</span>{/if}
-									{#if fav.album}<span class="text-[var(--text-disabled)]"> &middot; {fav.album}</span>{/if}
+									{#if fav.album}<span class="text-[var(--text-disabled)]">{fav.artist ? ', ' : ''}{fav.album}</span>{/if}
 								</p>
 							</div>
 							{#if fav.duration}
@@ -165,7 +165,7 @@
 						</button>
 						<button onclick={() => unstar(fav)}
 							class="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center text-[var(--color-favorites)] hover:scale-110 transition-transform flex-shrink-0"
-							title="Remove from favorites">
+							title="Remove from favorites" aria-label="Remove from favorites">
 							<Heart class="w-4 h-4" fill="currentColor" />
 						</button>
 					</div>
@@ -177,13 +177,14 @@
 	{:else if total === 0}
 		<EmptyState
 			title="No favorites yet"
-			description="Star tracks, albums, or artists from the Library page, or use Zonik-mobile.">
+			description="Add tracks, albums or artists to favorites from the Library page or the Zonik phone app.">
 			{#snippet icon()}<Heart class="w-10 h-10" />{/snippet}
+			{#snippet action()}<a href="/library" class="text-sm font-semibold text-[var(--s1)] hover:underline">Open the library</a>{/snippet}
 		</EmptyState>
 	{/if}
 </div>
 
-<Modal bind:open={showImport} title="Import Favorites">
+<Modal bind:open={showImport} title="Import favorites">
 	{#snippet children()}
 		<p class="text-sm text-[var(--text-secondary)] mb-4">
 			Upload a JSON file with an array of tracks to import as favorites.

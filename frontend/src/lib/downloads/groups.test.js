@@ -49,7 +49,7 @@ describe('groups — Live, the busy mockup', () => {
 			['at_peer', 'At the peer', 1, 'asked, waiting for the upload to start'],
 			['searching', 'Searching', 1, 'up to 4 queries, then an album query'],
 			['waiting_slot', 'Waiting for a transfer slot', 3, 'file picked, both slots busy'],
-			['queue_search', 'Waiting to search', 1, 'pacer allows 6 searches a minute, 8 s apart'],
+			['queue_search', 'Waiting to search', 1, 'search pacing allows 6 searches a minute, 8 s apart'],
 			['backlog', 'Not yet submitted', 51, 'the import hands tracks over 4 at a time'],
 		]);
 	});
@@ -126,7 +126,7 @@ describe('groups — Failed', () => {
 	it('class sentences', () => {
 		expect(g[0].reason).toBe('a normal outcome: no peer shared a file that passed the title, length and quality checks');
 		expect(g[1].reason).toBe('a file was found, every peer that had it failed');
-		expect(g[2].reason).toBe("cancelled, restart or outage · not counted against the track · yesterday's 142 are in the banner");
+		expect(g[2].reason).toBe("cancelled, restart or outage; not counted against the track; yesterday's 142 are in the banner");
 	});
 
 	it('rejected and no_better share a group named for what is in it', () => {

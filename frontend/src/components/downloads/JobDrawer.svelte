@@ -175,7 +175,7 @@
 			const track = await api.getTrack(trackId);
 			playTrack(track);
 		} catch (e) {
-			addToast(`Could not play it: ${e.message}`, 'error');
+			addToast(`Couldn't play it: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			busy = null;
 		}
@@ -230,9 +230,7 @@
 		{:else if job}
 			<p class="text-xs leading-[1.125rem] text-[var(--text-muted)] mt-1 mb-4 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
 				<span class="inline-flex items-center rounded-full px-1.5 text-[11px] leading-4 font-medium bg-[var(--surface-container-high)] text-[var(--text-secondary)]">{sourceLabel(card)}</span>
-				{#each meta as m}
-					<span aria-hidden="true">·</span><span>{m}</span>
-				{/each}
+				{#if meta.length}<span>{meta.join('; ')}</span>{/if}
 			</p>
 
 			{#if sentence.em || sentence.text}
@@ -242,7 +240,7 @@
 			{/if}
 
 			{#if loadError && detail}
-				<p class="text-xs text-amber-400">Could not refresh: {loadError}</p>
+				<p class="text-xs text-amber-400">Couldn't refresh: {loadError}</p>
 			{/if}
 
 			<div class={LABEL}>What has happened so far</div>
@@ -313,7 +311,7 @@
 					{/if}
 					{#if actions.stopTrying}
 						<Button variant="danger" size="sm" loading={busy === 'stop'} disabled={!!busy && busy !== 'stop'} onclick={() => run('stop', actions.stopTrying)}>
-							{#if busy !== 'stop'}<Ban class="w-3.5 h-3.5" />{/if}Stop trying this track
+							{#if busy !== 'stop'}<Ban class="w-3.5 h-3.5" />{/if}Block this track
 						</Button>
 					{/if}
 					{#if actions.remove}

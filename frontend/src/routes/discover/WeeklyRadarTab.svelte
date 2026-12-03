@@ -45,7 +45,7 @@
 			lastRefreshed = data.last_refreshed;
 			message = data.message || null;
 		} catch (e) {
-			addToast('Failed to load Weekly Radar', 'error');
+			addToast(`Couldn't load Weekly radar: ${e.message || 'no answer from the server'}`, 'error');
 			tracks = [];
 		} finally {
 			loading = false;
@@ -73,8 +73,8 @@
 			}
 			addToast('Refreshing recommendations — check Logs for progress', 'success');
 			pollUntilFresh(data.job_id);
-		} catch {
-			addToast('Failed to start refresh', 'error');
+		} catch (e) {
+			addToast(`Couldn't start the refresh: ${e.message || 'no answer from the server'}`, 'error');
 			runningRefresh = false;
 		}
 	}
@@ -92,7 +92,7 @@
 					return;
 				}
 				if (job.status === 'failed') {
-					addToast('Refresh failed', 'error');
+					addToast("Couldn't refresh Weekly radar: the job failed. Logs has the reason.", 'error');
 					runningRefresh = false;
 					return;
 				}
@@ -171,13 +171,13 @@
 			<div class="text-xs text-[var(--text-secondary)] truncate">
 				{t.artist}
 				{#if t.album}
-					<span class="text-[var(--text-muted)]"> &middot; {t.album}</span>
+					<span class="text-[var(--text-muted)]">, {t.album}</span>
 				{/if}
 				{#if t.year}
-					<span class="text-[var(--text-disabled)]"> &middot; {t.year}</span>
+					<span class="text-[var(--text-disabled)]">, {t.year}</span>
 				{/if}
 				{#if mode === 'tailored' && t.score != null}
-					<span class="text-[var(--text-disabled)]"> &middot; score {t.score.toFixed(2)}</span>
+					<span class="text-[var(--text-disabled)]">, score {t.score.toFixed(2)}</span>
 				{/if}
 			</div>
 		</div>
@@ -185,7 +185,7 @@
 			{#if t.in_library}
 				<Badge variant="success">
 					<Check class="w-3 h-3" />
-					In Library
+					In library
 				</Badge>
 			{:else if status === 'completed'}
 				<span class="inline-flex items-center gap-1 text-green-400 text-xs font-medium">
@@ -197,7 +197,7 @@
 						<X class="w-3.5 h-3.5" /> Failed
 					</span>
 					<button onclick={() => downloadOne(t)}
-						class="text-[var(--text-muted)] hover:text-white text-xs underline">retry</button>
+						class="text-[var(--text-muted)] hover:text-white text-xs underline">Retry</button>
 				</span>
 			{:else if status === 'downloading' || status === 'queued'}
 				<span class="inline-flex items-center gap-1.5 text-blue-400 text-xs font-medium">
@@ -205,9 +205,9 @@
 					{status === 'queued' ? 'Queued' : 'Downloading'}
 				</span>
 			{:else}
-				<Button variant="success" size="sm" onclick={() => downloadOne(t)}>
+				<Button variant="success" size="sm" onclick={() => downloadOne(t)} aria-label="Download {t.track}" title="Download">
 					<Download class="w-3 h-3" />
-					Get
+					Download
 				</Button>
 			{/if}
 		</div>
@@ -227,7 +227,7 @@
 			</div>
 			<div class="min-w-0">
 				<div class="flex items-center gap-2 flex-wrap">
-					<span class="font-semibold text-[var(--text-primary)]">Weekly Radar</span>
+					<span class="font-semibold text-[var(--text-primary)]">Weekly radar</span>
 					{#if mode === 'tailored'}
 						<span class="text-xs text-[var(--text-muted)]">Refreshes weekly</span>
 					{:else}
@@ -252,12 +252,7 @@
 						</span>
 					{/if}
 					{#if total > 0}
-						{#if mode === 'tailored'}<span>&middot;</span>{/if}
-						<span>{missingCount} missing</span>
-						{#if inLibraryCount > 0}
-							<span>&middot;</span>
-							<span>{inLibraryCount} in library</span>
-						{/if}
+						<span>{missingCount} missing{inLibraryCount > 0 ? `, ${inLibraryCount} in library` : ''}</span>
 					{/if}
 				</div>
 			</div>
@@ -326,8 +321,15 @@
 	</Card>
 {:else if !tracks.length}
 	<Card>
-		<EmptyState title="Nothing to show" description={mode === 'tailored' ? 'No pending recommendations match — try Regenerate.' : 'No new tracks found right now. Reload in a bit.'}>
+		<EmptyState title="Nothing to show" description={mode === 'tailored' ? 'No pending recommendations match.' : 'No new tracks found right now. Try again in a bit.'}>
 			{#snippet icon()}<Music class="w-12 h-12" />{/snippet}
+			{#snippet action()}
+				{#if mode === 'tailored'}
+					<Button variant="primary" size="sm" onclick={regenerate} loading={runningRefresh}><Radar class="w-3.5 h-3.5" /> Regenerate</Button>
+				{:else}
+					<Button variant="secondary" size="sm" onclick={load} loading={loading}><RefreshCw class="w-3.5 h-3.5" /> Reload</Button>
+				{/if}
+			{/snippet}
 		</EmptyState>
 	</Card>
 {:else}

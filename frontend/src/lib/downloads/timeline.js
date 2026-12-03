@@ -451,7 +451,7 @@ export function funnelSegments(search) {
 
 /**
  * IF X DOESN'T DELIVER: the candidates after the current attempt (1-based),
- * `[{n, user, text}]` ("2nd", "dblbbr", "dblbbr · FLAC 28.9 MB · free slot").
+ * `[{n, user, text}]` ("2nd", "dblbbr", "dblbbr, FLAC 28.9 MB, free slot").
  * With no attempt yet, every candidate after the first.
  */
 export function candidateLines(candidates, attempt) {
@@ -461,7 +461,7 @@ export function candidateLines(candidates, attempt) {
 	return list.slice(from).filter((c) => c && c.username).map((c, k) => {
 		const file = fileWords(extOf(c.extension, c.filename), c.size, c.bitRate);
 		const slot = c.slots_free === true ? 'free slot' : Number(c.queue_length) > 0 ? `${c.queue_length} in their queue` : '';
-		return { n: ordinal(from + k + 1), user: c.username, text: [c.username, file, slot].filter(Boolean).join(' · ') };
+		return { n: ordinal(from + k + 1), user: c.username, text: [c.username, file, slot].filter(Boolean).join(', ') };
 	});
 }
 
@@ -649,7 +649,7 @@ export function stateSentence(job, transfer = null, limits = null, nowMs = Date.
 			return { em: `Asked ${user}`, text: `, waiting for the upload to start${allowed}. If they haven't started sending by then, ${moveOn}.`, colour: st.colour };
 		}
 		case 'transferring':
-			return { em: `Transferring from ${user}`, text: `: ${st.detail} · ${st.big}.`, colour: st.colour };
+			return { em: `Transferring from ${user}`, text: `: ${st.detail}, ${st.big}.`, colour: st.colour };
 		case 'importing':
 			return { em: 'Importing', text: `: ${st.detail}.`, colour: st.colour };
 		default:

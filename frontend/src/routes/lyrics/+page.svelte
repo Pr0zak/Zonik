@@ -1,4 +1,5 @@
 <script>
+	import Skeleton from '../../components/ui/Skeleton.svelte';
 	import ScheduleLink from '../../components/ui/ScheduleLink.svelte';
 	import { onMount } from 'svelte';
 	import { Mic2, Search, RefreshCw, Pencil, X, Clock3, FileText } from 'lucide-svelte';
@@ -74,7 +75,7 @@
 			loadStats();
 			loadItems();
 		} catch (e) {
-			addToast(`Lookup failed: ${e.message}`, 'error');
+			addToast(`Couldn't look up the lyrics: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			fetching = false;
 		}
@@ -105,7 +106,7 @@
 			loadStats();
 			loadItems();
 		} catch (e) {
-			addToast(`Could not save: ${e.message}`, 'error');
+			addToast(`Couldn't save the lyrics: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			savingEdit = false;
 		}
@@ -137,9 +138,9 @@
 </script>
 
 
-<div class="p-4 md:p-6 max-w-7xl mx-auto">
+<div class="max-w-6xl">
 	<PageHeader title="Lyrics" icon={Mic2} color={COLOR}
-		subtitle={stats ? `${stats.found} of ${stats.tracks} tracks have lyrics · ${stats.timed} timed` : 'Lyrics for your library'} />
+		subtitle={stats ? `${stats.found} of ${stats.tracks} tracks have lyrics, ${stats.timed} of them timed.` : 'Lyrics for your library'} />
 
 	{#if stats}
 		<div class="grid grid-cols-2 md:grid-cols-5 gap-3 mb-5">
@@ -201,7 +202,7 @@
 
 			<Card padding="p-0">
 				{#if loading}
-					<p class="p-4 text-sm text-[var(--text-muted)]">Loading…</p>
+					<Skeleton variant="list-item" count={6} tone="high" />
 				{:else if !items.length}
 					<p class="p-4 text-sm text-[var(--text-muted)]">No tracks match.</p>
 				{:else}
@@ -242,10 +243,10 @@
 					<div class="flex items-start justify-between gap-2 mb-3">
 						<div class="min-w-0">
 							<div class="text-base font-semibold text-[var(--text-primary)] truncate">{open.title}</div>
-							<div class="text-xs text-[var(--text-muted)] truncate">{open.artist || ''}{open.album ? ` · ${open.album}` : ''}</div>
+							<div class="text-xs text-[var(--text-muted)] truncate">{open.artist || ''}{open.album ? `, ${open.album}` : ''}</div>
 							<div class="text-[11px] text-[var(--text-muted)] mt-1 flex items-center gap-1">
 								{#if open.status === 'found'}
-									{open.synced ? 'Timed' : 'Plain'} · {SOURCES[open.source] || open.source}
+									{open.synced ? 'Timed' : 'Plain'}, from {SOURCES[open.source] || open.source}
 								{:else if open.status === 'none'}No lyrics found{:else}Not checked yet{/if}
 								{#if open.checked_at}<Clock3 class="w-3 h-3 ml-1" /> {new Date(open.checked_at + 'Z').toLocaleDateString()}{/if}
 							</div>
@@ -258,7 +259,7 @@
 					</div>
 					{#if editing}
 						<p class="text-[11px] text-[var(--text-muted)] mb-1">Plain lines, or LRC with [mm:ss.xx] times at the start of each line. Empty clears them.</p>
-						<textarea id="lyrics-edit" class="{inputClass} !h-80 font-mono text-xs" bind:value={editText}></textarea>
+						<textarea id="lyrics-edit" aria-label="Lyrics" class="{inputClass} !h-80 font-mono text-xs" bind:value={editText}></textarea>
 						<div class="flex gap-2 mt-2">
 							<Button size="sm" loading={savingEdit} onclick={saveEdit}>Save</Button>
 							<Button size="sm" variant="ghost" onclick={() => (editing = false)}>Cancel</Button>

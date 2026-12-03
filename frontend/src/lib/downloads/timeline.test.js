@@ -265,9 +265,9 @@ describe('funnelSegments', () => {
 describe('candidateLines', () => {
 	it('lists who comes next after the current attempt', () => {
 		expect(candidateLines(SARAH_CANDIDATES, 1)).toEqual([
-			{ n: '2nd', user: 'dblbbr', text: 'dblbbr · FLAC 28.9 MB · free slot' },
-			{ n: '3rd', user: 'kfs86', text: 'kfs86 · FLAC 29.1 MB · 4 in their queue' },
-			{ n: '4th', user: 'lwl', text: 'lwl · MP3 320, 9.2 MB' },
+			{ n: '2nd', user: 'dblbbr', text: 'dblbbr, FLAC 28.9 MB, free slot' },
+			{ n: '3rd', user: 'kfs86', text: 'kfs86, FLAC 29.1 MB, 4 in their queue' },
+			{ n: '4th', user: 'lwl', text: 'lwl, MP3 320, 9.2 MB' },
 		]);
 	});
 	it('after attempt 2 only the 3rd and 4th remain', () => {
@@ -350,7 +350,7 @@ describe('drawer helpers', () => {
 			ledger: { attempts: 9 }, next: { kind: 'retry', at: '2026-11-17T12:00:00' },
 		}, null, LIMITS, Date.UTC(2026, 9, 18, 12));
 		expect(s.em).toBe('Not found.');
-		expect(s.text).toBe(' 2 queries + album query, 0 files kept · 27 seen, 27 wrong title. 9th failure for this track. Zonik tries again in 30 days (Nov 17), then stops for a year.');
+		expect(s.text).toBe(' 2 queries + album query, 0 files kept (27 seen, 27 wrong title). 9th failure for this track. Zonik tries again in 30 days (Nov 17), then stops for a year.');
 		expect(s.colour).toBe('muted');
 	});
 

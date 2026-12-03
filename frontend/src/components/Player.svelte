@@ -46,7 +46,7 @@
 				isFav = true;
 				addToast('Added to favorites', 'success');
 			}
-		} catch (e) { addToast('Failed: ' + e.message, 'error'); }
+		} catch (e) { addToast(`Couldn't update favorites: ${e.message || 'no answer from the server'}`, 'error'); }
 	}
 
 	let showEditModal = $state(false);
@@ -77,7 +77,7 @@
 			$currentTrack = { ...$currentTrack, ...data };
 			showEditModal = false;
 			addToast('Track updated', 'success');
-		} catch (e) { addToast('Save failed: ' + e.message, 'error'); }
+		} catch (e) { addToast(`Couldn't save the track: ${e.message || 'no answer from the server'}`, 'error'); }
 		finally { editSaving = false; }
 	}
 
@@ -257,19 +257,19 @@
 			<div class="flex items-center gap-0 sm:gap-2">
 				<button onclick={toggleFav}
 					class="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-md transition-colors {isFav ? 'text-red-400 hover:text-red-300' : 'text-[var(--text-muted)] hover:text-white'}"
-					title={isFav ? 'Unfavorite' : 'Favorite'}>
+					title={isFav ? 'Remove from favorites' : 'Add to favorites'} aria-label={isFav ? 'Remove from favorites' : 'Add to favorites'} aria-pressed={isFav}>
 					<Heart class="w-4 h-4" fill={isFav ? 'currentColor' : 'none'} />
 				</button>
 				{#if $isCastAvailable}
 					<button onclick={toggleCast}
 						class="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-md transition-colors {$isCasting ? 'text-[var(--s1)]' : 'text-[var(--text-muted)] hover:text-white'}"
-						title={$isCasting ? `Casting to ${$castDeviceName}` : 'Cast to device'}>
+						title={$isCasting ? `Casting to ${$castDeviceName}` : 'Cast to a device'} aria-label={$isCasting ? `Casting to ${$castDeviceName}` : 'Cast to a device'}>
 						<Cast class="w-4 h-4" />
 					</button>
 				{/if}
 				<button onclick={openEdit}
 					class="hidden sm:flex min-w-[44px] min-h-[44px] items-center justify-center rounded-md text-[var(--text-muted)] hover:text-white transition-colors"
-					title="Edit track info">
+					title="Edit track" aria-label="Edit track">
 					<Pencil class="w-4 h-4" />
 				</button>
 			</div>

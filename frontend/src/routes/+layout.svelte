@@ -5,6 +5,7 @@
 	import BottomTabs from '../components/BottomTabs.svelte';
 	import Player from '../components/Player.svelte';
 	import Toast from '../components/Toast.svelte';
+	import ConfirmSheet from '../components/ui/ConfirmSheet.svelte';
 	import Modal from '../components/ui/Modal.svelte';
 	import { onMount, onDestroy } from 'svelte';
 	import { connectWebSocket, disconnectWebSocket } from '$lib/websocket.js';
@@ -168,7 +169,7 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
-<Modal bind:open={$showShortcuts} title="Keyboard Shortcuts" maxWidth="max-w-md">
+<Modal bind:open={$showShortcuts} title="Keyboard shortcuts" maxWidth="max-w-md">
 	{#snippet children()}
 		<div class="space-y-4">
 			<div>
@@ -177,7 +178,7 @@
 					{#each [
 						['?', 'Show shortcuts'],
 						['/', 'Search'],
-						['Space', 'Play / Pause'],
+						['Space', 'Play or pause'],
 						['N', 'Next track'],
 						['P', 'Previous track'],
 						['B', 'Toggle sidebar'],
@@ -200,7 +201,7 @@
 						['4', 'Downloads'],
 						['5', 'Upgrades', true],
 						['6', 'Duplicates', true],
-						['7', 'Library Tidy', true],
+						['7', 'Library tidy', true],
 						['8', 'Stats'],
 						['9', 'Schedule', true],
 						['0', 'Logs', true],
@@ -216,7 +217,7 @@
 					{/each}
 				</div>
 			</div>
-			<p class="text-xs text-[var(--text-disabled)]">Press <kbd class="px-1 py-0.5 bg-[var(--surface-lowest)] rounded text-xs font-mono">?</kbd> to toggle this help</p>
+			<p class="text-xs text-[var(--text-disabled)]">Press <kbd class="px-1 py-0.5 bg-[var(--surface-lowest)] rounded text-xs font-mono">?</kbd> to show or hide this list</p>
 		</div>
 	{/snippet}
 </Modal>
@@ -259,6 +260,7 @@
 	</div>
 	<BottomTabs />
 	<Toast />
+	<ConfirmSheet />
 </div>
 
 {#if $currentUser?.must_change_password}

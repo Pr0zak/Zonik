@@ -141,7 +141,7 @@
 	function fmtTooltip(date, count) {
 		const label = `${DOW[date.getDay()]}, ${date.getDate()} ${MONTHS[date.getMonth()]}`;
 		const plays = count === 1 ? '1 play' : `${count} plays`;
-		return `${label} · ${plays}`;
+		return `${label}: ${plays}`;
 	}
 
 	function onEnter(ev, date) {
@@ -174,8 +174,8 @@
 		try {
 			payload = await api.getStreakCalendar();
 			measure();
-		} catch {
-			addToast('Failed to load listening streak', 'error');
+		} catch (e) {
+			addToast(`Couldn't load the listening streak: ${e.message || 'no answer from the server'}`, 'error');
 			payload = { days: {}, max: 0, total: 0 };
 		} finally {
 			loading = false;

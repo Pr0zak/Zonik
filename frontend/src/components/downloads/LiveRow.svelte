@@ -104,7 +104,7 @@
 		const bits = [];
 		if (st?.elapsedS != null) bits.push(`${formatDurationWords(st.elapsedS)} in this stage`);
 		if (started && !Number.isNaN(started.getTime())) bits.push(`created ${formatDurationWords((now - started.getTime()) / 1000)} ago`);
-		return bits.join(' · ');
+		return bits.join(', ');
 	});
 
 	let showTitles = $state(false);
@@ -130,11 +130,11 @@
 		<span class="w-2 h-2 rounded-full bg-[var(--text-disabled)] max-md:self-start max-md:mt-[3px]"></span>
 		<div class="min-w-0">
 			<div class="flex items-center gap-2 min-w-0 max-md:flex-wrap max-md:gap-y-1">
-				<span class="font-medium text-[var(--text-primary)] truncate max-md:whitespace-normal max-md:basis-full">{bl.title ? `${bl.title} · ` : ''}{bl.count} more {bl.count === 1 ? 'track' : 'tracks'}</span>
+				<span class="font-medium text-[var(--text-primary)] truncate max-md:whitespace-normal max-md:basis-full">{bl.title ? `${bl.title}: ` : ''}{bl.count} more {bl.count === 1 ? 'track' : 'tracks'}</span>
 				{@render chip(bl.card)}
 			</div>
 			<p class="text-[11px] text-[var(--text-muted)] truncate max-md:whitespace-normal">
-				<span class="font-medium text-[var(--text-secondary)]">Not yet submitted</span>{#if titles.length}{` · next: ${titles.slice(0, 3).join(', ')}${titles.length > 3 || bl.count > 3 ? ', …' : ''}`}{/if}
+				<span class="font-medium text-[var(--text-secondary)]">Not yet submitted</span>{#if titles.length}{`, next: ${titles.slice(0, 3).join(', ')}${titles.length > 3 || bl.count > 3 ? ', …' : ''}`}{/if}
 			</p>
 			{#if showTitles && titles.length}
 				<ol class="mt-1 space-y-0.5 text-[11px] text-[var(--text-secondary)] list-decimal list-inside">
@@ -148,7 +148,7 @@
 		</div>
 		<div class="flex justify-end max-md:col-start-3 max-md:row-start-1">
 			{#if titles.length}
-				<Button variant="icon" size="sm" title={showTitles ? 'Hide the next titles' : 'Show the next titles'} aria-label="Show the next titles"
+				<Button variant="icon" size="sm" title={showTitles ? 'Hide the next titles' : 'Show the next titles'} aria-label={showTitles ? 'Hide the next titles' : 'Show the next titles'}
 					aria-expanded={showTitles} onclick={() => (showTitles = !showTitles)}>
 					<ChevronDown class="w-3.5 h-3.5 transition-transform {showTitles ? 'rotate-180' : ''}" />
 				</Button>
@@ -176,13 +176,13 @@
 				{#if ext}<FormatBadge format={ext} class="!text-[11px] !py-0 flex-shrink-0" />{/if}
 				{#if (size > 0 || peer) && !compact}
 					<span class="font-mono text-[11px] text-[var(--text-muted)] whitespace-nowrap flex-shrink-0">
-						{#if size > 0}{formatSize(size)}{/if}{#if size > 0 && peer}{' · '}{/if}{#if peer}<span title="from {peer}">{peer}</span>{/if}
+						{#if size > 0}{formatSize(size)}{/if}{#if size > 0 && peer}{' from '}{/if}{#if peer}<span title="from {peer}">{peer}</span>{/if}
 					</span>
 				{/if}
 				{#if peer && rep && !compact}<RepChip successes={rep.successes} failures={rep.failures} />{/if}
 			</div>
 			<p class="text-[11px] text-[var(--text-muted)] truncate max-md:whitespace-normal">
-				<span class="font-medium {COLOUR_TEXT[wordColour] || COLOUR_TEXT.muted}">{word}</span>{#if st.detail}{` · ${st.detail}`}{/if}
+				<span class="font-medium {COLOUR_TEXT[wordColour] || COLOUR_TEXT.muted}">{word}</span>{#if st.detail}{`: ${st.detail}`}{/if}
 			</p>
 			{#if st.stage === 'transferring' && st.progress != null}
 				<div class="mt-1 h-1 rounded-full overflow-hidden bg-[var(--border-interactive)]">

@@ -143,7 +143,7 @@
 	const selTracks = $derived(rotBy === 'tracks' ? rotRows.map((t) => ({ id: t.track_id, title: t.title, artist: t.artist, album_id: t.album_id })) : []);
 	const selName = $derived.by(() => {
 		const label = rotFilter === 'all' ? 'Top' : FLAGS[rotFilter]?.[0] || '';
-		return `${label} · last ${rotDays} days`;
+		return `${label}, last ${rotDays} days`;
 	});
 
 	function sparkPath(v) {
@@ -151,9 +151,9 @@
 		return 'M' + v.map((n, k) => `${(2 + (k * 76) / (v.length - 1)).toFixed(1)},${(18 - (n / mx) * 15).toFixed(1)}`).join(' L');
 	}
 
-	async function loadRiver() { try { river = await api.getTasteRiver(52); } catch { addToast('Could not load the taste river', 'error'); } }
-	async function loadFlow() { flow = null; try { flow = await api.getGenreFlow(flowDays); } catch { addToast('Could not load the genre flow', 'error'); } }
-	async function loadRot() { rot = null; try { rot = await api.getRotation(rotDays); } catch { addToast('Could not load the rotation board', 'error'); } }
+	async function loadRiver() { try { river = await api.getTasteRiver(52); } catch (e) { addToast(`Couldn't load the taste river: ${e.message || 'no answer from the server'}`, 'error'); } }
+	async function loadFlow() { flow = null; try { flow = await api.getGenreFlow(flowDays); } catch (e) { addToast(`Couldn't load the genre flow: ${e.message || 'no answer from the server'}`, 'error'); } }
+	async function loadRot() { rot = null; try { rot = await api.getRotation(rotDays); } catch (e) { addToast(`Couldn't load the rotation board: ${e.message || 'no answer from the server'}`, 'error'); } }
 
 	onMount(loadRiver);
 	$effect(() => { flowDays; loadFlow(); });
@@ -167,7 +167,7 @@
 	<Card padding="p-4">
 		<div class="flex flex-wrap items-baseline justify-between gap-2">
 			<h3 class="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]"><Waves class="w-4 h-4 text-[#22d3ee]" /> Taste river</h3>
-			<p class="text-xs text-[var(--text-muted)]">Plays per week by genre{#if river}, {river.weeks.length} weeks · {river.total.toLocaleString()} plays{/if}. Click a genre to pick it out.</p>
+			<p class="text-xs text-[var(--text-muted)]">Plays per week by genre{#if river}: {river.total.toLocaleString()} plays over {river.weeks.length} weeks{/if}. Select a genre to pick it out.</p>
 		</div>
 		<div class="relative mt-3" bind:clientWidth={riverW}>
 			{#if !riverGeo}
@@ -189,7 +189,7 @@
 				{#if riverTip}
 					<div class="absolute top-1 pointer-events-none z-10 px-2 py-1 rounded bg-black/85 text-white text-xs min-w-[150px]"
 						style="left:{Math.min(riverGeo.x(riverHover) + 10, riverGeo.w - 170)}px">
-						<p class="font-medium">Week of {riverTip.wk} · {riverTip.total} plays</p>
+						<p class="font-medium">Week of {riverTip.wk}: {riverTip.total} plays</p>
 						{#each riverTip.rows as [f, n]}<p class="flex items-center gap-1.5 text-white/75"><span class="w-2 h-2 rounded-full" style="background:{familyColor(f)}"></span>{f} <span class="ml-auto tabular-nums">{n}</span></p>{/each}
 					</div>
 				{/if}
@@ -248,7 +248,7 @@
 				</svg>
 				{#if flowHover}
 					<div class="absolute top-0 left-1/2 -translate-x-1/2 pointer-events-none px-2 py-1 rounded bg-black/85 text-white text-xs whitespace-nowrap">
-						{flowHover.a} → {flowHover.b}: <span class="tabular-nums">{flowHover.n}</span> times · {Math.round(flowHover.share * 100)}% of what follows {flowHover.a}
+						{flowHover.a} → {flowHover.b}: <span class="tabular-nums">{flowHover.n}</span> times, {Math.round(flowHover.share * 100)}% of what follows {flowHover.a}
 					</div>
 				{/if}
 			{/if}
@@ -272,7 +272,7 @@
 				</div>
 			</div>
 		</div>
-		<p class="text-xs text-[var(--text-muted)] mt-1">Plays in the last {rotDays} days against the {rotDays} days before. The line is the last 8 weeks. Click a track for its plays and what you play after it.</p>
+		<p class="text-xs text-[var(--text-muted)] mt-1">Plays in the last {rotDays} days against the {rotDays} days before. The line is the last 8 weeks. Select a track for its plays and what you play after it.</p>
 
 		{#if rotBy === 'tracks'}
 			<div class="flex flex-wrap gap-1.5 mt-3 text-xs">

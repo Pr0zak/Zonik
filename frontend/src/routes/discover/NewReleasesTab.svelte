@@ -1,5 +1,6 @@
 <script>
 	import { onDestroy } from 'svelte';
+	import { goto } from '$app/navigation';
 	import { addToast } from '$lib/stores.js';
 	import { downloadAndPoll } from '$lib/download.js';
 	import { Loader2, RefreshCw, Download, Check, X, Music, Disc3, ExternalLink } from 'lucide-svelte';
@@ -66,8 +67,8 @@
 				cached = !!data.cached;
 			}
 		} catch (e) {
-			errorMessage = 'Failed to load new releases';
-			addToast('Failed to load new releases', 'error');
+			errorMessage = `Couldn't load new releases: ${e.message || 'no answer from the server'}`;
+			addToast(`Couldn't load new releases: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			loading = false;
 		}
@@ -143,16 +144,16 @@
 			<div class="text-xs text-[var(--text-secondary)] truncate">
 				{t.artist}
 				{#if t.album}
-					<span class="text-[var(--text-muted)]"> &middot; {t.album}</span>
+					<span class="text-[var(--text-muted)]">, {t.album}</span>
 				{/if}
 				{#if t.year}
-					<span class="text-[var(--text-disabled)]"> &middot; {t.year}</span>
+					<span class="text-[var(--text-disabled)]">, {t.year}</span>
 				{/if}
 			</div>
 		</div>
 		<div class="flex items-center gap-2 flex-shrink-0">
 			{#if t.in_library}
-				<Badge variant="success">In Library</Badge>
+				<Badge variant="success">In library</Badge>
 			{:else if status === 'completed'}
 				<span class="inline-flex items-center gap-1 text-green-400 text-xs font-medium">
 					<Check class="w-3.5 h-3.5" /> Downloaded
@@ -163,7 +164,7 @@
 						<X class="w-3.5 h-3.5" /> Failed
 					</span>
 					<button onclick={() => downloadOne(t)}
-						class="text-[var(--text-muted)] hover:text-white text-xs underline">retry</button>
+						class="text-[var(--text-muted)] hover:text-white text-xs underline">Retry</button>
 				</span>
 			{:else if status === 'downloading' || status === 'queued'}
 				<span class="inline-flex items-center gap-1.5 text-blue-400 text-xs font-medium">
@@ -171,9 +172,9 @@
 					{status === 'queued' ? 'Queued' : 'Downloading'}
 				</span>
 			{:else}
-				<Button variant="success" size="sm" onclick={() => downloadOne(t)}>
+				<Button variant="success" size="sm" onclick={() => downloadOne(t)} aria-label="Download {t.track}" title="Download">
 					<Download class="w-3 h-3" />
-					Get
+					Download
 				</Button>
 			{/if}
 		</div>
@@ -194,9 +195,9 @@
 					<span class="text-xs text-[var(--text-muted)]">in library</span>
 				</div>
 				<div class="text-xs text-[var(--text-muted)] font-mono hidden sm:block">
-					{total} tracks &middot; {groupedByAlbum.length} albums
+					{total} tracks on {groupedByAlbum.length} albums
 					{#if fetchedAt}
-						<span class="mx-1">&middot;</span> fetched {formatAge(fetchedAt)}{cached ? ' (cached)' : ''}
+						, fetched {formatAge(fetchedAt)}{cached ? ' (cached)' : ''}
 					{/if}
 				</div>
 				<label class="flex items-center gap-1.5 text-xs text-[var(--text-muted)] cursor-pointer ml-2">
@@ -239,14 +240,24 @@
 	</Card>
 {:else if errorMessage}
 	<Card>
-		<EmptyState title="Spotify not configured" description={errorMessage === 'Spotify not configured' ? 'Add Spotify client credentials in Settings to enable New Releases.' : errorMessage}>
+		<EmptyState title={errorMessage === 'Spotify not configured' ? 'Spotify is not set up' : "Couldn't load new releases"} description={errorMessage === 'Spotify not configured' ? 'Add Spotify client credentials in Settings to see new releases.' : errorMessage}>
 			{#snippet icon()}<Disc3 class="w-12 h-12" />{/snippet}
+			{#snippet action()}
+				{#if errorMessage === 'Spotify not configured'}
+					<Button variant="secondary" size="sm" onclick={() => goto('/settings')}>Open Settings</Button>
+				{:else}
+					<Button variant="secondary" size="sm" onclick={load} loading={loading}>Try again</Button>
+				{/if}
+			{/snippet}
 		</EmptyState>
 	</Card>
 {:else if !tracks.length}
 	<Card>
-		<EmptyState title="No new releases" description="Spotify didn't return any new releases. Try Refresh in a few hours.">
+		<EmptyState title="No new releases" description="Spotify didn't return any new releases. Try again in a few hours.">
 			{#snippet icon()}<Disc3 class="w-12 h-12" />{/snippet}
+			{#snippet action()}
+				<Button variant="secondary" size="sm" onclick={load} loading={loading}><RefreshCw class="w-3.5 h-3.5" /> Refresh</Button>
+			{/snippet}
 		</EmptyState>
 	</Card>
 {:else if groupByAlbum}
@@ -266,15 +277,15 @@
 						<div class="text-xs text-[var(--text-secondary)] truncate">
 							{g.artist}
 							{#if g.release_date}
-								<span class="text-[var(--text-disabled)]"> &middot; {g.release_date}</span>
+								<span class="text-[var(--text-disabled)]">, {g.release_date}</span>
 							{/if}
-							<span class="text-[var(--text-muted)]"> &middot; {g.tracks.length} tracks</span>
+							<span class="text-[var(--text-muted)]">, {g.tracks.length} tracks</span>
 						</div>
 					</div>
 					{#if g.spotify_url}
 						<a href={g.spotify_url} target="_blank" rel="noopener noreferrer"
 							class="text-[var(--text-muted)] hover:text-[var(--color-discover)] transition-colors flex-shrink-0"
-							title="Open on Spotify">
+							title="Open on Spotify" aria-label="Open {g.album} on Spotify">
 							<ExternalLink class="w-4 h-4" />
 						</a>
 					{/if}

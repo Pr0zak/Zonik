@@ -143,7 +143,7 @@
 			ctx.fillStyle = ACCENT; ctx.beginPath(); ctx.arc(x, y, 6, 0, 6.2832); ctx.fill();
 			ctx.font = '700 11px Inter, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
 			ctx.fillStyle = 'rgba(8,12,20,0.75)';
-			const label = 'Now · ' + (points[now].title || '');
+			const label = 'Now: ' + (points[now].title || '');
 			ctx.fillRect(x + 14, y - 9, ctx.measureText(label).width + 10, 18);
 			ctx.fillStyle = ACCENT; ctx.fillText(label, x + 19, y);
 		}
@@ -262,7 +262,7 @@
 			}).map((p) => p.i);
 			if (idxs.length) {
 				const ordered = flowOrder(idxs, (i) => points[i].x, (i) => points[i].y);
-				onselect(ordered, `Sound region · ${dominantFamily(idxs)}`, { add: ev.shiftKey });
+				onselect(ordered, `Sound region: ${dominantFamily(idxs)}`, { add: ev.shiftKey });
 			}
 		} else {
 			const i = nearest(x, y);
@@ -271,7 +271,7 @@
 				const c = cellAt(x, y);
 				if (c?.unplayed.length) {
 					const ordered = flowOrder(c.unplayed, (k) => points[k].x, (k) => points[k].y);
-					onselect(ordered, `Unexplored · ${dominantFamily(c.unplayed)}`, { add: ev.shiftKey });
+					onselect(ordered, `Unexplored: ${dominantFamily(c.unplayed)}`, { add: ev.shiftKey });
 				}
 			}
 		}
@@ -314,11 +314,11 @@
 	<p class="absolute top-3 left-3 text-xs text-[var(--text-muted)] max-w-[260px] leading-snug pointer-events-none">
 		Close together = sounds alike. Scroll to zoom. {mode === 'select' ? 'Drag a box to select; Shift adds.' : 'Drag to move.'}
 		{#if unmapped}<br /><span class="text-amber-400/80">{unmapped.toLocaleString()} matching tracks aren't on the atlas yet.</span>{/if}
-		{#if explored != null}<br /><span class="text-[#22d3ee]">{explored}% of these tracks played.</span> Brighter cells are better explored; click a cell's empty space to select its unplayed tracks.{/if}
+		{#if explored != null}<br /><span class="text-[#22d3ee]">{explored}% of these tracks played.</span> Brighter cells are better explored; select a cell's empty space to pick its unplayed tracks.{/if}
 	</p>
 	{#if hoverCell && hover.i < 0}
 		<div class="absolute pointer-events-none z-10 px-2 py-1 rounded bg-black/85 text-white text-xs" style="left:{Math.min(hover.x + 14, width - 200)}px; top:{Math.max(hover.y - 30, 4)}px;">
-			{hoverCell.played} of {hoverCell.n} played · <span class="text-amber-400">{hoverCell.unplayed.length} to explore</span>
+			{hoverCell.played} of {hoverCell.n} played, <span class="text-amber-400">{hoverCell.unplayed.length} to explore</span>
 		</div>
 	{/if}
 	{#if hover.i >= 0}<HoverCard p={points[hover.i]} x={hover.x} y={hover.y} {width} />{/if}

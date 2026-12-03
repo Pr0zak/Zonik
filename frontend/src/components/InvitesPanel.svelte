@@ -4,7 +4,7 @@
 	import Button from './ui/Button.svelte';
 	import Badge from './ui/Badge.svelte';
 	import { api } from '$lib/api.js';
-	import { addToast } from '$lib/stores.js';
+	import { confirmAction, addToast } from '$lib/stores.js';
 	import { inputClass, formatDateTime, formatRelativeTime } from '$lib/utils.js';
 	import { EXPIRY_OPTIONS, inviteLink, inviteStatusLabel, inviteStatusTone, copyText } from '$lib/invites.js';
 
@@ -21,7 +21,7 @@
 		try {
 			invites = await api.getInvites(showAll);
 		} catch (e) {
-			addToast(e.message || 'Failed to load invites', 'error');
+			addToast(`Couldn't load invites: ${e.message || 'no answer from the server'}`, 'error');
 		}
 	}
 
@@ -36,7 +36,7 @@
 			form.note = '';
 			await load();
 		} catch (e) {
-			addToast(e.message || 'Failed to create invite', 'error');
+			addToast(`Couldn't create the invite: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			creating = false;
 		}
@@ -48,14 +48,14 @@
 	}
 
 	async function revoke(inv) {
-		if (!confirm('Revoke this invite link? It will stop working immediately.')) return;
+		if (!(await confirmAction({ title: 'Revoke this invite link?', body: 'It stops working at once. Accounts already made with it stay.', confirm: 'Revoke link' }))) return;
 		try {
 			await api.revokeInvite(inv.id);
 			if (fresh?.id === inv.id) fresh = null;
 			addToast('Invite revoked', 'success');
 			await load();
 		} catch (e) {
-			addToast(e.message || 'Failed to revoke invite', 'error');
+			addToast(`Couldn't revoke the invite: ${e.message || 'no answer from the server'}`, 'error');
 		}
 	}
 
@@ -75,7 +75,7 @@
 			<option value="user">User</option>
 			<option value="admin">Admin</option>
 		</select>
-		<input type="text" placeholder="Note (who is it for?)" bind:value={form.note} class={inputClass + ' flex-1 min-w-[8rem]'} />
+		<input type="text" aria-label="Note: who is it for?" placeholder="Note (who is it for?)" bind:value={form.note} class={inputClass + ' flex-1 min-w-[8rem]'} />
 		<select aria-label="Expires after" bind:value={form.expires_days} class="{inputClass} !w-auto">
 			{#each EXPIRY_OPTIONS as d}
 				<option value={d}>{d} day{d === 1 ? '' : 's'}</option>
@@ -117,9 +117,9 @@
 					{#if inv.status === 'active'}
 						<div class="flex items-center gap-1">
 							<input type="text" readonly bind:this={rowInputs[inv.id]} value={inviteLink(inv, window.location.origin)} class="sr-only" tabindex="-1" aria-hidden="true" />
-							<Button variant="ghost" size="sm" onclick={() => copy(inv, rowInputs[inv.id])} title="Copy link"><Copy class="w-3.5 h-3.5" /></Button>
-							<Button variant="ghost" size="sm" onclick={() => toggleQr(inv.id)} title="Show QR code"><QrCode class="w-3.5 h-3.5" /></Button>
-							<Button variant="ghost" size="sm" onclick={() => revoke(inv)} title="Revoke invite"><Ban class="w-3.5 h-3.5 text-red-400" /></Button>
+							<Button variant="ghost" size="sm" onclick={() => copy(inv, rowInputs[inv.id])} title="Copy link" aria-label="Copy link"><Copy class="w-3.5 h-3.5" /></Button>
+							<Button variant="ghost" size="sm" onclick={() => toggleQr(inv.id)} title="Show QR code" aria-label="Show QR code" aria-expanded={!!qrOpen[inv.id]}><QrCode class="w-3.5 h-3.5" /></Button>
+							<Button variant="ghost" size="sm" onclick={() => revoke(inv)} title="Revoke invite" aria-label="Revoke invite"><Ban class="w-3.5 h-3.5 text-red-400" /></Button>
 						</div>
 					{/if}
 				</div>
@@ -129,7 +129,7 @@
 					{:else}
 						{inv.status === 'active' ? 'Expires' : 'Expired'} {formatDateTime(inv.expires_at)}
 					{/if}
-					 · created by {inv.created_by?.username ?? '?'}
+					; created by {inv.created_by?.username ?? 'unknown'}
 				</div>
 				{#if qrOpen[inv.id] && inv.status === 'active'}
 					<img src={api.inviteQrUrl(inv.id)} alt="QR code for the invite link" class="w-40 h-40 bg-white rounded-md p-2 mt-2" />

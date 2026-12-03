@@ -12,7 +12,7 @@
 	 * activeFilter: 'soulseek' | 'transferring' | 'searching' | 'queue' | 'added' | null
 	 * now:          the page's 1 s tick (ms), for the disconnected age
 	 */
-	import { formatSpeed } from '$lib/utils.js';
+	import { formatSpeed, soulseekState } from '$lib/utils.js';
 	import { clockTime, formatDurationWords } from '$lib/downloads/stage.js';
 
 	let {
@@ -44,22 +44,23 @@
 	let loaded = $derived(!!status);
 
 	let soulseekTile = $derived.by(() => {
-		if (!loaded || !slsk) {
-			return { value: '—', tone: 'default', dot: 'var(--text-disabled)', detail: loaded ? 'Soulseek client not running' : '' };
+		if (!loaded) return { value: '—', tone: 'default', dot: 'var(--text-disabled)', detail: '' };
+		const state = soulseekState(slsk);
+		if (state === 'Not set up') {
+			return { value: state, tone: 'default', dot: 'var(--text-disabled)', detail: 'The Soulseek client is not running' };
 		}
-		if (slsk.connected) {
-			const bits = [formatDurationWords(n(slsk.uptime_seconds)) || '0 s', `${n(slsk.reconnects)} ${n(slsk.reconnects) === 1 ? 'reconnect' : 'reconnects'}`];
-			if (slsk.username) bits.push(slsk.username);
-			return { value: 'Connected', tone: 'good', dot: '#34d399', detail: bits.join(' · ') };
+		if (state === 'Connected') {
+			const bits = [`up ${formatDurationWords(n(slsk.uptime_seconds)) || '0 s'}`, `${n(slsk.reconnects)} ${n(slsk.reconnects) === 1 ? 'reconnect' : 'reconnects'}`];
+			if (slsk.username) bits.push(`signed in as ${slsk.username}`);
+			return { value: state, tone: 'good', dot: '#34d399', detail: bits.join(', ') };
 		}
 		const since = Number(slsk.disconnected_since);
 		const wait = n(limits.reconnect_wait_s) || 30;
 		const bits = [];
-		if (since > 0) bits.push(`for ${age(n(now) / 1000 - since)}`);
-		if (slsk.reconnecting) bits.push('reconnecting');
-		bits.push(`jobs wait ${wait} s then fail`);
+		if (since > 0) bits.push(`down for ${age(n(now) / 1000 - since)}`);
+		bits.push(`jobs wait ${wait} s, then fail`);
 		// The age goes in the detail line: "Disconnected 4 m" does not fit a 2xl value on a 5-column strip.
-		return { value: 'Disconnected', tone: 'bad', dot: '#f87171', detail: bits.join(' · ') };
+		return { value: state, tone: 'bad', dot: '#f87171', detail: bits.join(', ') };
 	});
 
 	let transferTile = $derived.by(() => {
@@ -70,7 +71,7 @@
 		if (moving > 0) {
 			const bits = [formatSpeed(n(status?.aggregate_speed)) || 'starting'];
 			if (waiting > 0) bits.push(`${waiting} waiting for a slot`);
-			detail = bits.join(' · ');
+			detail = bits.join(', ');
 		} else if (waiting > 0) {
 			detail = `${waiting} waiting for a slot`;
 		} else {
@@ -86,8 +87,8 @@
 		const sent = n(pacer.sent_last_minute);
 		const perMin = n(limits.searches_per_minute);
 		let detail;
-		if (!searching && !waiting && !sent) detail = 'pacer idle';
-		else detail = `${waiting} waiting · pacer ${sent}${perMin ? `/${perMin}` : ''} this minute`;
+		if (!searching && !waiting && !sent) detail = 'search pacing idle';
+		else detail = `${waiting} waiting, ${sent}${perMin ? ` of ${perMin}` : ''} searches sent this minute`;
 		return { value: loaded ? `${searching}` : '—', detail: loaded ? detail : '' };
 	});
 
@@ -97,12 +98,12 @@
 		const back = hasBacklog ? n(backlog) : 0;
 		let detail;
 		if (live > 0 || back > 0) {
-			if (back > 0) detail = `${live} live · ${back} not yet submitted`;
+			if (back > 0) detail = `${live} live, ${back} not yet submitted`;
 			else if (hasBacklog) detail = `${live} live`;
-			else detail = `${live} live · backlog not counted`;
+			else detail = `${live} live, backlog not counted`;
 		} else if (nextRun?.at) {
 			const at = clockTime(nextRun.at);
-			detail = nextRun.label ? `next run ${at} · ${nextRun.label}` : `next run ${at}`;
+			detail = nextRun.label ? `next run ${at}: ${nextRun.label}` : `next run ${at}`;
 		} else {
 			detail = 'nothing queued';
 		}
@@ -157,19 +158,19 @@
 {#snippet queueDetail()}{queueTile.detail}{/snippet}
 {#snippet addedDetail()}
 	{#if summary}
-		{addedTile.had} already had · <span class={addedTile.failed ? 'text-rose-400' : ''}>{addedTile.failed} failed</span>
+		{addedTile.had} already had, <span class={addedTile.failed ? 'text-rose-400' : ''}>{addedTile.failed} failed</span>
 	{/if}
 {/snippet}
 
 <div class="grid grid-cols-2 md:grid-cols-5 gap-3 {className}">
 	{@render tile('soulseek', 'Soulseek', soulseekTile.dot, soulseekTile.value, soulseekTile.tone,
-		'Soulseek connection', 'col-span-2 md:col-span-1', soulseekDetail)}
+		'Soulseek connection; opens Soulseek stats', 'col-span-2 md:col-span-1', soulseekDetail)}
 	{@render tile('transferring', 'Transferring', '#38bdf8', transferTile.value, 'default',
 		'Show the transferring rows', '', transferDetail)}
 	{@render tile('searching', 'Searching', '#818cf8', searchTile.value, 'default',
 		'Show the searching rows', '', searchDetail)}
 	{@render tile('queue', 'Queue', '#fbbf24', queueTile.value, 'default',
 		'Show the live list', '', queueDetail)}
-	{@render tile('added', scopeLabel === 'today' ? 'Added today' : `Added · ${scopeLabel}`, '#34d399', addedTile.value, 'default',
+	{@render tile('added', scopeLabel === 'today' ? 'Added today' : `Added in ${scopeLabel}`, '#34d399', addedTile.value, 'default',
 		'Show Done', '', addedDetail)}
 </div>

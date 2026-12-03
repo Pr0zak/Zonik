@@ -56,7 +56,7 @@
 			// user expands individual groups or uses "Expand" in the toolbar.
 			expandedGroups = new Set();
 		} catch (e) {
-			addToast('Failed to load duplicates', 'error');
+			addToast(`Couldn't load the duplicates: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			loading = false;
 		}
@@ -112,7 +112,7 @@
 			const res = await api.aiResolveDuplicates();
 			if (res.error) { addToast(res.error, 'error'); return; }
 			const recs = res.recommendations || [];
-			if (!recs.length) { addToast('No AI recommendations', 'info'); return; }
+			if (!recs.length) { addToast('The AI had no suggestions', 'info'); return; }
 			// Correlate each recommendation back to its group's tracks (with real titles)
 			const byTrack = new Map();
 			for (const g of (data?.groups || [])) for (const t of g.tracks) byTrack.set(t.id, t);
@@ -150,7 +150,7 @@
 			aiAccepted = new Set(items.map((it, i) => (it.versionMismatch ? -1 : i)).filter((i) => i >= 0));
 			aiReviewNote = res.note || '';
 			aiReviewOpen = true;
-		} catch (e) { addToast('AI resolve failed: ' + e.message, 'error'); }
+		} catch (e) { addToast(`Couldn't get AI suggestions: ${e.message || 'no answer from the server'}`, 'error'); }
 		finally { aiResolveLoading = false; }
 	}
 
@@ -169,7 +169,7 @@
 		aiReviewItems.forEach((it, i) => { if (aiAccepted.has(i)) it.removeTracks.forEach((t) => ids.add(t.id)); });
 		selected = ids;
 		aiReviewOpen = false;
-		addToast(`Selected ${ids.size} track${ids.size !== 1 ? 's' : ''} — review, then Remove or Delete Files`, 'success');
+		addToast(`Selected ${ids.size} track${ids.size !== 1 ? 's' : ''} ; review them, then choose Remove or Delete files`, 'success');
 	}
 
 	function findUpgrade(track) {
@@ -198,8 +198,8 @@
 			);
 			confirmModal = null;
 			await loadDuplicates();
-		} catch {
-			addToast('Removal failed', 'error');
+		} catch (e) {
+			addToast(`Couldn't remove the duplicates: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			executing = false;
 		}
@@ -305,7 +305,7 @@
 
 <div class="max-w-6xl">
 	<PageHeader title="Duplicates" icon={Copy} color="var(--color-duplicates)"
-		subtitle={data ? `${data.total_groups} group${data.total_groups !== 1 ? 's' : ''} \u00b7 ${data.total_duplicates} extra file${data.total_duplicates !== 1 ? 's' : ''} \u00b7 ${formatSize(data.reclaimable_bytes)} reclaimable` : ''} />
+		subtitle={data ? `${data.total_groups} group${data.total_groups !== 1 ? 's' : ''} with ${data.total_duplicates} extra file${data.total_duplicates !== 1 ? 's' : ''}; ${formatSize(data.reclaimable_bytes)} could be freed.` : ''} />
 
 	{#if loading}
 		<div class="space-y-4 mt-4">
@@ -337,9 +337,9 @@
 				<FilterPills
 					options={[
 						{ value: 'all', label: 'All', color: 'duplicates' },
-						{ value: 'format_mismatch', label: 'Format Mismatch', color: 'duplicates' },
-						{ value: 'same_format', label: 'Same Format', color: 'duplicates' },
-						{ value: 'has_favorites', label: 'Has Favorites', color: 'duplicates' },
+						{ value: 'format_mismatch', label: 'Format mismatch', color: 'duplicates' },
+						{ value: 'same_format', label: 'Same format', color: 'duplicates' },
+						{ value: 'has_favorites', label: 'Has favorites', color: 'duplicates' },
 					]}
 					value={filterBy}
 					onchange={(v) => filterBy = v}
@@ -349,23 +349,22 @@
 			{#snippet row1Right()}
 				<div class="relative flex-1 sm:flex-none">
 					<Search class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
-					<input type="text" bind:value={searchQuery} placeholder="Search..."
+					<input type="text" bind:value={searchQuery} placeholder="Search..." aria-label="Search duplicates"
 						class="pl-8 pr-3 py-1.5 text-xs rounded-md bg-[var(--surface-lowest)] text-[var(--text-primary)] placeholder:text-[var(--text-disabled)] w-full sm:w-36 focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)]/20" />
 				</div>
-				<select bind:value={sortBy}
+				<select bind:value={sortBy} aria-label="Sort groups"
 					class="text-xs rounded-md bg-[var(--surface-lowest)] text-[var(--text-secondary)] px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)]/20">
-					<option value="space">Reclaimable Space</option>
-					<option value="copies">Most Copies</option>
-					<option value="gap">Quality Gap</option>
+					<option value="space">Space to free</option>
+					<option value="copies">Most copies</option>
+					<option value="gap">Quality gap</option>
 					<option value="artist">Artist A-Z</option>
-					<option value="recent">Recently Added</option>
+					<option value="recent">Recently added</option>
 				</select>
 			{/snippet}
 			{#snippet row2Left()}
 				<span class="text-xs text-[var(--text-secondary)] font-mono font-medium mr-1">{selected.size} selected</span>
-				<button onclick={selectAllInferior} class="px-2.5 py-1 rounded-md text-xs font-medium bg-[var(--color-accent)]/15 text-[var(--color-accent-light)] hover:bg-[var(--color-accent)]/25 transition-colors whitespace-nowrap">Select Inferior</button>
+				<button onclick={selectAllInferior} class="px-2.5 py-1 rounded-md text-xs font-medium bg-[var(--color-accent)]/15 text-[var(--color-accent-light)] hover:bg-[var(--color-accent)]/25 transition-colors whitespace-nowrap">Select lower-quality copies</button>
 				<button onclick={deselectAll} class="px-2.5 py-1 rounded-md text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] bg-[var(--surface-container-high)] hover:bg-[var(--surface-container-highest)] transition-colors whitespace-nowrap">Deselect</button>
-				<span class="text-[var(--text-disabled)] hidden sm:inline">&middot;</span>
 				<button onclick={expandAll} class="px-2.5 py-1 rounded-md text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] bg-[var(--surface-container-high)] hover:bg-[var(--surface-container-highest)] transition-colors flex items-center gap-1 whitespace-nowrap">
 					<ChevronsDown class="w-3 h-3" /> Expand
 				</button>
@@ -375,17 +374,17 @@
 			{/snippet}
 			{#snippet row2Right()}
 				<Button variant="secondary" size="sm" loading={aiResolveLoading} onclick={aiResolve}>
-					<Sparkles class="w-3.5 h-3.5 mr-1 text-amber-400" /> AI Resolve
+					<Sparkles class="w-3.5 h-3.5 mr-1 text-amber-400" /> Ask AI
 				</Button>
 				<Button variant="primary" size="sm" onclick={autoResolve}>
-					<Zap class="w-3.5 h-3.5 mr-1" /> Auto-Resolve
+					<Zap class="w-3.5 h-3.5 mr-1" /> Select all but the best
 				</Button>
 				{#if selected.size > 0}
 					<Button variant="warning" size="sm" onclick={() => confirmModal = 'db'}>
 						<Trash2 class="w-3.5 h-3.5 mr-1" /> Remove
 					</Button>
 					<Button variant="danger" size="sm" onclick={() => confirmModal = 'files'}>
-						<Trash2 class="w-3.5 h-3.5 mr-1" /> Delete Files
+						<Trash2 class="w-3.5 h-3.5 mr-1" /> Delete files
 					</Button>
 				{/if}
 			{/snippet}
@@ -417,14 +416,14 @@
 							<p class="text-xs sm:text-sm text-[var(--text-muted)] mt-0.5">
 								{group.count} copies
 								{#if group.best_format && group.worst_format && group.best_format !== group.worst_format}
-									<span class="mx-1.5 text-[var(--text-disabled)]">&middot;</span>
+									<span class="text-[var(--text-disabled)]">,</span>
 									<span class="font-mono text-xs">
 										<span class="text-emerald-400 font-medium">{group.best_format.toUpperCase()}{group.best_bitrate ? ` ${Math.round(group.best_bitrate / 1000)}k` : ''}</span>
 										<span class="text-[var(--text-disabled)] mx-1">vs</span>
 										<span class="text-red-400 font-medium">{group.worst_format.toUpperCase()}{group.worst_bitrate ? ` ${Math.round(group.worst_bitrate / 1000)}k` : ''}</span>
 									</span>
 								{:else if group.best_bitrate && group.worst_bitrate && group.best_bitrate > group.worst_bitrate * 2}
-									<span class="mx-1.5 text-[var(--text-disabled)]">&middot;</span>
+									<span class="text-[var(--text-disabled)]">,</span>
 									<span class="font-mono text-xs">
 										<span class="text-emerald-400 font-medium">{Math.round(group.best_bitrate / 1000)}k</span>
 										<span class="text-[var(--text-disabled)] mx-1">vs</span>
@@ -457,7 +456,7 @@
 												<span class="text-xs font-bold text-emerald-400 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full tracking-wide">Best</span>
 											{:else}
 												<input type="checkbox" checked={selected.has(track.id)}
-													onchange={() => toggleTrack(track.id)}
+													onchange={() => toggleTrack(track.id)} aria-label="Select {track.title}"
 													class="w-4.5 h-4.5 rounded accent-red-500 cursor-pointer" />
 											{/if}
 										</div>
@@ -509,10 +508,10 @@
 
 										<!-- Actions -->
 										<div class="flex items-center gap-0.5 flex-shrink-0">
-											<button onclick={() => playTrack(track)} class="p-2 min-w-[44px] min-h-[44px] sm:p-1.5 sm:min-w-0 sm:min-h-0 flex items-center justify-center hover:bg-white/10 rounded transition-colors" title="Play">
+											<button onclick={() => playTrack(track)} class="p-2 min-w-[44px] min-h-[44px] sm:p-1.5 sm:min-w-0 sm:min-h-0 flex items-center justify-center hover:bg-white/10 rounded transition-colors" title="Play" aria-label="Play {track.title}">
 												<Play class="w-4 h-4 text-[var(--text-secondary)]" />
 											</button>
-											<button onclick={() => findUpgrade(track)} class="p-2 min-w-[44px] min-h-[44px] sm:p-1.5 sm:min-w-0 sm:min-h-0 flex items-center justify-center hover:bg-white/10 rounded transition-colors" title="Find upgrade on Soulseek">
+											<button onclick={() => findUpgrade(track)} class="p-2 min-w-[44px] min-h-[44px] sm:p-1.5 sm:min-w-0 sm:min-h-0 flex items-center justify-center hover:bg-white/10 rounded transition-colors" title="Find upgrade on Soulseek" aria-label="Find a better copy of {track.title} on Soulseek">
 												<Download class="w-4 h-4 text-[var(--text-secondary)]" />
 											</button>
 											{#if track.is_favorite}
@@ -578,7 +577,7 @@
 
 <!-- Confirmation Modal -->
 {#if confirmModal}
-	<Modal title={confirmModal === 'auto' ? 'Auto-Resolve Duplicates' : 'Confirm Removal'} onclose={() => confirmModal = null}>
+	<Modal title={confirmModal === 'auto' ? 'Remove all but the best copies' : 'Remove duplicates'} onclose={() => confirmModal = null}>
 		<div class="space-y-3">
 			<div class="flex items-start gap-2 p-3 rounded bg-amber-500/10 border border-amber-500/30">
 				<AlertTriangle class="w-5 h-5 text-amber-400 flex-shrink-0 mt-0.5" />
@@ -590,8 +589,8 @@
 					{:else}
 						<p class="text-sm text-[var(--text-primary)]">
 							{confirmModal === 'files'
-								? `This will remove ${selected.size} track${selected.size !== 1 ? 's' : ''} from the database AND delete the files from disk.`
-								: `This will remove ${selected.size} track${selected.size !== 1 ? 's' : ''} from the database. Files will remain on disk.`}
+								? `This will remove ${selected.size} track${selected.size !== 1 ? 's' : ''} from the library and delete their files from disk.`
+								: `This will remove ${selected.size} track${selected.size !== 1 ? 's' : ''} from the library. The files stay on disk.`}
 						</p>
 					{/if}
 					{#if selectedFavCount > 0}
@@ -611,18 +610,18 @@
 				{#if confirmModal === 'auto'}
 					<Button variant="warning" size="sm" disabled={executing} onclick={() => executeRemoval(false)}>
 						{#if executing}<Loader2 class="w-3 h-3 animate-spin mr-1" />{/if}
-						Remove from DB
+						Remove from library
 					</Button>
 					<Button variant="danger" size="sm" disabled={executing} onclick={() => executeRemoval(true)}>
 						{#if executing}<Loader2 class="w-3 h-3 animate-spin mr-1" />{/if}
-						Remove + Delete Files
+						Remove and delete files
 					</Button>
 				{:else}
 					<Button variant={confirmModal === 'files' ? 'danger' : 'warning'} size="sm"
 						disabled={executing}
 						onclick={() => executeRemoval(confirmModal === 'files')}>
 						{#if executing}<Loader2 class="w-3 h-3 animate-spin mr-1" />{/if}
-						{confirmModal === 'files' ? 'Delete Files' : 'Remove from DB'}
+						{confirmModal === 'files' ? 'Delete files' : 'Remove from library'}
 					</Button>
 				{/if}
 			</div>
@@ -632,13 +631,13 @@
 
 <!-- AI Suggestions Review -->
 {#if aiReviewOpen}
-	<Modal title="Review AI Suggestions" onclose={() => aiReviewOpen = false}>
+	<Modal title="Review AI suggestions" onclose={() => aiReviewOpen = false}>
 		<div class="space-y-3">
 			<p class="text-xs text-[var(--text-muted)]">
 				Lower-quality copies the AI suggests removing. Groups whose copies have
 				<span class="text-amber-400">different titles</span> (possible remix / live / version) are
 				<span class="text-amber-400">unchecked by default</span> — tick only true duplicates.
-				{#if aiReviewNote}<span class="block mt-1 text-[var(--text-disabled)]">{aiReviewNote} Use Auto-Resolve for the rest.</span>{/if}
+				{#if aiReviewNote}<span class="block mt-1 text-[var(--text-disabled)]">{aiReviewNote} Use Select all but the best for the rest.</span>{/if}
 			</p>
 			<div class="max-h-[55vh] overflow-y-auto space-y-2 pr-1">
 				{#each aiReviewItems as it, i}
@@ -657,16 +656,16 @@
 								</div>
 								{#if it.keepTrack}
 									<div class="flex items-center gap-2 mt-1 text-xs">
-										<span class="text-emerald-400 font-bold w-14 flex-shrink-0">KEEP</span>
+										<span class="text-emerald-400 font-bold w-14 flex-shrink-0">Keep</span>
 										<span class="text-[var(--text-primary)] truncate flex-1">{it.keepTrack.title}</span>
-										<span class="font-mono text-[var(--text-muted)] flex-shrink-0">{(it.keepTrack.format || '').toUpperCase()}{#if it.keepTrack.bitrate} {Math.round(it.keepTrack.bitrate / 1000)}k{/if} · {formatSize(it.keepTrack.file_size)}</span>
+										<span class="font-mono text-[var(--text-muted)] flex-shrink-0">{(it.keepTrack.format || '').toUpperCase()}{#if it.keepTrack.bitrate} {Math.round(it.keepTrack.bitrate / 1000)}k{/if}, {formatSize(it.keepTrack.file_size)}</span>
 									</div>
 								{/if}
 								{#each it.removeTracks as rt}
 									<div class="flex items-center gap-2 mt-0.5 text-xs">
-										<span class="text-red-400 font-bold w-14 flex-shrink-0">REMOVE</span>
+										<span class="text-red-400 font-bold w-14 flex-shrink-0">Remove</span>
 										<span class="text-[var(--text-secondary)] truncate flex-1">{rt.title}</span>
-										<span class="font-mono text-[var(--text-muted)] flex-shrink-0">{(rt.format || '').toUpperCase()}{#if rt.bitrate} {Math.round(rt.bitrate / 1000)}k{/if} · {formatSize(rt.file_size)}</span>
+										<span class="font-mono text-[var(--text-muted)] flex-shrink-0">{(rt.format || '').toUpperCase()}{#if rt.bitrate} {Math.round(rt.bitrate / 1000)}k{/if}, {formatSize(rt.file_size)}</span>
 									</div>
 								{/each}
 								{#if it.reason}
@@ -678,7 +677,7 @@
 				{/each}
 			</div>
 			<div class="flex items-center justify-between pt-1 gap-2">
-				<span class="text-xs text-[var(--text-muted)]">{aiReviewRemoveCount} track{aiReviewRemoveCount !== 1 ? 's' : ''} · {aiAccepted.size}/{aiReviewItems.length} groups</span>
+				<span class="text-xs text-[var(--text-muted)]">{aiReviewRemoveCount} track{aiReviewRemoveCount !== 1 ? 's' : ''} in {aiAccepted.size} of {aiReviewItems.length} groups</span>
 				<div class="flex gap-2">
 					<Button variant="secondary" size="sm" onclick={() => aiReviewOpen = false}>Cancel</Button>
 					<Button variant="primary" size="sm" disabled={aiReviewRemoveCount === 0} onclick={applyAiReview}>

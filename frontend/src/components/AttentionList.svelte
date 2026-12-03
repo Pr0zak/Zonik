@@ -8,7 +8,7 @@
 	 */
 	import { onMount } from 'svelte';
 	import { CheckCircle2, RefreshCw, ChevronRight, ChevronDown, ChevronUp, TriangleAlert, Info, Activity } from 'lucide-svelte';
-	import { formatRelativeTime } from '$lib/utils.js';
+	import { formatRelativeTime, soulseekState } from '$lib/utils.js';
 	import Section from './ui/Section.svelte';
 
 	let { onsummary = null, health = null, slsk = null } = $props();
@@ -106,7 +106,7 @@
 				<span class="ic good"><CheckCircle2 class="w-5 h-5" /></span>
 				<span class="tx">
 					<b>Nothing urgent</b>
-					<span>{slsk?.connected ? 'Soulseek connected, ' : ''}no failures to look at{items.length ? '; the notes above can wait' : ''}.</span>
+					<span>{slsk ? `Soulseek ${soulseekState(slsk).toLowerCase()}, ` : ''}no failures to look at{items.length ? '; the notes above can wait' : ''}.</span>
 				</span>
 			</div>
 		{:else if slsk?.connected}
@@ -114,6 +114,13 @@
 				<span class="ic good"><CheckCircle2 class="w-5 h-5" /></span>
 				<span class="tx"><b>Soulseek connected</b><span>{slsk.peers ?? 0} peers{slsk.username ? `, signed in as ${slsk.username}` : ''}</span></span>
 			</div>
+		{:else if slsk && !items.some(i => i.key?.startsWith('soulseek'))}
+			<!-- Only when the server's own list has no Soulseek item, so the state is never said twice. -->
+			{@const ss = soulseekState(slsk)}
+			<a href={ss === 'Not set up' ? '/settings' : '/downloads'} class="zrow">
+				<span class="ic mute"><Activity class="w-5 h-5" /></span>
+				<span class="tx"><b>Soulseek {ss.toLowerCase()}</b><span>{ss === 'Not set up' ? 'Set it up in Settings to download and share.' : 'Downloads and sharing wait until it connects.'}</span></span>
+			</a>
 		{/if}
 		<div class="foot">
 			{#if hidden > 0 || expanded}

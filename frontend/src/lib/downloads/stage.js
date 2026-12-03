@@ -307,12 +307,12 @@ function notFoundSentence(search, message) {
 		const n = Number(rejected[key]) || 0;
 		if (n) parts.push(`${n} ${word}`);
 	}
-	return `${head}, ${kept} files kept · ${parts.join(', ')}`;
+	return `${head}, ${kept} files kept (${parts.join(', ')})`;
 }
 
 function peersSentence(errors) {
 	const clauses = errors.map((e) => peerErrorClause(e?.user, e?.error));
-	return `${plural(errors.length, 'peer')}: ${clauses.join(' · ')}`;
+	return `${plural(errors.length, 'peer')}: ${clauses.join('; ')}`;
 }
 
 const STOPPED_AT = {
@@ -377,7 +377,7 @@ export function failureSentence(job) {
 			const err = result.last_error || result.error || t0.error || job.error || message;
 			if (Array.isArray(failed) && failed.length === 1) return `1 peer: ${peerErrorClause(failed[0], err)}`;
 			if (Array.isArray(failed) && failed.length > 1) {
-				return `${plural(failed.length, 'peer')} failed${err ? ` · last: ${peerErrorClause(failed[failed.length - 1], err)}` : ''}`;
+				return `${plural(failed.length, 'peer')} failed${err ? `; last: ${peerErrorClause(failed[failed.length - 1], err)}` : ''}`;
 			}
 			if (user) return `1 peer: ${peerErrorClause(user, err)}`;
 			return err || 'A peer had the file but did not deliver it';
@@ -387,13 +387,13 @@ export function failureSentence(job) {
 		case 'infra': {
 			const text = result.error || message || job.error || '';
 			const when = at ? ` at ${clockTime(at)}` : '';
-			if (/Interrupted by restart/.test(text)) return `Zonik restarted${when} and ended it mid-flight · not the track's fault`;
-			if (/Soulseek server not connected/.test(text)) return `Soulseek was not connected${when} · not the track's fault`;
-			if (/native client not available/.test(text)) return `The Soulseek client was not running${when} · not the track's fault`;
-			if (/backend unreachable/.test(text)) return `The download service was unreachable${when} · not the track's fault`;
-			if (/Internal error:/.test(text)) return `Zonik hit an internal error${when} (${text.replace(/^.*Internal error:\s*/, '')}) · not the track's fault`;
+			if (/Interrupted by restart/.test(text)) return `Zonik restarted${when} and ended it mid-flight, not the track's fault`;
+			if (/Soulseek server not connected/.test(text)) return `Soulseek was not connected${when}, not the track's fault`;
+			if (/native client not available/.test(text)) return `The Soulseek client was not running${when}, not the track's fault`;
+			if (/backend unreachable/.test(text)) return `The download service was unreachable${when}, not the track's fault`;
+			if (/Internal error:/.test(text)) return `Zonik hit an internal error${when} (${text.replace(/^.*Internal error:\s*/, '')}), not the track's fault`;
 			if (text === 'Cancelled by user') return `You cancelled it${when}${cancelledWhere(stage, user)}`;
-			return `${text || 'Stopped'}${when} · not the track's fault`;
+			return `${text || 'Stopped'}${when}, not the track's fault`;
 		}
 		case 'orphan':
 		default: {
@@ -429,12 +429,12 @@ export function doneOutcome(job) {
 		else if (job.upgrade?.status === 'completed' || job.card === 'dl:upgrade') kind = 'replaced';
 		else kind = 'new';
 	}
-	if (kind === 'already_had') return { kind, label: 'Already had · file discarded', badgeVariant: 'default' };
+	if (kind === 'already_had') return { kind, label: 'Already had, file discarded', badgeVariant: 'default' };
 	if (kind === 'replaced') {
 		const u = job.upgrade;
 		const from = u ? qualityLabel(u.original_format, u.original_bitrate) : '';
 		const to = u ? qualityLabel(u.upgraded_format || job.track?.format, u.upgraded_bitrate) : '';
-		const label = from && to ? `Replaced · ${from} → ${to}` : 'Replaced';
+		const label = from && to ? `Replaced: ${from} → ${to}` : 'Replaced';
 		return { kind, label, badgeVariant: 'info' };
 	}
 	return { kind: 'new', label: 'New', badgeVariant: 'success' };
@@ -465,7 +465,7 @@ export function nextSentence(job, nowMs = Date.now()) {
 	if (next.kind === 'scans') {
 		const a = Number(next.attempts) || 0;
 		const m = Number(next.max_attempts) || 0;
-		if (m && a >= m) return { text: `${a} of ${m} scans · upgrade retired`, tone: 'rose' };
+		if (m && a >= m) return { text: `${a} of ${m} scans, upgrade retired`, tone: 'rose' };
 		return { text: m ? `${a} of ${m} scans` : `${plural(a, 'scan')} so far`, tone: 'default' };
 	}
 	if (next.kind === 'retry') {
@@ -585,8 +585,8 @@ export function resolveStage(job, transfer, limits, nowMs = Date.now(), ctx = {}
 				const q = s.query ? ` “${s.query}”` : '';
 				const seen = Number(s.files_seen) || 0;
 				const kept = Number(s.kept) || 0;
-				out.detail = `query ${s.query_index} of ${s.query_total || '?'}${q} · ${seen} files seen, ${kept} kept`;
-				out.big = `query ${s.query_index} of ${s.query_total || '?'} · ${elapsed}`;
+				out.detail = `query ${s.query_index} of ${s.query_total || '?'}${q}, ${seen} files seen, ${kept} kept`;
+				out.big = `query ${s.query_index} of ${s.query_total || '?'}, ${elapsed}`;
 				const rem = (Number(s.query_total) || 0) - Number(s.query_index);
 				out.small = rem > 0 ? `then ${rem} more ${rem === 1 ? 'query' : 'queries'}` : 'last query';
 			} else {
@@ -641,7 +641,7 @@ export function resolveStage(job, transfer, limits, nowMs = Date.now(), ctx = {}
 			out.progress = pct;
 			out.detail = total ? `${mb(rx)} of ${mb(total)} MB` : rx ? `${formatSize(rx)} so far` : 'starting';
 			const median = Number(ctx?.medianSpeed) || 0;
-			if (speed > 0 && median > 0 && speed < SLOW_FRACTION * median) out.detail += ' · slow';
+			if (speed > 0 && median > 0 && speed < SLOW_FRACTION * median) out.detail += ', slow';
 			const lastMs = toMs(transfer?.last_progress_at);
 			const noDataMs = lastMs != null ? now - lastMs : 0;
 			if (transfer && lastMs != null && noDataMs > NO_DATA_AFTER_MS) {
@@ -655,7 +655,7 @@ export function resolveStage(job, transfer, limits, nowMs = Date.now(), ctx = {}
 				if (pct != null) bits.push(`${pct} %`);
 				if (speed > 0) bits.push(compactSpeed(speed));
 				if (eta != null && eta > 0) bits.push(`${formatDurationWords(eta)} left`);
-				out.big = bits.length ? bits.join(' · ') : elapsed;
+				out.big = bits.length ? bits.join(', ') : elapsed;
 			}
 			break;
 		}
@@ -757,8 +757,8 @@ export const STAGE_COPY = {
 		reason: ({ limits } = {}) => {
 			const spm = Number(limits?.searches_per_minute) || 0;
 			const gap = Number(limits?.search_min_interval_s) || 0;
-			if (spm && gap) return `pacer allows ${spm} searches a minute, ${secondsWord(gap)} s apart`;
-			if (spm) return `pacer allows ${spm} searches a minute`;
+			if (spm && gap) return `search pacing allows ${spm} searches a minute, ${secondsWord(gap)} s apart`;
+			if (spm) return `search pacing allows ${spm} searches a minute`;
 			const slots = Number(limits?.search_slots) || 0;
 			return slots ? `waiting for one of the ${slots} search slots` : 'waiting for a search slot';
 		},
@@ -824,8 +824,8 @@ export function classSentence(cls, ctx = {}) {
 		case 'infra':
 		case 'cancelled':
 		case 'orphan': {
-			const base = 'cancelled, restart or outage · not counted against the track';
-			return ctx.incidentNote ? `${base} · ${ctx.incidentNote}` : base;
+			const base = 'cancelled, restart or outage; not counted against the track';
+			return ctx.incidentNote ? `${base}; ${ctx.incidentNote}` : base;
 		}
 		default:
 			return '';

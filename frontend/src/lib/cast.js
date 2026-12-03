@@ -39,7 +39,7 @@ function setupCastContext() {
 			state === cast.framework.SessionState.SESSION_RESUMED) {
 			castSession = ctx.getCurrentSession();
 			isCasting.set(true);
-			castDeviceName.set(castSession.getCastDevice().friendlyName || 'Cast Device');
+			castDeviceName.set(castSession.getCastDevice().friendlyName || 'Cast device');
 		} else if (state === cast.framework.SessionState.SESSION_ENDED) {
 			castSession = null;
 			mediaSession = null;
@@ -91,7 +91,7 @@ export async function startCasting(track, currentTimeSec = 0) {
 		}
 	} catch (e) {
 		if (e !== 'cancel') {
-			addToast('Cast failed: ' + (e.message || e), 'error');
+			addToast(`Couldn't cast: ${e.message || e || 'no answer from the device'}`, 'error');
 		}
 	}
 }
@@ -145,7 +145,7 @@ export async function castLoadMedia(track, seekTo = 0) {
 	const mediaInfo = new chrome.cast.media.MediaInfo(streamUrl, 'audio/mpeg');
 	mediaInfo.metadata = new chrome.cast.media.MusicTrackMediaMetadata();
 	mediaInfo.metadata.title = track.title || 'Unknown';
-	mediaInfo.metadata.artist = track.artist || 'Unknown';
+	mediaInfo.metadata.artist = track.artist || 'Unknown artist';
 	mediaInfo.metadata.albumName = track.album || '';
 	if (track.id) {
 		mediaInfo.metadata.images = [new chrome.cast.Image(coverUrl)];
@@ -168,7 +168,7 @@ export async function castLoadMedia(track, seekTo = 0) {
 			});
 		}
 	} catch (e) {
-		addToast('Cast load failed: ' + (e.message || e), 'error');
+		addToast(`Couldn't play on the cast device: ${e.message || e || 'no answer from the device'}`, 'error');
 	}
 }
 

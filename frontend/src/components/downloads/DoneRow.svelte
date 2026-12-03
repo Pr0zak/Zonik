@@ -11,7 +11,7 @@
 	/**
 	 * One completed download row: TRACK | OUTCOME badge | FORMAT | SIZE | FROM
 	 * (peer + reputation, "2nd peer · X never answered") | AT | PLAYED |
-	 * "Open track →" (or "Open existing →") + Remove. Already-had rows are muted.
+	 * "Open track" (or "Open existing") + Remove. Already-had rows are muted.
 	 * Below md the cells stack under the title.
 	 *
 	 * job      completed list item (DC-7: outcome, upgrade, track, …)
@@ -87,7 +87,7 @@
 		if (attempt <= 1 && !errors.length) return '';
 		const clauses = errors.filter((e) => e && e.user !== peer).map((e) => peerErrorClause(e.user, e.error));
 		const head = attempt > 1 ? `${ordinal(attempt)} peer` : '';
-		return [head, ...clauses].filter(Boolean).join(' · ');
+		return [head, ...clauses].filter(Boolean).join(', ');
 	});
 	let timeIso = $derived(job?.finished_at || job?.started_at || null);
 	let trackId = $derived(job?.track_id || job?.track?.id || result.track_id || null);
@@ -100,7 +100,7 @@
 		const last = parseUTC(tr.last_played_at);
 		const fin = parseUTC(job?.finished_at);
 		if (last && fin && last < fin) return `${n}× before`;
-		return tr.last_played_at ? `${n}× · last ${whenShort(tr.last_played_at)}` : `${n}×`;
+		return tr.last_played_at ? `${n}×, last ${whenShort(tr.last_played_at)}` : `${n}×`;
 	});
 	let libraryHref = $derived(
 		trackId
@@ -159,7 +159,7 @@
 		{#if libraryHref}
 			<a href={libraryHref} onclick={(e) => e.stopPropagation()} title={trackId ? '' : 'Search the library'}
 				class="text-[11px] font-medium text-sky-400 hover:text-sky-300 transition-colors inline-flex items-center gap-1 whitespace-nowrap max-md:hidden">
-				{trackId ? (muted ? 'Open existing' : 'Open track') : 'In library'}<ArrowRight class="w-3 h-3" />
+				{trackId ? (muted ? 'Open existing' : 'Open track') : 'In library'}
 			</a>
 			<a href={libraryHref} onclick={(e) => e.stopPropagation()} aria-label={muted ? 'Open existing' : 'Open track'}
 				class="md:hidden w-7 h-7 rounded-md inline-flex items-center justify-center text-sky-400 hover:bg-[var(--surface-container-high)]">

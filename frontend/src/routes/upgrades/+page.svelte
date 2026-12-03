@@ -1,6 +1,7 @@
 <script>
 	import { onMount } from 'svelte';
 	import { addToast } from '$lib/stores.js';
+	import { jobTypeLabel } from '$lib/utils.js';
 	import { api } from '$lib/api.js';
 	import FormatBadge from '../../components/ui/FormatBadge.svelte';
 	import {
@@ -35,10 +36,10 @@
 	let selected = $state(new Set());
 
 	const reasonLabels = {
-		low_bitrate: 'Low Bitrate',
-		lossy_to_lossless: 'Lossy → Lossless',
+		low_bitrate: 'Low bitrate',
+		lossy_to_lossless: 'Lossy → lossless',
 		opus_to_flac: 'Opus → FLAC',
-		all_lossy: 'All Lossy',
+		all_lossy: 'All lossy',
 	};
 
 	const statusVariants = {
@@ -75,11 +76,11 @@
 	].filter(o => o.value === null || o.value === activeFilter || (o.count || 0) > 0));
 
 	const reasonOptions = [
-		{ value: null, label: 'All Reasons', color: 'upgrades' },
-		{ value: 'low_bitrate', label: 'Low Bitrate', color: 'upgrades' },
-		{ value: 'lossy_to_lossless', label: 'Lossy → Lossless', color: 'upgrades' },
+		{ value: null, label: 'All reasons', color: 'upgrades' },
+		{ value: 'low_bitrate', label: 'Low bitrate', color: 'upgrades' },
+		{ value: 'lossy_to_lossless', label: 'Lossy → lossless', color: 'upgrades' },
 		{ value: 'opus_to_flac', label: 'Opus → FLAC', color: 'upgrades' },
-		{ value: 'all_lossy', label: 'All Lossy', color: 'upgrades' },
+		{ value: 'all_lossy', label: 'All lossy', color: 'upgrades' },
 	];
 
 	let allPendingSelected = $derived.by(() => {
@@ -101,7 +102,7 @@
 			upgrades = data.items;
 			total = data.total;
 		} catch (e) {
-			addToast('Failed to load upgrades', 'error');
+			addToast(`Couldn't load the upgrades: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			loading = false;
 		}
@@ -115,7 +116,7 @@
 			await loadStats();
 			await loadUpgrades();
 		} catch (e) {
-			addToast('Scan failed: ' + e.message, 'error');
+			addToast(`Couldn't look for upgrades: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			scanning = false;
 		}
@@ -129,7 +130,7 @@
 			await loadStats();
 			await loadUpgrades();
 		} catch (e) {
-			addToast('Start failed: ' + e.message, 'error');
+			addToast(`Couldn't start the upgrades: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			starting = false;
 		}
@@ -145,7 +146,7 @@
 			await loadStats();
 			await loadUpgrades();
 		} catch (e) {
-			addToast('Start failed: ' + e.message, 'error');
+			addToast(`Couldn't start the upgrades: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			starting = false;
 		}
@@ -157,7 +158,7 @@
 			await loadStats();
 			await loadUpgrades();
 		} catch (e) {
-			addToast('Skip failed', 'error');
+			addToast(`Couldn't skip the upgrade: ${e.message || 'no answer from the server'}`, 'error');
 		}
 	}
 
@@ -167,7 +168,7 @@
 			await loadStats();
 			await loadUpgrades();
 		} catch (e) {
-			addToast('Retry failed', 'error');
+			addToast(`Couldn't retry the upgrade: ${e.message || 'no answer from the server'}`, 'error');
 		}
 	}
 
@@ -178,7 +179,7 @@
 			await loadStats();
 			await loadUpgrades();
 		} catch (e) {
-			addToast('Clear failed', 'error');
+			addToast(`Couldn't clear the upgrades: ${e.message || 'no answer from the server'}`, 'error');
 		}
 	}
 
@@ -281,31 +282,31 @@
 		{#snippet row2Right()}
 			<Button variant="secondary" size="sm" onclick={scanLibrary} disabled={scanning} loading={scanning}>
 				<Search class="w-3.5 h-3.5" />
-				Scan Library
+				Find upgrades
 			</Button>
 			<Button variant="primary" size="sm" onclick={startAll} disabled={starting || !stats?.pending} loading={starting}>
 				<Play class="w-3.5 h-3.5" />
-				Start All
+				Start all
 			</Button>
 			{#if selected.size > 0}
 				<Button variant="secondary" size="sm" onclick={startSelected} disabled={starting}>
 					<Play class="w-3.5 h-3.5" />
-					Start Selected ({selected.size})
+					Start selected ({selected.size})
 				</Button>
 			{/if}
 			{#if stats?.failed}
 				<Button variant="ghost" size="sm" onclick={() => clearByStatus('failed')}>
-					<Trash2 class="w-3.5 h-3.5" /> Clear Failed
+					<Trash2 class="w-3.5 h-3.5" /> Clear failed
 				</Button>
 			{/if}
 			{#if stats?.completed}
 				<Button variant="ghost" size="sm" onclick={() => clearByStatus('completed')}>
-					<Trash2 class="w-3.5 h-3.5" /> Clear Completed
+					<Trash2 class="w-3.5 h-3.5" /> Clear completed
 				</Button>
 			{/if}
 			{#if stats?.skipped}
 				<Button variant="ghost" size="sm" onclick={() => clearByStatus('skipped')}>
-					<Trash2 class="w-3.5 h-3.5" /> Clear Skipped
+					<Trash2 class="w-3.5 h-3.5" /> Clear skipped
 				</Button>
 			{/if}
 		{/snippet}
@@ -314,8 +315,13 @@
 	{#if loading}
 		<Skeleton variant="table-row" count={5} />
 	{:else if upgrades.length === 0 && !activeFilter && !activeReason}
-		<EmptyState title="No upgrades found" description="Scan your library to find tracks that could be upgraded to higher quality.">
+		<EmptyState title="No upgrades found" description="Look through your library for tracks that a better copy could replace.">
 			{#snippet icon()}<ArrowUpCircle class="w-12 h-12" />{/snippet}
+			{#snippet action()}
+				<Button variant="secondary" size="sm" onclick={scanLibrary} disabled={scanning} loading={scanning}>
+					<Search class="w-3.5 h-3.5" /> Find upgrades
+				</Button>
+			{/snippet}
 		</EmptyState>
 	{:else}
 		{@const tableColumns = [
@@ -336,7 +342,7 @@
 			onsort={handleSort}>
 			{#snippet header()}
 				<th class="px-3 py-2.5 w-8">
-					<input type="checkbox" onchange={toggleSelectAll}
+					<input type="checkbox" onchange={toggleSelectAll} aria-label="Select all pending upgrades"
 						checked={allPendingSelected}
 						class="rounded accent-emerald-500" />
 				</th>
@@ -361,7 +367,7 @@
 			{#snippet row(u)}
 				<td class="px-3 py-2">
 					{#if u.status === 'pending'}
-						<input type="checkbox" checked={selected.has(u.id)} onchange={() => toggleSelect(u.id)}
+						<input type="checkbox" checked={selected.has(u.id)} onchange={() => toggleSelect(u.id)} aria-label="Select {u.title || 'this track'}"
 							class="rounded accent-emerald-500" />
 					{/if}
 				</td>
@@ -403,7 +409,7 @@
 					{/if}
 				</td>
 				<td class="px-3 py-2">
-					<Badge variant={statusVariants[u.status] || 'default'}>{u.status}</Badge>
+					<Badge variant={statusVariants[u.status] || 'default'}>{jobTypeLabel(u.status)}</Badge>
 					{#if u.status === 'downloading'}
 						<Loader2 class="w-3 h-3 text-indigo-400 animate-spin inline ml-1" />
 					{/if}
@@ -417,11 +423,11 @@
 				<td class="px-3 py-2 text-right">
 					<div class="flex items-center gap-1 justify-end">
 						{#if u.status === 'pending'}
-							<button onclick={() => skipUpgrade(u.id)} class="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center text-[var(--text-muted)] hover:text-amber-400 transition-colors" title="Skip">
+							<button onclick={() => skipUpgrade(u.id)} class="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center text-[var(--text-muted)] hover:text-amber-400 transition-colors" title="Skip" aria-label="Skip this upgrade">
 								<SkipForward class="w-4 h-4" />
 							</button>
 						{:else if u.status === 'failed'}
-							<button onclick={() => retryUpgrade(u.id)} class="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center text-[var(--text-muted)] hover:text-blue-400 transition-colors" title="Retry">
+							<button onclick={() => retryUpgrade(u.id)} class="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center text-[var(--text-muted)] hover:text-blue-400 transition-colors" title="Retry" aria-label="Retry this upgrade">
 								<RotateCcw class="w-4 h-4" />
 							</button>
 						{/if}

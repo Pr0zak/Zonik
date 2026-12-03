@@ -6,7 +6,7 @@
 	import { addToast, activeTransfers, activeUploads, wsState } from '$lib/stores.js';
 	import { currentUser, can } from '$lib/auth.js';
 	import { onJobUpdate } from '$lib/websocket.js';
-	import { formatSize, formatSpeed, formatETA, parseUTC } from '$lib/utils.js';
+	import { formatSize, formatSpeed, formatETA, parseUTC, soulseekState } from '$lib/utils.js';
 	import { Download, Search, Zap, ShieldBan, Trash2, ChevronLeft, ChevronRight, RotateCcw, Eraser, CircleCheck, Wifi, Upload, ListOrdered, Pause, Ban } from 'lucide-svelte';
 	import PageHeader from '../../components/ui/PageHeader.svelte';
 	import Card from '../../components/ui/Card.svelte';
@@ -134,7 +134,7 @@
 	const DONE_PAGE = 200; // Done rows per request ("Show all" past this pages)
 	const GROUP_LIMIT = 25; // rows per group before "Show N more"
 	const LIVE_GRID = 'grid-cols-[10px_minmax(0,1fr)_224px_28px]';
-	const LIVE_COLUMNS = [{ label: '' }, { label: 'Track · stage · detail' }, { label: 'Time', align: 'right' }, { label: '' }];
+	const LIVE_COLUMNS = [{ label: '' }, { label: 'Track, stage and detail' }, { label: 'Time', align: 'right' }, { label: '' }];
 
 	// 1 s clock: relative times, chip ages, elapsed cells.
 	let tick = $state(Date.now());
@@ -216,6 +216,8 @@
 	let limits = $derived(status?.limits ?? null);
 	let stages = $derived(status?.stages ?? null);
 	let pacer = $derived(status?.pacer ?? null);
+	// Soulseek in one set of words; sharing only works while it is connected.
+	let slskState = $derived(status ? soulseekState(status.soulseek) : null);
 	let batches = $state([]); // GET /download/batches items | null (older server: backlog not counted)
 	let statusTimer;
 	let tickTimer;
@@ -244,7 +246,7 @@
 	}
 
 	let subtitle = $derived(limits && limits.transfer_slots != null
-		? `Limits from settings: ${plural(limits.transfer_slots, 'transfer slot')} · ${plural(limits.search_slots, 'search slot')} · ${limits.searches_per_minute} searches a minute, ${limits.search_min_interval_s} s apart`
+		? `Limits from settings: ${plural(limits.transfer_slots, 'transfer slot')}, ${plural(limits.search_slots, 'search slot')}, ${limits.searches_per_minute} searches a minute at least ${limits.search_min_interval_s} s apart.`
 		: 'Limits from settings');
 
 	// Tab-title badge: files moving bytes right now.
@@ -320,7 +322,7 @@
 		const lf = summary?.last_finished;
 		if (lf?.finished_at) {
 			const what = [lf.artist, lf.track].filter(Boolean).join(' — ');
-			parts.push(`Last job finished ${whenLong(lf.finished_at)} · ${sourceLabel(lf.card)}${what ? ` · ${what}` : ''}.`);
+			parts.push(`Last job finished ${whenLong(lf.finished_at)}: ${sourceLabel(lf.card)}${what ? `, ${what}` : ''}.`);
 		}
 		const next = attemptsSummary?.next_runs || [];
 		if (next.length) {
@@ -338,7 +340,7 @@
 		['no_better', 'nothing better', 'nothing better'], ['infra', "not the track's fault", "not the track's fault"],
 	];
 
-	/** "16 finished (14 added, 2 already had) · 4 failed (3 not found, 1 peer problem)" */
+	/** "16 finished (14 added, 2 already had), 4 failed (3 not found, 1 peer problem)" */
 	let quietTotals = $derived.by(() => {
 		const o = summary?.outcomes;
 		if (!o) return '';
@@ -348,7 +350,7 @@
 		const failedTotal = n(f.total);
 		const bits = FAILED_WORDS.filter(([k]) => n(f[k]) > 0).map(([k, one, many]) => `${n(f[k])} ${n(f[k]) === 1 ? one : many}`);
 		let s = `${fin.toLocaleString()} finished (${added.toLocaleString()} added, ${n(o.already_had).toLocaleString()} already had)`;
-		s += ` · ${failedTotal.toLocaleString()} failed${bits.length ? ` (${bits.join(', ')})` : ''}`;
+		s += `, ${failedTotal.toLocaleString()} failed${bits.length ? ` (${bits.join(', ')})` : ''}`;
 		return s;
 	});
 
@@ -371,7 +373,7 @@
 			addToast(q ? `Queued ${plural(q, 'retry', 'retries')} — they show up under Live as they start` : 'Nothing was due — no retries queued', q ? 'success' : 'info');
 			loadQuiet(true);
 		} catch (e) {
-			addToast(`Retries not queued: ${e.message}`, 'error');
+			addToast(`Couldn't queue the retries: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			runningRetries = false;
 		}
@@ -397,7 +399,7 @@
 			await loadIncidents();
 			loadJobs();
 		} catch (e) {
-			addToast(`Not retried: ${e.message}`, 'error');
+			addToast(`Couldn't retry: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			incidentBusy = false;
 		}
@@ -417,7 +419,7 @@
 			}
 			loadIncidents();
 		} catch (e) {
-			addToast(`Not dismissed: ${e.message}`, 'error');
+			addToast(`Couldn't dismiss it: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			incidentBusy = false;
 		}
@@ -674,7 +676,7 @@
 				addToast(`Not cancelled: ${r?.error || r?.detail || 'the server did not confirm'}`, 'warning');
 			}
 		} catch (e) {
-			addToast(`Not cancelled: ${e.message}`, 'error');
+			addToast(`Couldn't cancel: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			cancellingBatch = null;
 			loadStatus();
@@ -727,7 +729,7 @@
 		if (summary.pct_lossless != null && added) extra.push(`${summary.pct_lossless} % FLAC`);
 		const rest = [`${added.toLocaleString()} added${extra.length ? ` (${extra.join(', ')})` : ''}`];
 		if (n(o.already_had)) rest.push(`${n(o.already_had).toLocaleString()} already had`);
-		return { head: `${fin.toLocaleString()} finished ${scopeInfo.phrase}`, rest: rest.join(' · ') };
+		return { head: `${fin.toLocaleString()} finished ${scopeInfo.phrase}`, rest: rest.join(', ') };
 	});
 
 	const RUN_KIND_LABEL = { playlist: 'Playlist import', bulk: 'Download all', recommendation: 'Recommendations' };
@@ -735,7 +737,7 @@
 	let runList = $derived(runs(runPool ?? doneJobs, apiRuns).map((r) => {
 		const b = batches?.find(x => x && x.id === r.id);
 		const kindLabel = RUN_KIND_LABEL[r.kind];
-		const label = kindLabel && r.label && r.label !== kindLabel ? `${kindLabel} · ${r.label}` : r.label;
+		const label = kindLabel && r.label && r.label !== kindLabel ? `${kindLabel}: ${r.label}` : r.label;
 		if (!b) return { ...r, label };
 		return { ...r, label, counts: { ...r.counts, total: Math.max(n(b.total), n(r.counts?.total)), pending: n(b.pending) } };
 	}));
@@ -758,7 +760,7 @@
 			runPool = null;
 			await loadJobs();
 		} catch (e) {
-			addToast(`Clear failed: ${e.message}`, 'error');
+			addToast(`Couldn't clear the history: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			clearingCompleted = false;
 		}
@@ -830,7 +832,7 @@
 			retryConfirm = null;
 			await loadJobs();
 		} catch (e) {
-			addToast(`Retry failed: ${e.message}`, 'error');
+			addToast(`Couldn't retry: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			retrying = false;
 		}
@@ -846,18 +848,18 @@
 		try {
 			const r = await api.stopTrying(id);
 			if (r?.error) {
-				addToast(`Not blacklisted: ${r.error}`, 'warning');
+				addToast(`Not blocked: ${r.error}`, 'warning');
 			} else {
 				stoppedIds = new Set([...stoppedIds, id]);
 				const bits = [];
 				if (r?.attempt_deleted) bits.push('retry schedule removed');
 				if (r?.upgrades_skipped) bits.push(`${r.upgrades_skipped} upgrade${r.upgrades_skipped === 1 ? '' : 's'} skipped`);
-				addToast(`Stopped trying ${title}: blacklisted${bits.length ? ` · ${bits.join(' · ')}` : ''}`, 'success');
+				addToast(`Blocked ${title}${bits.length ? `, ${bits.join(', ')}` : ''}`, 'success');
 				loadBlacklist();
 			}
 			stopConfirm = null;
 		} catch (e) {
-			addToast(`Stop trying failed: ${e.message}`, 'error');
+			addToast(`Couldn't block it: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			stopping = false;
 		}
@@ -878,7 +880,7 @@
 			} catch {}
 		}
 		stoppedIds = done;
-		addToast(ok === rows.length ? `Blacklisted ${plural(ok, 'retired track')}` : `Blacklisted ${ok} of ${plural(rows.length, 'retired track')}`, ok ? 'success' : 'warning');
+		addToast(ok === rows.length ? `Blocked ${plural(ok, 'retired track')}` : `Blocked ${ok} of ${plural(rows.length, 'retired track')}`, ok ? 'success' : 'warning');
 		stoppingRetired = false;
 		stopRetiredConfirm = false;
 		loadBlacklist();
@@ -917,7 +919,7 @@
 			addToast(`Retry started${r?.total > 1 ? ` (${r.total} tracks)` : ''} — it shows up under Live`, 'success');
 			dropJobLocally(r?.replaced_job_id || jobId);
 			await loadJobs();
-		} catch (e) { addToast(`Retry failed: ${e.message}`, 'error'); }
+		} catch (e) { addToast(`Couldn't retry: ${e.message || 'no answer from the server'}`, 'error'); }
 	}
 
 	async function cancelJob(jobId) {
@@ -933,7 +935,7 @@
 			addToast('Download cancelled', 'success');
 		} catch (e) {
 			cancellingIds = new Set([...cancellingIds].filter(x => x !== jobId));
-			addToast(`Cancel failed: ${e.message}`, 'error');
+			addToast(`Couldn't cancel: ${e.message || 'no answer from the server'}`, 'error');
 		}
 	}
 
@@ -959,7 +961,7 @@
 			}
 			removeConfirm = null;
 		} catch (e) {
-			addToast(`Remove failed: ${e.message}`, 'error');
+			addToast(`Couldn't remove it: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			removing = false;
 		}
@@ -1069,7 +1071,7 @@
 		}
 		if (resp.error === 'blacklisted' || resp.blacklisted) {
 			reset();
-			addToast(`Not downloaded: blacklisted${resp.reason ? ` (${resp.reason})` : ''}`, 'warning');
+			addToast(`Not downloaded: it is blocked${resp.reason ? ` (${resp.reason})` : ''}`, 'warning');
 			return null;
 		}
 		if (resp.status === 'in_library') {
@@ -1122,7 +1124,7 @@
 			const artists = (data.artists || data || []).map(a => a.name).filter(Boolean);
 			blSearchResults = artists;
 			if (!artists.length) addToast('No matching artists found', 'warning');
-		} catch (e) { addToast('Search failed', 'error'); }
+		} catch (e) { addToast(`Couldn't search the library: ${e.message || 'no answer from the server'}`, 'error'); }
 		finally { blSearching = false; }
 	}
 
@@ -1147,15 +1149,15 @@
 			});
 			blArtist = ''; blTrack = ''; blReason = '';
 			await loadBlacklist();
-			addToast('Added to blacklist', 'success');
-		} catch (e) { addToast('Failed to add', 'error'); }
+			addToast('Blocked', 'success');
+		} catch (e) { addToast(`Couldn't block it: ${e.message || 'no answer from the server'}`, 'error'); }
 	}
 
 	async function removeBlacklistEntry(id) {
 		try {
 			await fetch(`/api/download/blacklist/${id}`, { method: 'DELETE' });
 			await loadBlacklist();
-		} catch (e) { addToast('Failed to remove', 'error'); }
+		} catch (e) { addToast(`Couldn't unblock it: ${e.message || 'no answer from the server'}`, 'error'); }
 	}
 
 	// Soulseek Search
@@ -1188,7 +1190,7 @@
 			if (data.blacklisted) searchBlacklisted = { reason: data.reason || '' };
 			else if (!results.length) addToast('No results found', 'warning');
 		} catch (e) {
-			addToast('Search failed: ' + e.message, 'error');
+			addToast(`Couldn't search Soulseek: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			searching = false;
 		}
@@ -1216,7 +1218,7 @@
 			handleTriggerReply(resp, key);
 		} catch (e) {
 			resultStatuses[key] = { status: 'failed' };
-			addToast('Download failed: ' + e.message, 'error');
+			addToast(`Couldn't start the download: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			downloading[key] = false;
 		}
@@ -1228,7 +1230,7 @@
 			const resp = await postTrigger({ artist, track, source: 'manual' });
 			handleTriggerReply(resp, null, 'Auto-download started');
 		} catch (e) {
-			addToast('Download failed: ' + e.message, 'error');
+			addToast(`Couldn't start the download: ${e.message || 'no answer from the server'}`, 'error');
 		}
 	}
 
@@ -1241,7 +1243,7 @@
 	let sharing = $state(false);
 	const UPLOAD_RANK = { transferring: 0, connected: 0, requested: 1, queued: 2, completed: 3, failed: 4, denied: 4 };
 	const UPLOAD_BADGE = { transferring: 'info', connected: 'info', requested: 'default', queued: 'default', completed: 'success', failed: 'error', denied: 'warning' };
-	const UPLOAD_LABEL = { transferring: 'sending', connected: 'connecting', requested: 'requested' };
+	const UPLOAD_LABEL = { transferring: 'Sending', connected: 'Connecting', requested: 'Requested', queued: 'Queued', completed: 'Done', failed: 'Failed', denied: 'Denied' };
 
 	// Queue order is list order; the place counts only files still waiting for a slot.
 	let uploadRows = $derived.by(() => {
@@ -1281,7 +1283,7 @@
 		const size = t.file_size || result.file_size || 0;
 		const tail = [fmt, size ? formatSize(size) : ''].filter(Boolean).join(' ');
 		const title = [artist, track].filter(Boolean).join(' — ') || 'download';
-		addToast(`Added ${title}${tail ? ` · ${tail}` : ''}`, 'success', 7000,
+		addToast(`Added ${title}${tail ? `, ${tail}` : ''}`, 'success', 7000,
 			wsJob.track_id ? { href: `/library?track=${encodeURIComponent(wsJob.track_id)}`, label: 'Open track' } : null);
 	}
 
@@ -1426,7 +1428,7 @@
 	<div class="flex gap-2.5 mb-6">
 		<div class="flex-1 relative">
 			<Search class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-disabled)]" />
-			<input type="text" placeholder="Search P2P network... (e.g. Artist - Track)" bind:value={searchQuery} onkeydown={handleKeydown}
+			<input type="text" placeholder="Search Soulseek, for example Artist - Track" aria-label="Search Soulseek" bind:value={searchQuery} onkeydown={handleKeydown}
 				class="w-full bg-[var(--surface-base)] ghost-border rounded-lg pl-10 pr-4 py-2.5 text-sm text-[var(--text-body)]
 					placeholder-[var(--text-disabled)] focus:outline-none focus:ring-1 focus:border-[color:color-mix(in_srgb,var(--color-downloads)_50%,transparent)] focus:ring-[color:color-mix(in_srgb,var(--color-downloads)_20%,transparent)]" />
 		</div>
@@ -1445,7 +1447,7 @@
 		<Card padding="p-4" class="mb-6">
 			<div class="flex flex-col items-center gap-3">
 				<div class="w-6 h-6 border-2 border-[var(--color-downloads)] border-t-transparent rounded-full animate-spin"></div>
-				<p class="text-sm text-[var(--text-muted)]">Searching P2P network...</p>
+				<p class="text-sm text-[var(--text-muted)]">Searching Soulseek…</p>
 			</div>
 		</Card>
 	{:else if searchDone}
@@ -1456,7 +1458,7 @@
 					<p class="text-xs text-[var(--text-muted)]">
 						{resultCount} results from {resultUsers} users
 						{#if allFilteredResults.length !== results.length}
-							· {allFilteredResults.length} shown
+							, {allFilteredResults.length} shown
 						{/if}
 					</p>
 					<div class="flex items-center gap-3">
@@ -1471,10 +1473,10 @@
 							onchange={(v) => { formatFilter = v; resultsPage = 0; }}
 						/>
 						<!-- Per page selector -->
-						<select bind:value={resultsPerPage} onchange={() => resultsPage = 0}
+						<select bind:value={resultsPerPage} onchange={() => resultsPage = 0} aria-label="Results per page"
 							class="bg-[var(--surface-lowest)] ghost-border rounded-md px-2 py-1 text-xs text-[var(--text-muted)]">
 							{#each [25, 50, 100] as n}
-								<option value={n}>{n}/page</option>
+								<option value={n}>{n} per page</option>
 							{/each}
 						</select>
 					</div>
@@ -1506,7 +1508,7 @@
 					{#snippet header()}
 						<th class="px-4 py-2 w-5">
 							<button onclick={() => toggleSort('quality')} class="font-medium text-xs whitespace-nowrap hover:text-[var(--text-primary)] transition-colors"
-								title="Sort by quality">
+								title="Sort by quality" aria-label="Sort by quality">
 								{sortCol === 'quality' ? (sortAsc ? '↑' : '↓') : '◆'}
 							</button>
 						</th>
@@ -1572,7 +1574,7 @@
 									{r.extension.toUpperCase()}
 								</Badge>
 								{#if r.ai_pick}
-									<Badge variant="warning">AI Pick</Badge>
+									<Badge variant="warning">AI pick</Badge>
 								{/if}
 							</div>
 						</td>
@@ -1585,37 +1587,37 @@
 						<td class="px-4 py-2">
 							{#if inline?.status === 'completed'}
 								{#if inline.trackId}
-									<a href="/library?track={encodeURIComponent(inline.trackId)}" title="Open track">
+									<a href="/library?track={encodeURIComponent(inline.trackId)}" title="Open track" aria-label="Done, open the track">
 										<Badge variant="success">
 											<CircleCheck class="w-3 h-3 mr-0.5" />
-											done &rarr;
+											Done
 										</Badge>
 									</a>
 								{:else}
 									<Badge variant="success">
 										<CircleCheck class="w-3 h-3 mr-0.5" />
-										done
+										Done
 									</Badge>
 								{/if}
 							{:else if inline?.status === 'failed'}
 								<div class="flex items-center gap-1">
-									<Badge variant="error">failed</Badge>
-									<button onclick={() => downloadFile(r)} class="p-1 text-[var(--text-muted)] hover:text-[var(--color-downloads)] transition-colors" title="Retry">
+									<Badge variant="error">Failed</Badge>
+									<button onclick={() => downloadFile(r)} class="p-1 text-[var(--text-muted)] hover:text-[var(--color-downloads)] transition-colors" title="Retry" aria-label="Retry download">
 										<RotateCcw class="w-3 h-3" />
 									</button>
 								</div>
 							{:else if inline?.status === 'downloading'}
 								<Badge variant="info">
 									<span class="inline-block w-1.5 h-1.5 rounded-full bg-current animate-pulse mr-1"></span>
-									{inline.progress > 0 ? `${Math.round(inline.progress)}%` : 'dl'}
+									{inline.progress > 0 ? `${Math.round(inline.progress)}%` : 'Downloading'}
 								</Badge>
 							{:else if inline?.status === 'searching' || inline?.status === 'queued'}
 								<Badge variant="default">
 									<span class="inline-block w-1.5 h-1.5 rounded-full bg-current animate-pulse mr-1"></span>
-									{inline.status === 'searching' ? 'search' : 'wait'}
+									{inline.status === 'searching' ? 'Searching' : 'Queued'}
 								</Badge>
 							{:else}
-								<Button variant="success" size="sm" loading={downloading[key]} onclick={() => downloadFile(r)}>
+								<Button variant="success" size="sm" loading={downloading[key]} onclick={() => downloadFile(r)} aria-label="Download {fname}" title="Download">
 									<Download class="w-3 h-3" />
 								</Button>
 							{/if}
@@ -1627,7 +1629,7 @@
 					<div class="flex items-center justify-between px-4 py-2 ">
 						<Button variant="ghost" size="sm" disabled={resultsPage === 0}
 							onclick={() => resultsPage--}>
-							<ChevronLeft class="w-3.5 h-3.5" /> Prev
+							<ChevronLeft class="w-3.5 h-3.5" /> Previous
 						</Button>
 						<span class="text-xs text-[var(--text-muted)]">
 							Page {resultsPage + 1} of {totalResultPages}
@@ -1640,12 +1642,17 @@
 				{/if}
 			{:else}
 				{#if searchBlacklisted}
-					<EmptyState title="Blacklisted" description={`Not searched: this artist or track is on your download blacklist${searchBlacklisted.reason ? ` (${searchBlacklisted.reason})` : ''}.`}>
+					<EmptyState title="Blocked" description={`Not searched: this artist or track is blocked from downloads${searchBlacklisted.reason ? ` (${searchBlacklisted.reason})` : ''}.`}>
 						{#snippet icon()}<ShieldBan class="w-10 h-10" />{/snippet}
 					</EmptyState>
 				{:else}
-					<EmptyState title="No results" description="No P2P results match the current filter.">
+					<EmptyState title="No results" description={formatFilter !== 'all' ? 'No Soulseek results match the current filter.' : 'Soulseek returned nothing for this search. Try fewer words.'}>
 						{#snippet icon()}<Search class="w-10 h-10" />{/snippet}
+						{#snippet action()}
+							{#if formatFilter !== 'all'}
+								<Button variant="secondary" size="sm" onclick={() => { formatFilter = 'all'; resultsPage = 0; }}>Show all formats</Button>
+							{/if}
+						{/snippet}
 					</EmptyState>
 				{/if}
 			{/if}
@@ -1676,7 +1683,7 @@
 				<div class="flex items-center justify-between flex-wrap gap-x-4 gap-y-2 mb-3">
 					<FilterPills variant="outline" options={donePills} value={doneOutcomeFilter} onchange={(v) => (doneOutcomeFilter = v)} />
 					{#if doneTotals}
-						<p class="text-xs text-[var(--text-muted)]"><b class="font-semibold text-[var(--text-primary)]">{doneTotals.head}</b> · {doneTotals.rest}</p>
+						<p class="text-xs text-[var(--text-muted)]"><b class="font-semibold text-[var(--text-primary)]">{doneTotals.head}</b>: {doneTotals.rest}.</p>
 					{/if}
 				</div>
 
@@ -1706,10 +1713,17 @@
 					{#snippet empty()}
 						<EmptyState compact title={doneOutcomeFilter === 'all' ? 'No downloads finished in this period' : 'No rows match this filter'}>
 							{#snippet icon()}<Download class="w-6 h-6" />{/snippet}
+							{#snippet action()}
+								{#if doneOutcomeFilter !== 'all'}
+									<Button variant="secondary" size="sm" onclick={() => (doneOutcomeFilter = 'all')}>Show all finished</Button>
+								{:else if scope === 'today'}
+									<Button variant="secondary" size="sm" onclick={() => setScope('week')}>Show the last 7 days</Button>
+								{/if}
+							{/snippet}
 						</EmptyState>
 					{/snippet}
 					{#snippet footer()}
-						<span>Showing {doneShown.toLocaleString()} of {doneTotal.toLocaleString()} · newest first</span>
+						<span>Showing {doneShown.toLocaleString()} of {doneTotal.toLocaleString()}, newest first</span>
 						<span class="flex items-center gap-3 flex-wrap">
 							{#if doneTotal > doneShown && doneLimit < DONE_PAGE}
 								<button type="button" class="text-sky-400 hover:text-sky-300 font-medium transition-colors" onclick={() => showMoreDone(25)}>Show 25 more</button>
@@ -1742,14 +1756,14 @@
 						{/if}
 						{#if isDlAdmin && retiredRows.length}
 							<Button variant="ghost" size="sm" class="!text-rose-400" onclick={() => (stopRetiredConfirm = true)}>
-								<Ban class="w-3.5 h-3.5" />Stop retrying {plural(retiredRows.length, 'retired track')}
+								<Ban class="w-3.5 h-3.5" />Block {plural(retiredRows.length, 'retired track')}
 							</Button>
 						{/if}
 					</div>
 				</div>
 				<p class="text-xs text-[var(--text-muted)] mb-1">
 					<b class="font-semibold text-[var(--text-primary)]">{jobStatusCounts.failed.toLocaleString()} failed {scopeInfo.phrase}</b>
-					· {failedNext.retry.toLocaleString()} will retry on their own · {failedNext.retired.toLocaleString()} retired · {failedNext.none.toLocaleString()} nothing scheduled
+					: {failedNext.retry.toLocaleString()} will retry on their own, {failedNext.retired.toLocaleString()} retired, {failedNext.none.toLocaleString()} with nothing scheduled.
 				</p>
 
 				<GroupedList groups={failedGroupList} columns={FAILED_COLUMNS} grid={FAILED_GRID}>
@@ -1764,9 +1778,9 @@
 					{/snippet}
 					{#snippet footer()}
 						<span>
-							{jobStatusCounts.failed.toLocaleString()} failed {scopeInfo.phrase}{#if failedGroupList.length > 1}{` · ${failedGroupList.map(g => g.count).join(' + ')}`}{/if}
+							{jobStatusCounts.failed.toLocaleString()} failed {scopeInfo.phrase}{#if failedGroupList.length > 1}{` (${failedGroupList.map(g => g.count).join(' + ')})`}{/if}
 							{#if failedRowsListed < jobStatusCounts.failed}{` (the newest ${failedRowsListed.toLocaleString()} listed)`}{/if}
-							· Remove deletes the row on the server, Stop trying adds to the blacklist
+							. Remove deletes the row on the server; Block stops it being downloaded again.
 						</span>
 						{#if scope === 'today' && failedWeekCount != null}
 							<button type="button" class="text-sky-400 hover:text-sky-300 font-medium transition-colors" onclick={() => setScope('week')}>
@@ -1784,7 +1798,7 @@
 				{/each}
 				{#if stageFilter}
 					<p class="text-xs text-[var(--text-muted)] px-3 py-1">
-						Showing only {STAGE_FILTER_LABEL[stageFilter]} ·
+						Showing only {STAGE_FILTER_LABEL[stageFilter]}.
 						<button type="button" class="text-sky-400 hover:text-sky-300 font-medium" onclick={() => (stageFilter = null)}>Show all live</button>
 					</p>
 				{/if}
@@ -1827,7 +1841,7 @@
 					{/if}
 					{#if quietTotals}
 						<p class="px-3 pt-3 text-xs text-[var(--text-muted)]">
-							{quietTotals} · open
+							{quietTotals}. Open
 							<button type="button" class="text-sky-400 hover:text-sky-300" onclick={() => setJobFilter('completed')}>Done</button> or
 							<button type="button" class="text-sky-400 hover:text-sky-300" onclick={() => setJobFilter('failed')}>Failed</button> for the rows.
 						</p>
@@ -1843,7 +1857,7 @@
 							<p class="px-3 py-4 text-xs text-[var(--text-muted)]">Nothing live in this stage right now.</p>
 						{/snippet}
 						{#snippet footer()}
-							<span>{liveRowCount.toLocaleString()} live · sorted by stage · TIME is time in the current stage, hover for age since created · amber past 75 % of a limit · click a row for its full story</span>
+							<span>{liveRowCount.toLocaleString()} live, sorted by stage. Time is the time in the current stage (its tooltip has the age since created); amber means past 75 % of a limit. Select a row for its full story.</span>
 							<span class="flex items-center gap-4">
 								<a href="/stats" class="text-sky-400 hover:text-sky-300">Soulseek stats</a>
 								<a href="/settings" class="text-sky-400 hover:text-sky-300">Settings</a>
@@ -1878,7 +1892,7 @@
 				</div>
 				{#if uploadSending > 0}
 					<span class="text-xs text-[var(--text-muted)] font-mono">
-						{uploadSending} sending{uploadSpeed > 0 ? ` · ${formatSpeed(uploadSpeed)}` : ''}
+						{uploadSending} sending{uploadSpeed > 0 ? ` at ${formatSpeed(uploadSpeed)}` : ''}
 					</span>
 				{/if}
 			</div>
@@ -1922,7 +1936,10 @@
 					{/each}
 				</div>
 			{:else}
-				<p class="text-sm text-[var(--text-muted)]">Sharing is on. Nobody is downloading from you right now.</p>
+				<p class="text-sm text-[var(--text-muted)]">
+					{#if slskState && slskState !== 'Connected'}Sharing is paused: Soulseek is {slskState === 'Connecting' ? 'connecting' : slskState === 'Not set up' ? 'not set up' : 'disconnected'}.
+					{:else}Sharing is on. Nobody is downloading from you right now.{/if}
+				</p>
 			{/if}
 		</Card>
 	{/if}
@@ -1933,9 +1950,9 @@
 		<div class="flex items-center justify-between mb-4">
 			<div class="flex items-center gap-2">
 				<ShieldBan class="w-4 h-4 text-red-400" />
-				<h2 class="text-base font-semibold text-[var(--text-primary)]">Download Blacklist</h2>
+				<h2 class="text-base font-semibold text-[var(--text-primary)]">Blocked downloads</h2>
 			</div>
-			<button onclick={() => showBlacklist = !showBlacklist}
+			<button onclick={() => showBlacklist = !showBlacklist} aria-expanded={showBlacklist}
 				class="text-xs text-[var(--text-muted)] hover:text-white transition-colors font-mono">
 				{showBlacklist ? 'Hide' : 'Show'} ({blacklist.length})
 			</button>
@@ -1945,7 +1962,7 @@
 			<!-- Search library to blacklist -->
 			<div class="mb-4 animate-fade-slide-in">
 				<div class="flex flex-col sm:flex-row gap-2 mb-2">
-					<input type="text" placeholder="Search library to blacklist..." bind:value={blSearch}
+					<input type="text" placeholder="Search the library for an artist to block…" aria-label="Search the library for an artist to block" bind:value={blSearch}
 						onkeydown={(e) => e.key === 'Enter' && searchLibraryForBlacklist()}
 						class="flex-1 bg-[var(--surface-lowest)] ghost-border rounded-md px-3 py-1.5 text-sm text-[var(--text-body)]
 							placeholder-[var(--text-disabled)] focus:outline-none focus:ring-1 focus:border-[color:color-mix(in_srgb,var(--color-accent)_50%,transparent)] focus:ring-[color:color-mix(in_srgb,var(--color-accent)_20%,transparent)]" />
@@ -1968,8 +1985,8 @@
 										});
 										await loadBlacklist();
 										blSearchResults = blSearchResults.filter(a => a !== artist);
-										addToast(`Blacklisted: ${artist}`, 'success');
-									} catch { addToast('Failed to blacklist', 'error'); }
+										addToast(`Blocked ${artist}`, 'success');
+									} catch (e) { addToast(`Couldn't block ${artist}: ${e.message || 'no answer from the server'}`, 'error'); }
 								}} class="flex items-center gap-1 text-xs text-orange-400 hover:text-orange-300 transition-colors">
 									<ShieldBan class="w-3 h-3" /> Block
 								</button>
@@ -1980,13 +1997,13 @@
 			</div>
 			<!-- Manual add -->
 			<div class="flex flex-col sm:flex-row gap-2 mb-4 animate-fade-slide-in">
-				<input type="text" placeholder="Artist *" bind:value={blArtist}
+				<input type="text" placeholder="Artist (required)" aria-label="Artist to block" bind:value={blArtist}
 					class="flex-1 bg-[var(--surface-lowest)] ghost-border rounded-md px-3 py-1.5 text-sm text-[var(--text-body)]
 						placeholder-[var(--text-disabled)] focus:outline-none focus:ring-1 focus:border-[color:color-mix(in_srgb,var(--color-accent)_50%,transparent)] focus:ring-[color:color-mix(in_srgb,var(--color-accent)_20%,transparent)]" />
-				<input type="text" placeholder="Track (blank = entire artist)" bind:value={blTrack}
+				<input type="text" placeholder="Track (leave empty for all tracks)" aria-label="Track to block, empty for all tracks" bind:value={blTrack}
 					class="flex-1 bg-[var(--surface-lowest)] ghost-border rounded-md px-3 py-1.5 text-sm text-[var(--text-body)]
 						placeholder-[var(--text-disabled)] focus:outline-none focus:ring-1 focus:border-[color:color-mix(in_srgb,var(--color-accent)_50%,transparent)] focus:ring-[color:color-mix(in_srgb,var(--color-accent)_20%,transparent)]" />
-				<input type="text" placeholder="Reason" bind:value={blReason}
+				<input type="text" placeholder="Reason" aria-label="Reason" bind:value={blReason}
 					class="w-48 bg-[var(--surface-lowest)] ghost-border rounded-md px-3 py-1.5 text-sm text-[var(--text-body)]
 						placeholder-[var(--text-disabled)] focus:outline-none focus:ring-1 focus:border-[color:color-mix(in_srgb,var(--color-accent)_50%,transparent)] focus:ring-[color:color-mix(in_srgb,var(--color-accent)_20%,transparent)]" />
 				<Button variant="danger" size="sm" disabled={!blArtist.trim()} onclick={addBlacklistEntry}>
@@ -1997,7 +2014,7 @@
 
 			{#if blacklist.length > 3}
 				<div class="mb-2">
-					<input type="text" placeholder="Filter blacklist..." bind:value={blFilter}
+					<input type="text" placeholder="Filter blocked items…" aria-label="Filter blocked items" bind:value={blFilter}
 						class="w-full sm:w-64 bg-[var(--surface-lowest)] ghost-border rounded-md px-3 py-1.5 text-sm text-[var(--text-body)]
 							placeholder-[var(--text-disabled)] focus:outline-none focus:ring-1 focus:border-[color:color-mix(in_srgb,var(--color-accent)_50%,transparent)] focus:ring-[color:color-mix(in_srgb,var(--color-accent)_20%,transparent)]" />
 				</div>
@@ -2017,7 +2034,7 @@
 									<span class="text-[var(--text-muted)] text-xs ml-2">({entry.reason})</span>
 								{/if}
 							</div>
-							<button aria-label="Remove from blacklist" onclick={() => removeBlacklistEntry(entry.id)}
+							<button aria-label="Unblock {entry.artist}{entry.track ? ` - ${entry.track}` : ''}" title="Unblock" onclick={() => removeBlacklistEntry(entry.id)}
 								class="text-[var(--text-disabled)] hover:text-red-400 transition-colors">
 								<Trash2 class="w-3.5 h-3.5" />
 							</button>
@@ -2025,7 +2042,7 @@
 					{/each}
 				</div>
 			{:else}
-				<p class="text-[var(--text-muted)] text-sm">{blFilter ? 'No matching entries.' : 'No blacklisted artists or tracks.'}</p>
+				<p class="text-[var(--text-muted)] text-sm">{blFilter ? 'No matching entries.' : 'Nothing is blocked.'}</p>
 			{/if}
 		{/if}
 	</Card>
@@ -2068,26 +2085,26 @@
 		{#snippet footer()}
 			<Button variant="secondary" size="sm" onclick={() => clearCompletedConfirm = false}>Cancel</Button>
 			<Button variant="danger" size="sm" disabled={clearingCompleted} onclick={handleClearCompleted}>
-				<Eraser class="w-3.5 h-3.5 mr-1" /> {clearingCompleted ? 'Clearing…' : 'Clear History'}
+				<Eraser class="w-3.5 h-3.5 mr-1" /> {clearingCompleted ? 'Clearing…' : 'Clear history'}
 			</Button>
 		{/snippet}
 	</Modal>
 {/if}
 
 {#if stopRetiredConfirm}
-	<Modal title="Stop retrying retired tracks" onclose={() => (stopRetiredConfirm = false)} maxWidth="max-w-md">
+	<Modal title="Block retired tracks" onclose={() => (stopRetiredConfirm = false)} maxWidth="max-w-md">
 		{#snippet children()}
 			<p class="text-sm text-[var(--text-primary)]">
-				Blacklist the <span class="font-bold">{retiredRows.length.toLocaleString()}</span> retired track{retiredRows.length === 1 ? '' : 's'} that failed {scopeInfo.phrase}?
+				Block the <span class="font-bold">{retiredRows.length.toLocaleString()}</span> retired track{retiredRows.length === 1 ? '' : 's'} that failed {scopeInfo.phrase}?
 			</p>
 			<p class="text-xs text-[var(--text-muted)] mt-2">
-				Each gets a blacklist row and loses its retry schedule, so scheduler, bulk and playlist runs stop picking it again. You can undo any of them from the Download Blacklist below.
+				Each is blocked and loses its retry schedule, so scheduler, bulk and playlist runs stop picking it again. You can unblock any of them under Blocked downloads below.
 			</p>
 		{/snippet}
 		{#snippet footer()}
 			<Button variant="secondary" size="sm" onclick={() => (stopRetiredConfirm = false)}>Cancel</Button>
 			<Button variant="danger" size="sm" disabled={stoppingRetired} onclick={stopRetired}>
-				<Ban class="w-3.5 h-3.5 mr-1" /> {stoppingRetired ? 'Blacklisting…' : 'Stop retrying'}
+				<Ban class="w-3.5 h-3.5 mr-1" /> {stoppingRetired ? 'Blocking…' : 'Block'}
 			</Button>
 		{/snippet}
 	</Modal>
@@ -2116,17 +2133,17 @@
 {/if}
 
 {#if stopConfirm}
-	<Modal title="Stop trying this track" onclose={() => stopConfirm = null} maxWidth="max-w-md">
+	<Modal title="Block this track" onclose={() => stopConfirm = null} maxWidth="max-w-md">
 		{#snippet children()}
-			<p class="text-sm text-[var(--text-primary)]">Blacklist <span class="font-semibold">{stopConfirm.title}</span>?</p>
+			<p class="text-sm text-[var(--text-primary)]">Block <span class="font-semibold">{stopConfirm.title}</span>?</p>
 			<p class="text-xs text-[var(--text-muted)] mt-2">
-				This also removes its retry schedule; scheduler, bulk and playlist runs skip it from now on. You can undo it from the Download Blacklist below.
+				This also removes its retry schedule; scheduler, bulk and playlist runs skip it from now on. You can unblock it under Blocked downloads below.
 			</p>
 		{/snippet}
 		{#snippet footer()}
 			<Button variant="secondary" size="sm" onclick={() => stopConfirm = null}>Cancel</Button>
 			<Button variant="danger" size="sm" disabled={stopping} onclick={confirmStopTrying}>
-				<ShieldBan class="w-3.5 h-3.5 mr-1" /> {stopping ? 'Blacklisting…' : 'Stop trying'}
+				<ShieldBan class="w-3.5 h-3.5 mr-1" /> {stopping ? 'Blocking…' : 'Block'}
 			</Button>
 		{/snippet}
 	</Modal>

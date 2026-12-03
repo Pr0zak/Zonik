@@ -96,7 +96,7 @@
 		if (!Number.isFinite(n) || n <= 0) return '—';
 		return n === 1 ? '1st try' : `${ordinal(n)} time`;
 	});
-	let next = $derived(stopped ? { text: 'blacklisted', tone: 'rose' } : nextSentence(row, now));
+	let next = $derived(stopped ? { text: 'blocked', tone: 'rose' } : nextSentence(row, now));
 	let canSearch = $derived(!!onSearch && !notFault);
 	let canStop = $derived(!!onStopTrying && !notFault && !NO_STOP_CARDS.has(row?.card || ''));
 
@@ -145,7 +145,7 @@
 
 	<div class="flex items-center justify-end gap-0.5 max-md:col-start-2 max-md:row-start-4 max-md:justify-start max-md:-ml-1.5">
 		{#if canSearch}
-			<Button variant="icon" size="sm" class="hover:!text-sky-400" title="Search the P2P network by hand" aria-label="Search by hand" onclick={act(onSearch)}>
+			<Button variant="icon" size="sm" class="hover:!text-sky-400" title="Search Soulseek by hand" aria-label="Search Soulseek by hand" onclick={act(onSearch)}>
 				<Search class="w-3.5 h-3.5" />
 			</Button>
 		{/if}
@@ -155,7 +155,7 @@
 			</Button>
 		{/if}
 		{#if canStop}
-			<Button variant="icon" size="sm" class="hover:!text-rose-400" title="Stop trying: add to the blacklist" aria-label="Stop trying"
+			<Button variant="icon" size="sm" class="hover:!text-rose-400" title="Block: stop downloading this track" aria-label="Block this track"
 				disabled={stopped} onclick={act(onStopTrying)}>
 				<Ban class="w-3.5 h-3.5" />
 			</Button>

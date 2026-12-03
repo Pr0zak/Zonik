@@ -1,10 +1,11 @@
 <script>
+	import ErrorState from '../../components/ui/ErrorState.svelte';
 	import { onMount, onDestroy } from 'svelte';
 	import { page } from '$app/stores';
 	import { api } from '$lib/api.js';
 	import { ScrollText, ChevronDown, ChevronRight, RotateCcw, XCircle, Smartphone, Trash2, X } from 'lucide-svelte';
 	import { addToast, activeJobs } from '$lib/stores.js';
-	import { formatDateTime } from '$lib/utils.js';
+	import { formatDateTime, jobTypeLabel } from '$lib/utils.js';
 	import PageHeader from '../../components/ui/PageHeader.svelte';
 	import Card from '../../components/ui/Card.svelte';
 	import Badge from '../../components/ui/Badge.svelte';
@@ -49,8 +50,11 @@
 	let expandedLog = $state(null);
 	let logDetail = $state(null);
 
+	let jobsError = $state(false);
+	let appError = $state(false);
 	async function loadJobs() {
 		loading = true;
+		jobsError = false;
 		try {
 			const params = { limit, offset };
 			const cat = categories.find(c => c.key === categoryFilter);
@@ -60,6 +64,7 @@
 			total = data.total ?? jobs.length;
 		} catch (e) {
 			console.error('Failed to load jobs:', e);
+			jobsError = true;
 		} finally {
 			loading = false;
 		}
@@ -67,12 +72,14 @@
 
 	async function loadAppLogs() {
 		appLoading = true;
+		appError = false;
 		try {
 			const data = await api.getAppLogs({ offset: appOffset, limit: appLimit });
 			appLogs = data.items || [];
 			appTotal = data.total ?? 0;
 		} catch (e) {
 			console.error('Failed to load app logs:', e);
+			appError = true;
 		} finally {
 			appLoading = false;
 		}
@@ -181,7 +188,7 @@
 			addToast('Log deleted', 'success');
 			if (expandedLog === logId) { expandedLog = null; logDetail = null; }
 			await loadAppLogs();
-		} catch (e) { addToast('Failed to delete', 'error'); }
+		} catch (e) { addToast(`Couldn't delete the log: ${e.message || 'no answer from the server'}`, 'error'); }
 	}
 
 	async function cancelJob(jobId) {
@@ -193,7 +200,7 @@
 				addToast('Job cancelled', 'success');
 				await loadJobs();
 			}
-		} catch (e) { addToast('Failed to cancel', 'error'); }
+		} catch (e) { addToast(`Couldn't cancel the job: ${e.message || 'no answer from the server'}`, 'error'); }
 	}
 
 	async function retryJob(jobId) {
@@ -209,7 +216,7 @@
 				await loadJobs();
 			}
 		} catch (e) {
-			addToast('Failed to retry job', 'error');
+			addToast(`Couldn't retry the job: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			retrying = false;
 		}
@@ -239,28 +246,6 @@
 		return `${(bytes / 1048576).toFixed(1)} MB`;
 	}
 
-	const JOB_TYPE_LABELS = {
-		download: 'Download',
-		bulk_download: 'Bulk Download',
-		library_scan: 'Library Scan',
-		audio_analysis: 'Audio Analysis',
-		enrichment: 'Metadata Enrichment',
-		recommendation_refresh: 'AI Recommendations',
-		lastfm_top_tracks: 'Top Charts Scan',
-		discover_similar: 'Similar Tracks Scan',
-		discover_artists: 'Similar Artists Scan',
-		lastfm_sync: 'Last.fm Sync',
-		upgrade_scan: 'Quality Upgrade Scan',
-		playlist_weekly_top: 'Weekly Top Playlist',
-		playlist_weekly_discover: 'Weekly Discover Playlist',
-		playlist_favorites: 'Favorites Playlist',
-		playlist_unfavorites: 'Unfavorites Cleanup',
-	};
-
-	function formatJobType(type) {
-		if (!type) return 'Job';
-		return JOB_TYPE_LABELS[type] || type.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
-	}
 </script>
 
 <div class="max-w-6xl">
@@ -282,7 +267,7 @@
 		</button>
 		<button onclick={() => switchView('app')} aria-pressed={viewMode === 'app'}
 			class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all {viewMode === 'app' ? 'bg-[var(--color-logs)] text-[var(--on-fill)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}">
-			<Smartphone class="w-3.5 h-3.5 inline -mt-0.5 mr-1.5" />App Logs
+			<Smartphone class="w-3.5 h-3.5 inline -mt-0.5 mr-1.5" />App logs
 			{#if appTotal > 0}
 				<span class="ml-1 text-[11px] font-mono bg-black/20 px-1.5 py-0.5 rounded-full">{appTotal}</span>
 			{/if}
@@ -299,7 +284,9 @@
 		/>
 
 		<Card padding="p-0">
-			{#if loading}
+			{#if jobsError && !loading}
+				<ErrorState title="Couldn't load the job history" onretry={loadJobs} />
+			{:else if loading}
 				<Skeleton variant="table-row" count={8} />
 			{:else if jobs.length}
 				{@const jobColumns = [
@@ -327,14 +314,14 @@
 								{/if}
 								<div class="min-w-0">
 									<div class="flex items-center gap-2">
-										<p class="font-medium text-sm text-[var(--text-primary)]">{formatJobType(job.type)}</p>
+										<p class="font-medium text-sm text-[var(--text-primary)]">{jobTypeLabel(job.type)}</p>
 										<span class="hidden md:inline text-[11px] font-code text-[var(--text-disabled)] px-1.5 py-0.5 rounded bg-[var(--surface-container-high)]">{job.type}</span>
 									</div>
 									{#if job.description}
 										<p class="text-xs text-[var(--text-muted)] truncate max-w-xs mt-0.5">{job.description}</p>
 									{/if}
 									<p class="text-xs text-[var(--text-disabled)] sm:hidden">
-										{#if job.total}{job.progress}/{job.total} &middot; {/if}{job.started_at ? formatDateTime(job.started_at) : ''}
+										{#if job.total}{job.progress}/{job.total}{job.started_at ? ', ' : ''}{/if}{job.started_at ? `started ${formatDateTime(job.started_at)}` : ''}
 									</p>
 								</div>
 							</div>
@@ -343,14 +330,14 @@
 							<div class="flex items-center gap-2">
 								{#if job.status === 'running'}
 									<span class="animate-pulse">
-										<Badge variant={statusVariant(job.status)}>{job.status}</Badge>
+										<Badge variant={statusVariant(job.status)}>{jobTypeLabel(job.status)}</Badge>
 									</span>
 									<button onclick={(e) => { e.stopPropagation(); cancelJob(job.id); }}
-										class="text-[var(--text-muted)] hover:text-red-400 transition-colors" title="Cancel job">
+										class="text-[var(--text-muted)] hover:text-red-400 transition-colors" title="Cancel job" aria-label="Cancel job">
 										<XCircle class="w-4 h-4" />
 									</button>
 								{:else}
-									<Badge variant={statusVariant(job.status)}>{job.status}</Badge>
+									<Badge variant={statusVariant(job.status)}>{jobTypeLabel(job.status)}</Badge>
 								{/if}
 							</div>
 						</td>
@@ -424,7 +411,7 @@
 													<div class="mt-1 space-y-1 max-h-48 overflow-y-auto">
 														{#each trackList as t}
 															<div class="flex items-center gap-2 bg-[var(--bg-primary)] px-2 py-1.5 rounded-md flex-wrap">
-																<Badge variant={t.status === 'downloaded' ? 'success' : t.status === 'failed' ? 'error' : t.status === 'skipped' ? 'warning' : 'default'}>{t.status}</Badge>
+																<Badge variant={t.status === 'downloaded' ? 'success' : t.status === 'failed' ? 'error' : t.status === 'skipped' ? 'warning' : 'default'}>{jobTypeLabel(t.status)}</Badge>
 																<span class="text-[var(--text-body)] truncate">{t.artist} — {t.track}</span>
 																{#if t.username}
 																	<span class="text-[var(--text-muted)] text-xs">from {t.username}</span>
@@ -446,7 +433,7 @@
 											<div class="pt-2">
 												<Button variant="primary" size="sm" loading={retrying} onclick={() => retryJob(job.id)}>
 													<RotateCcw class="w-3.5 h-3.5" />
-													Retry Failed Tracks
+													Retry failed tracks
 												</Button>
 											</div>
 										{/if}
@@ -459,9 +446,10 @@
 			{:else}
 				<EmptyState
 					title="No job history yet"
-					description="Jobs will appear here when you scan your library, download tracks, or run analysis."
+					description="Jobs appear here when you scan your library, download tracks or run analysis."
 				>
 					{#snippet icon()}<ScrollText class="w-10 h-10" />{/snippet}
+					{#snippet action()}<a href="/schedule" class="text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline underline-offset-2">Open Schedule</a>{/snippet}
 				</EmptyState>
 			{/if}
 		</Card>
@@ -471,7 +459,9 @@
 	{:else}
 		<!-- App Logs view -->
 		<Card padding="p-0">
-			{#if appLoading}
+			{#if appError && !appLoading}
+				<ErrorState title="Couldn't load the app logs" onretry={loadAppLogs} />
+			{:else if appLoading}
 				<Skeleton variant="table-row" count={5} />
 			{:else if appLogs.length}
 				{@const appLogColumns = [
@@ -502,7 +492,7 @@
 								<div class="min-w-0">
 									<p class="font-medium text-[var(--text-body)] truncate">{log.device}</p>
 									<p class="text-xs text-[var(--text-disabled)] sm:hidden">
-										v{log.app_version} &middot; {log.created_at ? formatDateTime(log.created_at) : ''}
+										v{log.app_version}{log.created_at ? `, received ${formatDateTime(log.created_at)}` : ''}
 									</p>
 								</div>
 							</div>
@@ -521,7 +511,7 @@
 						</td>
 						<td class="px-4 py-3">
 							<button onclick={(e) => { e.stopPropagation(); deleteLog(log.id); }}
-								class="text-[var(--text-muted)] hover:text-red-400 transition-colors" title="Delete log">
+								class="text-[var(--text-muted)] hover:text-red-400 transition-colors" title="Delete log" aria-label="Delete log">
 								<Trash2 class="w-3.5 h-3.5" />
 							</button>
 						</td>
@@ -537,7 +527,7 @@
 												<p class="text-[var(--text-body)] text-xs">{logDetail.device}</p>
 											</div>
 											<div class="bg-[var(--bg-primary)] p-2 rounded-md">
-												<span class="text-[var(--text-muted)] font-mono text-xs">App Version</span>
+												<span class="text-[var(--text-muted)] font-mono text-xs">App version</span>
 												<p class="text-[var(--text-body)] font-mono font-bold">{logDetail.app_version}</p>
 											</div>
 											<div class="bg-[var(--bg-primary)] p-2 rounded-md">
@@ -552,7 +542,7 @@
 											{/if}
 										</div>
 										<div>
-											<span class="text-[var(--text-muted)] font-mono">Log Output</span>
+											<span class="text-[var(--text-muted)] font-mono">Log output</span>
 											<pre class="mt-1 bg-[var(--bg-primary)] text-[var(--text-secondary)] p-3 rounded-md overflow-x-auto max-h-96 overflow-y-auto font-code text-xs whitespace-pre-wrap break-all">{logDetail.logs}</pre>
 										</div>
 									</div>
@@ -564,7 +554,7 @@
 			{:else}
 				<EmptyState
 					title="No app logs yet"
-					description="Logs uploaded from Zonik-mobile will appear here."
+					description="Logs sent from the Zonik phone app appear here."
 				>
 					{#snippet icon()}<Smartphone class="w-10 h-10" />{/snippet}
 				</EmptyState>

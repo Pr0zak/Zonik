@@ -58,7 +58,7 @@
 				<div class="text-[11px] text-[var(--text-muted)] flex items-center">{day}</div>
 				{#each Array(24) as _, hr}
 					<div class="h-6 rounded-sm" style={cellStyle(wd, hr)}
-						title="{day} {hourLabel(hr)} · {clock.grid[wd][hr]} plays{clock.genre_grid[wd][hr] ? ' · mostly ' + clock.genre_grid[wd][hr] : ''}"></div>
+						title="{day} {hourLabel(hr)}: {clock.grid[wd][hr]} plays{clock.genre_grid[wd][hr] ? ', mostly ' + clock.genre_grid[wd][hr] : ''}"></div>
 				{/each}
 			{/each}
 		</div>
@@ -72,7 +72,7 @@
 			{:else}
 				<span></span>
 			{/if}
-			<p class="text-[11px] text-[var(--text-disabled)]">Brighter = more plays. Hover a cell for the count.</p>
+			<p class="text-[11px] text-[var(--text-disabled)]">Brighter cells mean more plays. Point at a cell for its count.</p>
 		</div>
 	{/if}
 </div>

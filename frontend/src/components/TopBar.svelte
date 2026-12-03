@@ -4,14 +4,14 @@
 	import { currentUser, isAdmin, initials, displayName, logout } from '$lib/auth.js';
 	import { api } from '$lib/api.js';
 	import { activeJobs, addToast } from '$lib/stores.js';
-	import { formatSize } from '$lib/utils.js';
+	import { formatSize, jobTypeLabel } from '$lib/utils.js';
 	import SearchDropdown from './SearchDropdown.svelte';
 
 	function jobProgressLabel(job) {
 		// Downloads track bytes (total > 1024); other jobs track item counts.
 		if (job.type === 'download' && job.total > 1024) {
 			const pct = job.total > 0 ? Math.round((job.progress / job.total) * 100) : 0;
-			return `${pct}% · ${formatSize(job.progress || 0)} / ${formatSize(job.total)}`;
+			return `${pct}%, ${formatSize(job.progress || 0)} of ${formatSize(job.total)}`;
 		}
 		return `${job.progress || 0}/${job.total}`;
 	}
@@ -76,8 +76,8 @@
 		try {
 			await api.scanLibrary();
 			addToast('Library scan started', 'success');
-		} catch {
-			addToast('Scan failed', 'error');
+		} catch (e) {
+			addToast(`Couldn't start the library scan: ${e?.message || 'no answer from the server'}`, 'error');
 		} finally {
 			setTimeout(() => syncing = false, 2000);
 		}
@@ -92,6 +92,7 @@
 			type="text"
 			data-search-input
 			placeholder="Search music"
+			aria-label="Search music"
 			bind:value={query}
 			oninput={onInput}
 			onkeydown={onKeydown}
@@ -117,13 +118,13 @@
 
 <!-- Action icons -->
 <div class="flex items-center gap-1.5 ml-auto">
-	<!-- Sync library -->
+	<!-- Scan library -->
 	{#if admin}
 	<button onclick={syncLibrary}
 		class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] bg-[var(--surface-container)] hover:bg-[var(--surface-container-high)] ghost-border transition-colors"
-		title="Scan & sync library">
+		title="Scan library" aria-label="Scan library">
 		<RefreshCw class="w-3.5 h-3.5 {syncing ? 'animate-spin text-[var(--color-library)]' : ''}" />
-		<span class="hidden md:inline">Sync</span>
+		<span class="hidden md:inline">Scan library</span>
 	</button>
 	{/if}
 
@@ -131,7 +132,7 @@
 	<div class="relative">
 		<button onclick={() => showNotifications = !showNotifications}
 			class="p-2 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-container-high)] transition-colors relative"
-			title="Activity">
+			title="Activity" aria-label="Activity" aria-haspopup="true" aria-expanded={showNotifications}>
 			<Bell class="w-4 h-4" />
 			{#if runningJobs.length > 0}
 				<span class="absolute top-1 right-1 w-2 h-2 rounded-full bg-[var(--color-downloads)] animate-pulse"></span>
@@ -145,7 +146,7 @@
 			<div class="absolute top-full right-0 mt-1 w-[calc(100vw-2rem)] sm:w-80 glass rounded-lg shadow-float z-50 overflow-hidden animate-fade-slide-in">
 				<div class="px-3 py-2 flex items-center justify-between">
 					<span class="text-xs font-medium text-[var(--text-primary)]">Activity</span>
-					<button aria-label="Close notifications" onclick={() => showNotifications = false} class="text-[var(--text-disabled)] hover:text-[var(--text-muted)]">
+					<button aria-label="Close activity" onclick={() => showNotifications = false} class="text-[var(--text-disabled)] hover:text-[var(--text-muted)]">
 						<X class="w-3.5 h-3.5" />
 					</button>
 				</div>
@@ -155,7 +156,7 @@
 							class="w-full text-left px-3 py-2.5  hover:bg-[var(--surface-container-high)] transition-colors cursor-pointer">
 							<div class="flex items-center gap-2">
 								<span class="inline-block w-1.5 h-1.5 rounded-full bg-[var(--color-downloads)] animate-pulse flex-shrink-0"></span>
-								<p class="text-sm text-[var(--text-primary)] truncate flex-1">{job.description || job.type}</p>
+								<p class="text-sm text-[var(--text-primary)] truncate flex-1">{job.description || jobTypeLabel(job.type)}</p>
 							</div>
 							{#if job.total > 0}
 								<div class="mt-1.5 h-1 bg-[var(--border-interactive)] rounded-full overflow-hidden">
@@ -168,7 +169,7 @@
 					{/each}
 				{:else}
 					<div class="px-3 py-6 text-center">
-						<p class="text-sm text-[var(--text-muted)]">No active tasks</p>
+						<p class="text-sm text-[var(--text-muted)]">Nothing running</p>
 					</div>
 				{/if}
 				<button onclick={() => { showNotifications = false; goto(jobsHref); }}
@@ -184,7 +185,7 @@
 		<div class="relative">
 			<button onclick={() => showUserMenu = !showUserMenu}
 				class="flex items-center gap-2 pl-1 pr-1 sm:pr-2.5 py-1 rounded-full hover:bg-[var(--surface-container-high)] transition-colors"
-				title="Account" aria-haspopup="menu" aria-expanded={showUserMenu}>
+				title="Account" aria-label="Account: {displayName($currentUser)}" aria-haspopup="menu" aria-expanded={showUserMenu}>
 				<span class="w-7 h-7 rounded-full bg-gradient-primary text-[var(--color-on-primary)] text-xs font-bold flex items-center justify-center">{initials($currentUser)}</span>
 				<span class="hidden sm:inline text-xs font-medium text-[var(--text-secondary)] max-w-[8rem] truncate">{displayName($currentUser)}</span>
 			</button>
@@ -203,7 +204,7 @@
 					</button>
 					<button role="menuitem" onclick={signOut}
 						class="w-full flex items-center gap-2 px-3 py-2 text-sm text-left text-[var(--text-secondary)] hover:text-red-400 hover:bg-[var(--surface-container-high)] transition-colors">
-						<LogOut class="w-4 h-4" />Log out
+						<LogOut class="w-4 h-4" />Sign out
 					</button>
 				</div>
 			{/if}

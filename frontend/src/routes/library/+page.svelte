@@ -1,11 +1,12 @@
 <script>
+	import ErrorState from '../../components/ui/ErrorState.svelte';
 	import ScheduleLink from '../../components/ui/ScheduleLink.svelte';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/stores';
 	import { api } from '$lib/api.js';
 	import FormatBadge from '../../components/ui/FormatBadge.svelte';
-	import { currentTrack, addToast, activeJobs, playTrack as storePlayTrack, isMobile } from '$lib/stores.js';
+	import { confirmAction, currentTrack, addToast, activeJobs, playTrack as storePlayTrack, isMobile } from '$lib/stores.js';
 	import { formatDuration, formatSize, formatRelativeTime, formatDateTime, debounce, coverUrl } from '$lib/utils.js';
 	import {
 		Search, ScanLine, Download, Music, Users, Disc3,
@@ -160,7 +161,7 @@
 			if (type === 'track') favTrackIds = new Set(favTrackIds);
 			else if (type === 'album') favAlbumIds = new Set(favAlbumIds);
 			else favArtistIds = new Set(favArtistIds);
-		} catch { addToast('Failed to update favorite', 'error'); }
+		} catch (e) { addToast(`Couldn't update the favorite: ${e?.message || 'no answer from the server'}`, 'error'); }
 	}
 
 	// Similar tracks modal
@@ -212,7 +213,7 @@
 			upgradeSearchDone = true;
 			if (!upgradeResults.length) addToast('No upgrade sources found', 'warning');
 		} catch (e) {
-			addToast('Search failed: ' + e.message, 'error');
+			addToast(`Couldn't search Soulseek: ${e?.message || 'no answer from the server'}`, 'error');
 		} finally {
 			upgradeSearching = false;
 		}
@@ -238,7 +239,7 @@
 			}
 		} catch (e) {
 			upgradeStatuses[key] = { status: 'failed' };
-			addToast('Download failed', 'error');
+			addToast(`Couldn't start the download: ${e?.message || 'no answer from the server'}`, 'error');
 		}
 		upgradeStatuses = { ...upgradeStatuses };
 	}
@@ -252,9 +253,9 @@
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ artist, track, source: 'upgrade' })
 			}).then(r => r.json());
-			addToast('Auto-download started — best source selected', 'success');
+			addToast('Download started from the best source found', 'success');
 		} catch (e) {
-			addToast('Download failed', 'error');
+			addToast(`Couldn't start the download: ${e?.message || 'no answer from the server'}`, 'error');
 		}
 	}
 
@@ -273,22 +274,22 @@
 
 	async function deleteTrack(track) {
 		closeMenu();
-		if (!window.confirm(`Delete "${track.title}"? This cannot be undone.`)) return;
+		if (!(await confirmAction({ title: `Delete "${track.title}"?`, body: 'The file is deleted from disk and the library. This cannot be undone.', confirm: 'Delete track' }))) return;
 		try {
 			await api.deleteTrack(track.id);
 			addToast(`Deleted: ${track.title}`, 'success');
 			await loadData();
-		} catch (e) { addToast('Delete failed: ' + e.message, 'error'); }
+		} catch (e) { addToast(`Couldn't delete the track: ${e?.message || 'no answer from the server'}`, 'error'); }
 	}
 
 	async function blacklistArtist(track) {
 		closeMenu();
 		const artist = track.artist_name || 'Unknown';
-		if (!window.confirm(`Blacklist artist "${artist}"? Future downloads for this artist will be blocked.`)) return;
+		if (!(await confirmAction({ title: `Block downloads from ${artist}?`, body: 'Zonik stops downloading this artist. Music already in the library stays.', confirm: 'Block artist' }))) return;
 		try {
 			await api.addToBlacklist(artist);
-			addToast(`Blacklisted: ${artist}`, 'success');
-		} catch (e) { addToast('Blacklist failed: ' + e.message, 'error'); }
+			addToast(`Blocked ${artist}`, 'success');
+		} catch (e) { addToast(`Couldn't block the artist: ${e?.message || 'no answer from the server'}`, 'error'); }
 	}
 
 	// Edit track modal
@@ -331,7 +332,7 @@
 			addToast('Track updated', 'success');
 			showEdit = false;
 			await loadData();
-		} catch (e) { addToast('Update failed: ' + e.message, 'error'); }
+		} catch (e) { addToast(`Couldn't update the track: ${e?.message || 'no answer from the server'}`, 'error'); }
 		finally { editSaving = false; }
 	}
 
@@ -341,8 +342,10 @@
 	let artistTracks = $state([]);
 
 
+	let loadError = $state(false);
 	async function loadData() {
 		loading = true;
+		loadError = false;
 		try {
 			if (tab === 'tracks') {
 				const result = await api.getTracks({ offset, limit, sort, order, search: search || undefined, analyzed: analyzedFilter || undefined, artist_id: filterArtistId || undefined, album_id: filterAlbumId || undefined, rating: flaggedFilter ? 'flagged' : undefined });
@@ -359,6 +362,7 @@
 			}
 		} catch (e) {
 			console.error('Failed to load:', e);
+			loadError = true;
 		} finally {
 			loading = false;
 		}
@@ -446,7 +450,7 @@
 			await api.scanLibrary();
 			addToast('Library scan started', 'success');
 		} catch (e) {
-			addToast('Scan failed: ' + e.message, 'error');
+			addToast(`Couldn't start the library scan: ${e?.message || 'no answer from the server'}`, 'error');
 			scanTriggered = false;
 		}
 	}
@@ -481,13 +485,13 @@
 		selected = selected.size === tracks.length ? new Set() : new Set(tracks.map(t => t.id));
 	}
 	async function bulkDelete() {
-		if (!selected.size || !window.confirm(`Delete ${selected.size} track(s)? This cannot be undone.`)) return;
+		if (!selected.size || !(await confirmAction({ title: `Delete ${selected.size} ${selected.size === 1 ? 'track' : 'tracks'}?`, body: 'The files are deleted from disk and the library. This cannot be undone.', confirm: selected.size === 1 ? 'Delete track' : `Delete ${selected.size} tracks` }))) return;
 		try {
 			const result = await api.bulkDeleteTracks([...selected]);
 			addToast(`Deleted ${result.deleted} track(s)`, 'success');
 			selected = new Set();
 			await loadData();
-		} catch (e) { addToast('Bulk delete failed: ' + e.message, 'error'); }
+		} catch (e) { addToast(`Couldn't delete the tracks: ${e?.message || 'no answer from the server'}`, 'error'); }
 	}
 	async function bulkAnalyze() {
 		if (!selected.size) return;
@@ -495,7 +499,7 @@
 			const result = await api.bulkAnalyzeTracks([...selected]);
 			addToast(`Queued ${result.queued} track(s) for analysis`, 'success');
 			selected = new Set();
-		} catch (e) { addToast('Bulk analyze failed: ' + e.message, 'error'); }
+		} catch (e) { addToast(`Couldn't queue the tracks for analysis: ${e?.message || 'no answer from the server'}`, 'error'); }
 	}
 
 	let aiTagLoading = $state(false);
@@ -508,9 +512,9 @@
 			const data = await api.aiTagTracks([...selected]);
 			if (data.error) { addToast(data.error, 'error'); return; }
 			aiTagResults = data.suggestions || [];
-			if (!aiTagResults.length) { addToast('No tag suggestions', 'info'); return; }
-			addToast(`Got tag suggestions for ${aiTagResults.length} track(s)`, 'success');
-		} catch (e) { addToast('AI tagging failed: ' + e.message, 'error'); }
+			if (!aiTagResults.length) { addToast('No genre suggestions for these tracks', 'info'); return; }
+			addToast(`Genre suggestions for ${aiTagResults.length} ${aiTagResults.length === 1 ? 'track' : 'tracks'}`, 'success');
+		} catch (e) { addToast(`Couldn't get genre suggestions: ${e?.message || 'no answer from the server'}`, 'error'); }
 		finally { aiTagLoading = false; }
 	}
 
@@ -523,7 +527,7 @@
 			aiTagResults = null;
 			selected = new Set();
 			await loadTracks();
-		} catch (e) { addToast('Failed to apply tags: ' + e.message, 'error'); }
+		} catch (e) { addToast(`Couldn't apply the tags: ${e?.message || 'no answer from the server'}`, 'error'); }
 	}
 
 	let moodTagLoading = $state(false);
@@ -542,7 +546,7 @@
 				}
 			}
 			addToast(`Tagged ${data.tagged} track(s) with moods`, 'success');
-		} catch (e) { addToast('Mood tagging failed: ' + e.message, 'error'); }
+		} catch (e) { addToast(`Couldn't tag moods: ${e?.message || 'no answer from the server'}`, 'error'); }
 		finally { moodTagLoading = false; }
 	}
 
@@ -560,7 +564,7 @@
 			addToast(`Searching upgrades for ${items.length} track(s)`, 'success');
 			selected = new Set();
 			selectMode = false;
-		} catch (e) { addToast('Find upgrades failed: ' + e.message, 'error'); }
+		} catch (e) { addToast(`Couldn't look for upgrades: ${e?.message || 'no answer from the server'}`, 'error'); }
 	}
 
 	// Similar tracks
@@ -615,7 +619,7 @@
 		try {
 			await fetch('/api/download/trigger', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ artist: t.artist, track: t.name, source: 'similar' }) });
 			addToast(`Downloading ${t.name}`, 'success');
-		} catch { addToast('Download failed', 'error'); similarDownloading.delete(key); similarDownloading = new Set(similarDownloading); }
+		} catch (e) { addToast(`Couldn't start the download: ${e?.message || 'no answer from the server'}`, 'error'); similarDownloading.delete(key); similarDownloading = new Set(similarDownloading); }
 	}
 	async function downloadAllMissing() {
 		const missing = similarTracks.filter(t => !t.in_library && !similarDownloading.has(`${t.artist}::${t.name}`.toLowerCase()));
@@ -641,7 +645,7 @@
 			]);
 			artistAlbums = albumsRes.albums;
 			artistTracks = tracksRes.tracks;
-		} catch (e) { console.error('Artist detail failed:', e); artistAlbums = []; artistTracks = []; addToast('Failed to load artist details', 'error'); }
+		} catch (e) { console.error('Artist detail failed:', e); artistAlbums = []; artistTracks = []; addToast(`Couldn't load the artist: ${e?.message || 'no answer from the server'}`, 'error'); }
 	}
 
 	// Album detail — filter tracks
@@ -658,14 +662,16 @@
 	}
 </script>
 
+{#snippet scanButton()}
+	<Button variant="primary" size="sm" loading={scanning} onclick={scanLibrary}>
+		<ScanLine class="w-3.5 h-3.5" />
+		{scanning ? 'Scanning' : 'Scan library'}
+	</Button>
+{/snippet}
+
 <div class="max-w-7xl">
 	<PageHeader title="Library" icon={Music} color="var(--color-library)">
-		{#snippet actions()}
-			<Button variant="primary" size="sm" loading={scanning} onclick={scanLibrary}>
-				<ScanLine class="w-3.5 h-3.5" />
-				{scanning ? 'Scanning...' : 'Scan'}
-			</Button>
-		{/snippet}
+		{#snippet actions()}{@render scanButton()}{/snippet}
 	</PageHeader>
 
 	<ScheduleLink tasks={['library_scan', 'upgrade_scan']} anchor="library" class="mb-4" />
@@ -707,7 +713,7 @@
 		{/if}
 		{#if flaggedFilter}
 			<span class="inline-flex items-center gap-1 bg-red-500/15 text-xs text-red-400 border border-red-500/30 rounded-md px-2.5 py-1">
-				<Trash2 class="w-3 h-3" /> Flagged for Deletion
+				<Trash2 class="w-3 h-3" /> Flagged for deletion
 				<button aria-label="Clear flagged filter" onclick={() => { flaggedFilter = false; offset = 0; loadData(); }} class="text-red-400/60 hover:text-red-300 ml-0.5">
 					<X class="w-3 h-3" />
 				</button>
@@ -719,14 +725,14 @@
 		<!-- Search (desktop) -->
 		<div class="relative hidden sm:block">
 			<Search class="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[var(--text-disabled)]" />
-			<input type="text" placeholder="Filter {tab}..."
+			<input type="text" aria-label="Filter {tab}" placeholder="Filter {tab}"
 				bind:value={search} oninput={debouncedSearch}
 				class="bg-[var(--surface-lowest)] ghost-border rounded-lg pl-8 pr-3 py-1.5 text-xs w-48 lg:w-56 text-[var(--text-body)]
 					placeholder-[var(--text-disabled)] focus:outline-none focus:border-[var(--border-focus)] focus:ring-1 focus:ring-[var(--color-primary)]/15" />
 		</div>
 
 		<!-- Per-page select -->
-		<select class="bg-[var(--surface-lowest)] text-[var(--text-secondary)] text-xs ghost-border rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-[var(--border-focus)]" value={limit} onchange={(e) => handlePageChange(0, +e.target.value)}>
+		<select aria-label="Items per page" class="bg-[var(--surface-lowest)] text-[var(--text-secondary)] text-xs ghost-border rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-[var(--border-focus)]" value={limit} onchange={(e) => handlePageChange(0, +e.target.value)}>
 			{#each limitOptions as opt}
 				<option value={opt}>{opt}/page</option>
 			{/each}
@@ -749,7 +755,7 @@
 			<div class="relative">
 				<button onclick={() => showColPicker = !showColPicker}
 					class="p-1.5 rounded-lg transition-colors ghost-border {showColPicker ? 'bg-[var(--surface-container-high)] text-[var(--text-primary)]' : 'bg-[var(--surface-lowest)] text-[var(--text-muted)] hover:text-[var(--text-secondary)]'}"
-					title="Toggle columns">
+					title="Choose columns" aria-label="Choose columns" aria-expanded={showColPicker}>
 					<Columns3 class="w-3.5 h-3.5" />
 				</button>
 				{#if showColPicker}
@@ -787,7 +793,7 @@
 	<div class="sm:hidden mb-4">
 		<div class="relative">
 			<Search class="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[var(--text-disabled)]" />
-			<input type="text" placeholder="Search..." bind:value={search} oninput={debouncedSearch}
+			<input type="text" aria-label="Filter {tab}" placeholder="Filter {tab}" bind:value={search} oninput={debouncedSearch}
 				class="w-full bg-[var(--surface-lowest)] ghost-border rounded-lg pl-8 pr-3 py-2 text-sm
 					placeholder-[var(--text-disabled)] focus:outline-none focus:border-[var(--border-focus)] focus:ring-1 focus:ring-[var(--color-primary)]/15" />
 		</div>
@@ -798,7 +804,7 @@
 		<div class="flex items-center gap-2 sm:gap-3 mb-3 px-1 overflow-x-auto">
 			<span class="text-sm text-[var(--text-secondary)] font-medium">{selected.size} selected</span>
 			<Button variant="secondary" size="sm" onclick={toggleSelectAll}>
-				{selected.size === tracks.length ? 'Deselect All' : 'Select All'}
+				{selected.size === tracks.length ? 'Select none' : 'Select all'}
 			</Button>
 			{#if selected.size > 0}
 				<Button variant="danger" size="sm" onclick={bulkDelete}>
@@ -808,13 +814,13 @@
 					<ScanLine class="w-3.5 h-3.5" /> Analyze
 				</Button>
 				<Button variant="success" size="sm" onclick={bulkFindUpgrades}>
-					<Download class="w-3.5 h-3.5" /> Find Upgrades
+					<Download class="w-3.5 h-3.5" /> Find upgrades
 				</Button>
 				<Button variant="secondary" size="sm" loading={aiTagLoading} onclick={bulkAITag}>
-					<Sparkles class="w-3.5 h-3.5 text-amber-400" /> AI Tag
+					<Sparkles class="w-3.5 h-3.5 text-amber-400" /> Suggest genres
 				</Button>
 				<Button variant="secondary" size="sm" loading={moodTagLoading} onclick={bulkMoodTag}>
-					<Sparkles class="w-3.5 h-3.5 text-purple-400" /> Moods
+					<Sparkles class="w-3.5 h-3.5 text-purple-400" /> Tag moods
 				</Button>
 			{/if}
 			<div class="flex-1"></div>
@@ -824,7 +830,9 @@
 
 	<!-- TRACKS TAB -->
 	{#if tab === 'tracks'}
-		{#if loading}
+		{#if loadError && !loading}
+			<ErrorState title="Couldn't load the library" onretry={loadData} />
+		{:else if loading}
 			<div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
 				{#each Array(12) as _}
 					<div class="animate-pulse">
@@ -885,14 +893,14 @@
 									class="p-0.5 flex-shrink-0 transition-colors {favTrackIds.has(track.id) ? 'text-red-400' : 'text-[var(--text-disabled)] hover:text-red-400'}">
 									<Heart class="w-3.5 h-3.5" fill={favTrackIds.has(track.id) ? 'currentColor' : 'none'} />
 								</button>
-								<button aria-label="More actions" onclick={(e) => openMenu(track, e)}
+								<button aria-label="More actions for {track.title}" aria-haspopup="menu" aria-expanded={menuTrack?.id === track.id} onclick={(e) => openMenu(track, e)}
 									class="p-0.5 flex-shrink-0 text-[var(--text-disabled)] hover:text-[var(--text-primary)] transition-colors">
 									<MoreVertical class="w-3.5 h-3.5" />
 								</button>
 							</div>
 							<p class="text-xs text-[var(--text-muted)] truncate">{track.artist || 'Unknown'}</p>
 							{#if track.format || track.bitrate}
-								<p class="text-xs text-[var(--text-disabled)] font-mono truncate">{track.format?.toUpperCase() || ''}{track.format && track.bitrate ? ' · ' : ''}{track.bitrate ? Math.round(track.bitrate / 1000) + 'k' : ''}</p>
+								<p class="text-xs text-[var(--text-disabled)] font-mono truncate">{track.format?.toUpperCase() || ''}{track.format && track.bitrate ? ', ' : ''}{track.bitrate ? Math.round(track.bitrate / 1000) + 'k' : ''}</p>
 							{/if}
 							{#if trackMoods[track.id]}
 								<div class="flex gap-1 flex-wrap mt-0.5">
@@ -943,7 +951,7 @@
 									class="min-w-[44px] min-h-[44px] flex items-center justify-center transition-colors {favTrackIds.has(track.id) ? 'text-red-400' : 'text-[var(--text-disabled)] hover:text-red-400'}">
 									<Heart class="w-3.5 h-3.5" fill={favTrackIds.has(track.id) ? 'currentColor' : 'none'} />
 								</button>
-								<button aria-label="More actions" onclick={(e) => { e.stopPropagation(); openMenu(track, e); }}
+								<button aria-label="More actions for {track.title}" aria-haspopup="menu" aria-expanded={menuTrack?.id === track.id} onclick={(e) => { e.stopPropagation(); openMenu(track, e); }}
 									class="min-w-[44px] min-h-[44px] flex items-center justify-center text-[var(--text-disabled)] hover:text-[var(--text-primary)] transition-colors">
 									<MoreVertical class="w-3.5 h-3.5" />
 								</button>
@@ -962,7 +970,7 @@
 						{#snippet header()}
 							{#if selectMode}
 								<th class="px-3 py-2.5 w-10">
-									<input type="checkbox" checked={selected.size === tracks.length && tracks.length > 0}
+									<input type="checkbox" aria-label="Select all tracks on this page" checked={selected.size === tracks.length && tracks.length > 0}
 										onchange={toggleSelectAll} class="rounded cursor-pointer" />
 								</th>
 							{/if}
@@ -984,7 +992,7 @@
 						{#snippet row(track)}
 							{#if selectMode}
 								<td class="px-3 py-2 w-10">
-									<input type="checkbox" checked={selected.has(track.id)}
+									<input type="checkbox" aria-label="Select {track.title}" checked={selected.has(track.id)}
 										onclick={(e) => { e.stopPropagation(); toggleSelect(track.id); }} class="rounded cursor-pointer" />
 								</td>
 							{/if}
@@ -1064,7 +1072,7 @@
 										class="min-w-[44px] min-h-[44px] flex items-center justify-center transition-colors {favTrackIds.has(track.id) ? 'text-red-400' : 'text-[var(--text-disabled)] hover:text-red-400'}">
 										<Heart class="w-3.5 h-3.5" fill={favTrackIds.has(track.id) ? 'currentColor' : 'none'} />
 									</button>
-									<button aria-label="More actions" onclick={(e) => openMenu(track, e)}
+									<button aria-label="More actions for {track.title}" aria-haspopup="menu" aria-expanded={menuTrack?.id === track.id} onclick={(e) => openMenu(track, e)}
 										class="min-w-[44px] min-h-[44px] flex items-center justify-center text-[var(--text-disabled)] hover:text-[var(--text-primary)] transition-colors">
 										<MoreVertical class="w-3.5 h-3.5" />
 									</button>
@@ -1077,8 +1085,9 @@
 			{/if}
 
 			{:else}
-			<EmptyState title="No tracks found" description={search ? 'Try a different search term.' : 'Scan your library to import tracks.'}>
+			<EmptyState title="No tracks found" description={search ? 'Try a different search term.' : 'Scan the library to add the tracks in your music folder.'}>
 				{#snippet icon()}<Music class="w-10 h-10" />{/snippet}
+				{#snippet action()}{#if !search}{@render scanButton()}{/if}{/snippet}
 			</EmptyState>
 		{/if}
 
@@ -1086,7 +1095,7 @@
 	{:else if tab === 'artists'}
 		{#if selectedArtist}
 			<button onclick={() => { selectedArtist = null; }} class="flex items-center gap-1 text-sm text-[var(--text-muted)] hover:text-[var(--text-primary)] mb-4 transition-colors">
-				<ChevronLeft class="w-4 h-4" /> Back to Artists
+				<ChevronLeft class="w-4 h-4" /> Back to artists
 			</button>
 			<div class="flex items-center gap-4 mb-6">
 				<div class="relative w-20 h-20 rounded-full bg-[var(--surface-base)] overflow-hidden ghost-border flex-shrink-0">
@@ -1098,17 +1107,17 @@
 				</div>
 				<div class="flex-1">
 					<h2 class="text-xl font-bold text-[var(--text-primary)]">{selectedArtist.name}</h2>
-					<p class="text-sm text-[var(--text-muted)]">{selectedArtist.track_count} track{selectedArtist.track_count !== 1 ? 's' : ''} &middot; {artistAlbums.length} album{artistAlbums.length !== 1 ? 's' : ''}</p>
+					<p class="text-sm text-[var(--text-muted)]">{selectedArtist.track_count} track{selectedArtist.track_count !== 1 ? 's' : ''}, {artistAlbums.length} album{artistAlbums.length !== 1 ? 's' : ''}</p>
 				</div>
 				<button onclick={async () => {
-					if (!window.confirm(`Blacklist artist "${selectedArtist.name}"? Future downloads will be blocked.`)) return;
+					if (!(await confirmAction({ title: `Block downloads from ${selectedArtist.name}?`, body: 'Zonik stops downloading this artist. Music already in the library stays.', confirm: 'Block artist' }))) return;
 					try {
 						await api.addToBlacklist(selectedArtist.name);
-						addToast(`Blacklisted: ${selectedArtist.name}`, 'success');
-					} catch (e) { addToast('Blacklist failed: ' + e.message, 'error'); }
+						addToast(`Blocked ${selectedArtist.name}`, 'success');
+					} catch (e) { addToast(`Couldn't block the artist: ${e?.message || 'no answer from the server'}`, 'error'); }
 				}} class="flex items-center gap-1.5 px-3 py-1.5 text-sm text-orange-400 hover:text-orange-300 bg-[var(--surface-container)] hover:bg-[var(--surface-container-high)] rounded-md transition-colors"
-					title="Blacklist this artist from downloads">
-					<ShieldBan class="w-3.5 h-3.5" /> Blacklist
+					title="Block downloads from this artist">
+					<ShieldBan class="w-3.5 h-3.5" /> Block
 				</button>
 			</div>
 
@@ -1126,7 +1135,7 @@
 								<div class="absolute inset-0 bg-black/0 group-hover:bg-black/30 transition-colors"></div>
 							</div>
 							<p class="text-sm font-medium text-[var(--text-primary)] truncate">{album.title}</p>
-							<p class="text-xs text-[var(--text-muted)]">{album.year || ''} &middot; {album.track_count} tracks</p>
+							<p class="text-xs text-[var(--text-muted)]">{album.year ? `${album.year}, ` : ''}{album.track_count} tracks</p>
 						</button>
 					{/each}
 				</div>
@@ -1158,7 +1167,7 @@
 										class="p-1 transition-colors {favTrackIds.has(track.id) ? 'text-red-400' : 'text-[var(--text-disabled)] hover:text-red-400'}">
 										<Heart class="w-3.5 h-3.5" fill={favTrackIds.has(track.id) ? 'currentColor' : 'none'} />
 									</button>
-									<button aria-label="More actions" onclick={(e) => openMenu(track, e)}
+									<button aria-label="More actions for {track.title}" aria-haspopup="menu" aria-expanded={menuTrack?.id === track.id} onclick={(e) => openMenu(track, e)}
 										class="p-1 text-[var(--text-disabled)] hover:text-[var(--text-primary)] transition-colors">
 										<MoreVertical class="w-3.5 h-3.5" />
 									</button>
@@ -1168,6 +1177,8 @@
 					</div>
 				</Card>
 			{/if}
+		{:else if loadError && !loading}
+			<ErrorState title="Couldn't load the library" onretry={loadData} />
 		{:else if loading}
 			<div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
 				{#each Array(12) as _}
@@ -1234,14 +1245,17 @@
 				</Card>
 			{/if}
 		{:else}
-			<EmptyState title="No artists found" description={search ? 'Try a different search term.' : 'Scan your library to populate artists.'}>
+			<EmptyState title="No artists found" description={search ? 'Try a different search term.' : 'Scan the library to add the artists in your music folder.'}>
 				{#snippet icon()}<Users class="w-10 h-10" />{/snippet}
+				{#snippet action()}{#if !search}{@render scanButton()}{/if}{/snippet}
 			</EmptyState>
 		{/if}
 
 	<!-- ALBUMS TAB -->
 	{:else if tab === 'albums'}
-		{#if loading}
+		{#if loadError && !loading}
+			<ErrorState title="Couldn't load the library" onretry={loadData} />
+		{:else if loading}
 			<div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
 				{#each Array(12) as _}
 					<div class="animate-pulse">
@@ -1280,7 +1294,7 @@
 									<Heart class="w-3.5 h-3.5" fill={favAlbumIds.has(album.id) ? 'currentColor' : 'none'} />
 								</button>
 							</div>
-							<p class="text-xs text-[var(--text-muted)] truncate">{album.artist || 'Various'} &middot; {album.track_count} tracks</p>
+							<p class="text-xs text-[var(--text-muted)] truncate">{album.artist || 'Various'}, {album.track_count} tracks</p>
 						</div>
 					{/each}
 				</div>
@@ -1316,8 +1330,9 @@
 				</Card>
 			{/if}
 		{:else}
-			<EmptyState title="No albums found" description={search ? 'Try a different search term.' : 'Scan your library to populate albums.'}>
+			<EmptyState title="No albums found" description={search ? 'Try a different search term.' : 'Scan the library to add the albums in your music folder.'}>
 				{#snippet icon()}<Disc3 class="w-10 h-10" />{/snippet}
+				{#snippet action()}{#if !search}{@render scanButton()}{/if}{/snippet}
 			</EmptyState>
 		{/if}
 	{/if}
@@ -1325,7 +1340,7 @@
 	<Pagination total={currentTotal} {offset} {limit} limitOptions={limitOptions} onchange={handlePageChange} />
 </div>
 
-<!-- Track Action Menu -->
+<!-- Track action menu -->
 {#if menuTrack}
 	<!-- svelte-ignore a11y_click_events_have_key_events -->
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -1334,11 +1349,11 @@
 		style="left: {Math.min(menuPos.x, window.innerWidth - 180)}px; top: {Math.min(menuPos.y, window.innerHeight - 200)}px">
 		<button class="w-full flex items-center gap-2 px-3 py-2 text-sm text-[var(--text-body)] hover:bg-[var(--surface-container-high)] transition-colors text-left"
 			onclick={() => { const t = menuTrack; closeMenu(); findSimilar(t, new Event('click')); }}>
-			<AudioWaveform class="w-3.5 h-3.5 text-purple-400" /> Find Similar
+			<AudioWaveform class="w-3.5 h-3.5 text-purple-400" /> Find similar
 		</button>
 		<button class="w-full flex items-center gap-2 px-3 py-2 text-sm text-[var(--text-body)] hover:bg-[var(--surface-container-high)] transition-colors text-left"
 			onclick={() => openEdit(menuTrack)}>
-			<Pencil class="w-3.5 h-3.5 text-blue-400" /> Edit Info
+			<Pencil class="w-3.5 h-3.5 text-blue-400" /> Edit info
 		</button>
 		<button class="w-full flex items-center gap-2 px-3 py-2 text-sm text-[var(--text-body)] hover:bg-[var(--surface-container-high)] transition-colors text-left"
 			onclick={() => { toggleFav('track', menuTrack.id); closeMenu(); }}>
@@ -1348,27 +1363,27 @@
 		</button>
 		<button class="w-full flex items-center gap-2 px-3 py-2 text-sm text-[var(--text-body)] hover:bg-[var(--surface-container-high)] transition-colors text-left"
 			onclick={() => { const t = menuTrack; closeMenu(); findRemixes(t); }}>
-			<Disc3 class="w-3.5 h-3.5 text-teal-400" /> Find Remixes
+			<Disc3 class="w-3.5 h-3.5 text-teal-400" /> Find remixes
 		</button>
 		<button class="w-full flex items-center gap-2 px-3 py-2 text-sm text-[var(--text-body)] hover:bg-[var(--surface-container-high)] transition-colors text-left"
 			onclick={() => { openUpgradeModal(menuTrack); }}>
-			<Download class="w-3.5 h-3.5 text-green-400" /> Find Upgrade
+			<Download class="w-3.5 h-3.5 text-green-400" /> Find upgrade
 		</button>
 		<button class="w-full flex items-center gap-2 px-3 py-2 text-sm text-[var(--text-body)] hover:bg-[var(--surface-container-high)] transition-colors text-left"
 			onclick={() => blacklistArtist(menuTrack)}>
-			<ShieldBan class="w-3.5 h-3.5 text-orange-400" /> Blacklist Artist
+			<ShieldBan class="w-3.5 h-3.5 text-orange-400" /> Block artist
 		</button>
 		<div class="mt-1 pt-1">
 			<button class="w-full flex items-center gap-2 px-3 py-2 text-sm text-red-400 hover:bg-[var(--surface-container-high)] transition-colors text-left"
 				onclick={() => deleteTrack(menuTrack)}>
-				<Trash2 class="w-3.5 h-3.5" /> Delete Track
+				<Trash2 class="w-3.5 h-3.5" /> Delete track
 			</button>
 		</div>
 	</div>
 {/if}
 
-<!-- Edit Track Modal -->
-<Modal bind:open={showEdit} title="Edit Track Info">
+<!-- Edit track modal -->
+<Modal bind:open={showEdit} title="Edit track info">
 	{#snippet children()}
 		<div class="space-y-3">
 			<div>
@@ -1400,7 +1415,7 @@
 			{#if editTrack?.file_path}
 			<div class="mt-1 px-2.5 py-2 rounded bg-[var(--bg-primary)] ghost-border space-y-1.5">
 				<div>
-					<p class="text-xs text-[var(--text-disabled)] mb-0.5">File Path</p>
+					<p class="text-xs text-[var(--text-disabled)] mb-0.5">File path</p>
 					<p class="text-xs text-[var(--text-muted)] font-code break-all">{editTrack.file_path}</p>
 				</div>
 				<div class="flex flex-wrap gap-x-4 gap-y-1">
@@ -1418,13 +1433,13 @@
 					{/if}
 					{#if editTrack.sample_rate}
 						<div>
-							<span class="text-xs text-[var(--text-disabled)]">Sample Rate</span>
+							<span class="text-xs text-[var(--text-disabled)]">Sample rate</span>
 							<span class="text-xs text-[var(--text-muted)] ml-1 font-mono">{(editTrack.sample_rate / 1000).toFixed(1)}kHz</span>
 						</div>
 					{/if}
 					{#if editTrack.bit_depth}
 						<div>
-							<span class="text-xs text-[var(--text-disabled)]">Bit Depth</span>
+							<span class="text-xs text-[var(--text-disabled)]">Bit depth</span>
 							<span class="text-xs text-[var(--text-muted)] ml-1 font-mono">{editTrack.bit_depth}-bit</span>
 						</div>
 					{/if}
@@ -1449,21 +1464,21 @@
 </Modal>
 
 <!-- Similar Tracks Modal -->
-<Modal bind:open={showSimilar} title="Find Similar">
+<Modal bind:open={showSimilar} title="Find similar">
 	{#snippet children()}
 		{#if similarSource}
 			<p class="text-sm text-[var(--text-secondary)] mb-3">{similarSource.title} - {similarSource.artist}</p>
 		{/if}
 		<div class="flex gap-1 mb-4">
-			<button onclick={() => switchSimilarTab('lastfm')}
+			<button onclick={() => switchSimilarTab('lastfm')} aria-pressed={similarTab === 'lastfm'}
 				class="px-3 py-1 rounded-md text-xs font-medium transition-colors
 					{similarTab === 'lastfm' ? 'bg-[var(--color-accent)] text-[var(--on-fill)]' : 'bg-[var(--surface-container-high)] text-[var(--text-secondary)] hover:text-white'}">
 				Last.fm
 			</button>
-			<button onclick={() => switchSimilarTab('vibe')}
+			<button onclick={() => switchSimilarTab('vibe')} aria-pressed={similarTab === 'vibe'}
 				class="px-3 py-1 rounded-md text-xs font-medium transition-colors
 					{similarTab === 'vibe' ? 'bg-purple-600 text-white' : 'bg-[var(--surface-container-high)] text-[var(--text-secondary)] hover:text-white'}">
-				Vibe Match
+				Sounds alike
 			</button>
 		</div>
 		{#if similarLoading}
@@ -1481,7 +1496,7 @@
 								<span class="text-xs text-[var(--text-muted)] font-mono">{Math.round((t.match || 0) * 100)}%</span>
 							{/if}
 							{#if t.in_library}
-								<Badge variant="success">In Library</Badge>
+								<Badge variant="success">In library</Badge>
 							{:else if similarDownloading.has(`${t.artist}::${t.name}`.toLowerCase())}
 								<Badge variant="info">
 									<span class="inline-block w-1.5 h-1.5 rounded-full bg-current animate-pulse mr-1"></span>
@@ -1489,7 +1504,7 @@
 								</Badge>
 							{:else}
 								<Button variant="success" size="sm" onclick={() => downloadSimilar(t)}>
-									<Download class="w-3 h-3" /> Get
+									<Download class="w-3 h-3" /> Download
 								</Button>
 							{/if}
 						</div>
@@ -1498,7 +1513,7 @@
 			</div>
 		{:else}
 			<p class="text-[var(--text-muted)] text-center py-8 text-sm">
-				{similarTab === 'vibe' ? 'No vibe embeddings. Run audio analysis first.' : 'No similar tracks found.'}
+				{similarTab === 'vibe' ? 'No sound-alike data for this track yet. The Vibe Embeddings task on Schedule makes it.' : 'No similar tracks found.'}
 			</p>
 		{/if}
 	{/snippet}
@@ -1507,13 +1522,11 @@
 		{@const dlCount = similarTracks.filter(t => similarDownloading.has(`${t.artist}::${t.name}`.toLowerCase())).length}
 		<div class="flex items-center justify-between">
 			<span class="text-xs text-[var(--text-muted)]">
-				{similarTracks.length} similar &middot; {similarTracks.filter(t => t.in_library).length} in library
-				{#if dlCount > 0}&middot; {dlCount} downloading{/if}
-				{#if missingCount > 0}&middot; {missingCount} missing{/if}
+				{similarTracks.length} similar, {similarTracks.filter(t => t.in_library).length} in library{#if dlCount > 0}, {dlCount} downloading{/if}{#if missingCount > 0}, {missingCount} missing{/if}
 			</span>
 			{#if missingCount > 0}
 				<Button variant="success" size="sm" onclick={downloadAllMissing}>
-					<Download class="w-3 h-3" /> Get All Missing ({missingCount})
+					<Download class="w-3 h-3" /> Download all missing ({missingCount})
 				</Button>
 			{/if}
 		</div>
@@ -1521,7 +1534,7 @@
 </Modal>
 
 <!-- Remix Discovery Modal -->
-<Modal bind:open={showRemixes} title="Find Remixes">
+<Modal bind:open={showRemixes} title="Find remixes">
 	{#snippet children()}
 		{#if remixSource}
 			<p class="text-xs text-[var(--text-muted)] mb-3">
@@ -1547,7 +1560,7 @@
 							{remix.version_type}
 						</Badge>
 						{#if remix.in_library}
-							<Badge variant="success">In Library</Badge>
+							<Badge variant="success">In library</Badge>
 						{:else if remixDownloadStatus[rkey] === 'downloading'}
 							<Badge variant="info"><Loader2 class="w-3 h-3 animate-spin inline" /> Downloading</Badge>
 						{:else if remixDownloadStatus[rkey] === 'done'}
@@ -1559,7 +1572,7 @@
 									try {
 										await fetch('/api/download/trigger', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ artist: remix.artist, track: remix.name, source: 'remix' }) });
 										remixDownloadStatus[rkey] = 'done';
-									} catch { remixDownloadStatus[rkey] = 'failed'; addToast('Download failed', 'error'); }
+									} catch (e) { remixDownloadStatus[rkey] = 'failed'; addToast(`Couldn't start the download: ${e?.message || 'no answer from the server'}`, 'error'); }
 								}}>
 								<RotateCcw class="w-3 h-3" /> Retry
 							</Button>
@@ -1571,9 +1584,9 @@
 										await fetch('/api/download/trigger', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ artist: remix.artist, track: remix.name, source: 'remix' }) });
 										remixDownloadStatus[rkey] = 'done';
 										addToast(`Downloading ${remix.name}`, 'success');
-									} catch { remixDownloadStatus[rkey] = 'failed'; addToast('Download failed', 'error'); }
+									} catch (e) { remixDownloadStatus[rkey] = 'failed'; addToast(`Couldn't start the download: ${e?.message || 'no answer from the server'}`, 'error'); }
 								}}>
-								<Download class="w-3 h-3" /> Get
+								<Download class="w-3 h-3" /> Download
 							</Button>
 						{/if}
 					</div>
@@ -1585,12 +1598,12 @@
 	{/snippet}
 	{#snippet footer()}
 		<span class="text-xs text-[var(--text-muted)]">
-			{remixes.length} remixes found &middot; {remixes.filter(r => r.in_library).length} in library
+			{remixes.length} remixes found, {remixes.filter(r => r.in_library).length} in library
 		</span>
 	{/snippet}
 </Modal>
 
-<Modal bind:open={showUpgrade} title="Find Upgrade">
+<Modal bind:open={showUpgrade} title="Find upgrade">
 	{#snippet children()}
 		{#if upgradeTrack}
 			<div class="flex items-center gap-3 mb-4 p-3 rounded-lg bg-[var(--surface-base)]">
@@ -1618,13 +1631,13 @@
 		{#if upgradeSearching}
 			<div class="flex items-center justify-center gap-2 py-8">
 				<Loader2 class="w-5 h-5 animate-spin text-[var(--text-muted)]" />
-				<span class="text-sm text-[var(--text-muted)]">Searching Soulseek...</span>
+				<span class="text-sm text-[var(--text-muted)]">Searching Soulseek</span>
 			</div>
 		{:else if upgradeSearchDone && upgradeResults.length}
 			<div class="flex items-center justify-between mb-3">
 				<span class="text-xs text-[var(--text-muted)]">{upgradeResults.length} sources found</span>
 				<Button variant="success" size="sm" onclick={autoDownloadUpgrade}>
-					<Download class="w-3.5 h-3.5" /> Auto (Best)
+					<Download class="w-3.5 h-3.5" /> Download the best
 				</Button>
 			</div>
 			<div class="space-y-1 max-h-80 overflow-y-auto">
@@ -1637,9 +1650,7 @@
 							<p class="text-sm text-[var(--text-primary)] truncate" title={result.filename}>{result.filename?.split(/[/\\]/).pop()}</p>
 							<p class="text-xs text-[var(--text-muted)]">
 								{result.username}
-								{#if result.bit_rate} &middot; {Math.round(result.bit_rate / 1000)}kbps{/if}
-								{#if result.file_size} &middot; {formatSize(result.file_size)}{/if}
-								{#if result.queue_length !== undefined} &middot; Queue: {result.queue_length}{/if}
+								{#if result.bit_rate}, {Math.round(result.bit_rate / 1000)} kbps{/if}{#if result.file_size}, {formatSize(result.file_size)}{/if}{#if result.queue_length !== undefined}, {result.queue_length} in their queue{/if}
 							</p>
 						</div>
 						<Badge variant={ext === 'FLAC' ? 'success' : ext === 'MP3' ? 'warning' : 'default'}>{ext}</Badge>
@@ -1648,11 +1659,11 @@
 						{:else if st?.status === 'done'}
 							<Badge variant="success"><Check class="w-3 h-3 inline" /></Badge>
 						{:else if st?.status === 'failed'}
-							<Button variant="danger" size="sm" onclick={() => downloadUpgrade(result)}>
+							<Button variant="danger" size="sm" onclick={() => downloadUpgrade(result)} aria-label="Try this download again" title="Try again">
 								<RotateCcw class="w-3 h-3" />
 							</Button>
 						{:else}
-							<Button variant="ghost" size="sm" onclick={() => downloadUpgrade(result)}>
+							<Button variant="ghost" size="sm" onclick={() => downloadUpgrade(result)} aria-label="Download this file" title="Download">
 								<Download class="w-3.5 h-3.5" />
 							</Button>
 						{/if}
@@ -1660,7 +1671,7 @@
 				{/each}
 			</div>
 		{:else if upgradeSearchDone}
-			<EmptyState title="No sources found" description="No Soulseek peers have this track available right now">
+			<EmptyState title="No sources found" description="No Soulseek users are sharing this track right now.">
 				{#snippet icon()}<Download class="w-12 h-12" />{/snippet}
 			</EmptyState>
 		{/if}
@@ -1672,7 +1683,7 @@
 			</span>
 			{#if upgradeSearchDone}
 				<Button variant="ghost" size="sm" onclick={() => searchUpgrade(upgradeTrack)}>
-					<RotateCcw class="w-3 h-3" /> Re-search
+					<RotateCcw class="w-3 h-3" /> Search again
 				</Button>
 			{/if}
 		</div>

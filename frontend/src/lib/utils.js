@@ -73,7 +73,7 @@ export function realVersion(v) {
 	return typeof v === 'string' && /^\d+\.\d+/.test(v) ? v : null;
 }
 
-export const inputClass = 'w-full bg-[var(--bg-primary)] border border-[var(--control-edge)] rounded-md px-3 py-1.5 text-base md:text-sm text-[var(--text-body)] placeholder-[var(--text-disabled)] focus:outline-none focus:ring-1 focus:border-[var(--color-accent)]/50 focus:ring-[var(--color-accent)]/20';
+export const inputClass = 'w-full bg-[var(--bg-primary)] border border-[var(--control-edge)] rounded-md px-3 py-1.5 text-base md:text-sm text-[var(--text-body)] placeholder-[var(--text-disabled)] focus:border-[var(--s1)]';
 
 export function formatRelativeTime(iso) {
 	if (!iso) return '';
@@ -138,4 +138,66 @@ export function formatCountdown(iso) {
 		lead = m >= 5 && h < 6 ? `In ${h} h ${m} min` : `In ${Math.round(mins / 60)} h`;
 	} else lead = `In ${Math.round(mins / 1440)} days`;
 	return `${lead} · ${formatWhen(iso)}`;
+}
+
+/**
+ * Names for background job types. Scheduled tasks use the Schedule page's task names (the
+ * server's TASK_LABELS); the rest are sentence case. Unknown types fall back to their key with
+ * every underscore turned into a space and the first letter capitalised.
+ */
+const JOB_TYPE_LABELS = {
+	library_scan: 'Library Scan',
+	enrichment: 'Metadata Enrichment',
+	lastfm_top_tracks: 'Top Charts Sync',
+	discover_similar: 'Similar Track Discovery',
+	discover_artists: 'Similar Artist Discovery',
+	lastfm_sync: 'Last.fm Love Sync',
+	playlist_weekly_top: 'Weekly Top Playlist',
+	playlist_weekly_discover: 'Weekly Discovery Mix',
+	playlist_favorites: 'Favorites Playlist',
+	playlist_unfavorites: 'Non-Favorites Playlist',
+	audio_analysis: 'Audio Analysis',
+	vibe_embeddings: 'Vibe Embeddings',
+	recommendation_refresh: 'Music Discovery AI',
+	upgrade_scan: 'Quality Upgrade Scan',
+	remix_discovery: 'Remix Discovery',
+	download_cleanup: 'Download Cleanup',
+	job_cleanup: 'Job History Cleanup',
+	lyrics_fetch: 'Lyrics Fetch',
+	download: 'Download',
+	bulk_download: 'Bulk download',
+	upgrade: 'Quality upgrade',
+};
+
+export function jobTypeLabel(type) {
+	if (!type) return 'Job';
+	if (JOB_TYPE_LABELS[type]) return JOB_TYPE_LABELS[type];
+	const s = String(type).replace(/_/g, ' ');
+	return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+/**
+ * Soulseek's state in one set of words: "Not set up", "Connecting", "Connected", "Disconnected".
+ * Takes the `soulseek` block of /api/download/status or /api/download/soulseek-stats.
+ */
+export function soulseekState(s) {
+	if (!s) return 'Not set up';
+	if (s.connected) return 'Connected';
+	if (s.reconnecting) return 'Connecting';
+	if (!s.username && !s.disconnected_since) return 'Not set up';
+	return 'Disconnected';
+}
+
+/**
+ * A service health check ({status, message} from /api/config/health) in words: "Working",
+ * "Not set up", "Off", "Error", or the check's own message for other warnings.
+ */
+export function healthStatusLabel(status, message = '') {
+	const m = String(message || '').toLowerCase();
+	if (status === 'ok') return 'Working';
+	if (m.includes('not configured')) return 'Not set up';
+	if (m.includes('disabled')) return 'Off';
+	if (status === 'error') return 'Error';
+	if (status === 'warning') return message || 'Needs a look';
+	return status ? jobTypeLabel(status) : 'Unknown';
 }

@@ -112,14 +112,14 @@ describe('resolveStage — live stages', () => {
 			job: job('searching', { tracks: { stage_since: iso(19_000), search: { query_index: 2, query_total: 4, query: 'michael crawford all i ask of you', files_seen: 14, kept: 0 } } }),
 			expect: {
 				stage: 'searching', word: 'Searching', colour: 'indigo',
-				detail: 'query 2 of 4 “michael crawford all i ask of you” · 14 files seen, 0 kept',
-				big: 'query 2 of 4 · 19 s', small: 'then 2 more queries',
+				detail: 'query 2 of 4 “michael crawford all i ask of you”, 14 files seen, 0 kept',
+				big: 'query 2 of 4, 19 s', small: 'then 2 more queries',
 			},
 		},
 		{
 			name: 'searching from a WS payload (no query text)',
 			job: { ...job(null), stage: 'searching', stage_since: iso(5_000), search: { query_index: 4, query_total: 4, files_seen: 3, kept: 1 } },
-			expect: { stage: 'searching', detail: 'query 4 of 4 · 3 files seen, 1 kept', small: 'last query' },
+			expect: { stage: 'searching', detail: 'query 4 of 4, 3 files seen, 1 kept', small: 'last query' },
 		},
 		{
 			name: 'peer_lock',
@@ -154,7 +154,7 @@ describe('resolveStage — live stages', () => {
 				speed: 2.4 * 1048576, eta_seconds: 11, last_progress_at: epoch(500), state_since: epoch(20_000),
 			},
 			ctx: { medianSpeed: 2 * 1048576 },
-			expect: { stage: 'transferring', word: 'Transferring', colour: 'sky', detail: '25.7 of 41.5 MB', big: '62 % · 2.4 MB/s · 11 s left', small: 'attempt 1 of 2', progress: 62, amber: false },
+			expect: { stage: 'transferring', word: 'Transferring', colour: 'sky', detail: '25.7 of 41.5 MB', big: '62 %, 2.4 MB/s, 11 s left', small: 'attempt 1 of 2', progress: 62, amber: false },
 		},
 		{
 			name: 'importing',
@@ -197,8 +197,8 @@ describe('resolveStage — live stages', () => {
 			state: 'transferring', username: 'forgottenfrequencies', total_bytes: 38.1 * 1048576, received_bytes: 3.0 * 1048576,
 			speed: 310 * 1024, eta_seconds: 113, last_progress_at: epoch(200), state_since: epoch(10_000),
 		}, LIMITS, NOW, { medianSpeed: 4 * 1048576 });
-		expect(s.detail).toBe('3.0 of 38.1 MB · slow');
-		expect(s.big).toBe('7 % · 310 KB/s · 1 m 53 s left');
+		expect(s.detail).toBe('3.0 of 38.1 MB, slow');
+		expect(s.big).toBe('7 %, 310 KB/s, 1 m 53 s left');
 		expect(s.amber).toBe(false);
 	});
 
@@ -271,12 +271,12 @@ describe('failureSentence', () => {
 			message: 'No results for Eddie Valero - Motion After Family',
 			search: { queries: [{}, {}, {}, {}, {}], album_query: null, files_seen: 11, kept: 0, rejected: { title: 9, duration: 2, size: 0 } },
 		}, { failure_class: 'not_found' });
-		expect(failureSentence(j)).toBe('5 queries, 0 files kept · 11 seen, 9 wrong title, 2 wrong length');
+		expect(failureSentence(j)).toBe('5 queries, 0 files kept (11 seen, 9 wrong title, 2 wrong length)');
 	});
 
 	it('not_found with the album query and nothing seen', () => {
 		const withAlbum = failed({ message: 'No results for X - Y', search: { queries: [{}, {}, {}, {}], album_query: 'x album', files_seen: 42, kept: 0, rejected: { title: 42 } } }, { failure_class: 'not_found' });
-		expect(failureSentence(withAlbum)).toBe('4 queries + album query, 0 files kept · 42 seen, 42 wrong title');
+		expect(failureSentence(withAlbum)).toBe('4 queries + album query, 0 files kept (42 seen, 42 wrong title)');
 		const none = failed({ message: 'No results for X - Y', search: { queries: [{}], files_seen: 0, kept: 0 } }, { failure_class: 'not_found' });
 		expect(failureSentence(none)).toBe('1 query, no files found');
 	});
@@ -295,7 +295,7 @@ describe('failureSentence', () => {
 			],
 		}, { failure_class: 'peer' });
 		expect(failureSentence(j)).toBe(
-			"3 peers: DJ-Promo queued us at place 7, then nothing for 120 s · DJ's Private Club refused “Too many files” · musicmasterrdjpool never answered in 120 s",
+			"3 peers: DJ-Promo queued us at place 7, then nothing for 120 s; DJ's Private Club refused “Too many files”; musicmasterrdjpool never answered in 120 s",
 		);
 	});
 
@@ -310,7 +310,7 @@ describe('failureSentence', () => {
 	it('peer: legacy row with only failed_sources', () => {
 		const j = failed({ message: 'All 2 parallel sources failed', last_error: 'No data received', failed_sources: ['a', 'b'] });
 		expect(failureClass(j)).toBe('peer');
-		expect(failureSentence(j)).toBe('2 peers failed · last: b connected but sent no data');
+		expect(failureSentence(j)).toBe('2 peers failed; last: b connected but sent no data');
 	});
 
 	it('rejected', () => {
@@ -322,7 +322,7 @@ describe('failureSentence', () => {
 			],
 		}, { failure_class: 'rejected' });
 		expect(failureSentence(withPeers)).toBe(
-			"2 peers: kfs86's file was not imported (different song) · dblbbr's file was empty, truncated or unreadable",
+			"2 peers: kfs86's file was not imported (different song); dblbbr's file was empty, truncated or unreadable",
 		);
 		const single = failed({ message: 'Not imported: not better than the library copy', username: 'x' });
 		expect(failureClass(single)).toBe('rejected');
@@ -350,9 +350,9 @@ describe('failureSentence', () => {
 	it('infra', () => {
 		const restart = failed({ message: 'Interrupted by restart' });
 		expect(failureClass(restart)).toBe('infra');
-		expect(failureSentence(restart)).toBe(`Zonik restarted at ${clockTime(restart.finished_at)} and ended it mid-flight · not the track's fault`);
+		expect(failureSentence(restart)).toBe(`Zonik restarted at ${clockTime(restart.finished_at)} and ended it mid-flight, not the track's fault`);
 		const outage = failed({ message: 'Soulseek server not connected — try again later' }, { failure_class: 'infra' });
-		expect(failureSentence(outage)).toBe(`Soulseek was not connected at ${clockTime(outage.finished_at)} · not the track's fault`);
+		expect(failureSentence(outage)).toBe(`Soulseek was not connected at ${clockTime(outage.finished_at)}, not the track's fault`);
 		const internal = failed({ message: 'Internal error: database is locked' });
 		expect(failureSentence(internal)).toContain('internal error');
 		expect(failureSentence(internal)).toContain('database is locked');
@@ -400,7 +400,7 @@ describe('doneOutcome', () => {
 	const done = (extra = {}) => ({ status: 'completed', card: 'dl:similar', result: JSON.stringify({ track_id: 't' }), ...extra });
 	it('new', () => expect(doneOutcome(done())).toEqual({ kind: 'new', label: 'New', badgeVariant: 'success' }));
 	it('already had', () => {
-		expect(doneOutcome(done({ already_in_library: true }))).toEqual({ kind: 'already_had', label: 'Already had · file discarded', badgeVariant: 'default' });
+		expect(doneOutcome(done({ already_in_library: true }))).toEqual({ kind: 'already_had', label: 'Already had, file discarded', badgeVariant: 'default' });
 		expect(doneOutcome(done({ result: JSON.stringify({ already_in_library: true }) })).kind).toBe('already_had');
 		expect(doneOutcome(done({ outcome: 'already_had' })).kind).toBe('already_had');
 	});
@@ -409,7 +409,7 @@ describe('doneOutcome', () => {
 			card: 'dl:upgrade', outcome: 'replaced',
 			upgrade: { original_format: 'mp3', original_bitrate: 320, upgraded_format: 'flac', upgraded_bitrate: 1002, status: 'completed' },
 		});
-		expect(doneOutcome(j)).toEqual({ kind: 'replaced', label: 'Replaced · MP3 320 → FLAC', badgeVariant: 'info' });
+		expect(doneOutcome(j)).toEqual({ kind: 'replaced', label: 'Replaced: MP3 320 → FLAC', badgeVariant: 'info' });
 	});
 	it('replaced from the card alone', () => {
 		expect(doneOutcome(done({ card: 'dl:upgrade' }))).toEqual({ kind: 'replaced', label: 'Replaced', badgeVariant: 'info' });
@@ -432,7 +432,7 @@ describe('nextSentence', () => {
 		['overdue', { kind: 'retry', at: at(-60_000) }, { text: 'retries with the next run', tone: 'default' }],
 		['retry without time', { kind: 'retry', at: null }, { text: 'retries on its own', tone: 'default' }],
 		['scans', { kind: 'scans', attempts: 2, max_attempts: 3 }, { text: '2 of 3 scans', tone: 'default' }],
-		['scans exhausted', { kind: 'scans', attempts: 3, max_attempts: 3 }, { text: '3 of 3 scans · upgrade retired', tone: 'rose' }],
+		['scans exhausted', { kind: 'scans', attempts: 3, max_attempts: 3 }, { text: '3 of 3 scans, upgrade retired', tone: 'rose' }],
 	])('%s', (_name, next, out) => expect(nextSentence(f(next), NOW)).toEqual(out));
 
 	it('is empty for non-failed jobs', () => expect(nextSentence({ status: 'completed' }, NOW).text).toBe(''));
@@ -463,9 +463,9 @@ describe('group copy (R2)', () => {
 		expect(stageGroupReason('searching', {})).toBe('up to 4 queries, then an album query');
 		expect(stageGroupReason('waiting_slot', { limits: L })).toBe('file picked, both slots busy');
 		expect(stageGroupReason('waiting_slot', { limits: { transfer_slots: 3 } })).toBe('file picked, all 3 slots busy');
-		expect(stageGroupReason('queue_search', { limits: L })).toBe('pacer allows 6 searches a minute, 8 s apart');
+		expect(stageGroupReason('queue_search', { limits: L })).toBe('search pacing allows 6 searches a minute, 8 s apart');
 		expect(stageGroupReason('queue_search', { limits: { searches_per_minute: 10, search_min_interval_s: 4.5 } }))
-			.toBe('pacer allows 10 searches a minute, 4.5 s apart');
+			.toBe('search pacing allows 10 searches a minute, 4.5 s apart');
 		expect(stageGroupReason('backlog', { batchKind: 'playlist' })).toBe('the import hands tracks over 4 at a time');
 		expect(stageGroupReason('backlog', { batchKind: 'scheduled', handover: 2 })).toBe('the run hands tracks over 2 at a time');
 		expect(stageGroupReason('nope')).toBe('');
@@ -475,7 +475,7 @@ describe('group copy (R2)', () => {
 		expect(classSentence('not_found')).toMatch(/^a normal outcome/);
 		expect(classSentence('peer')).toBe('a file was found, every peer that had it failed');
 		expect(classSentence('cancelled')).toBe(classSentence('infra'));
-		expect(classSentence('orphan', { incidentNote: 'x' })).toBe('cancelled, restart or outage · not counted against the track · x');
+		expect(classSentence('orphan', { incidentNote: 'x' })).toBe('cancelled, restart or outage; not counted against the track; x');
 		expect(classSentence('weird')).toBe('');
 		for (const c of ['not_found', 'no_better', 'rejected', 'peer', 'cancelled', 'infra', 'orphan']) {
 			expect(CLASS_COPY[c].name).toBeTruthy();

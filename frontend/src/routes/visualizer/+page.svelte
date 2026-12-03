@@ -69,7 +69,7 @@
 		try {
 			[shaders, cfg] = await Promise.all([loadTvShaders(), api.getTvVisualizerConfig()]);
 		} catch (e) {
-			loadError = e.message;
+			loadError = `Couldn't load the visualizer: ${e.message || 'no answer from the server'}`;
 			return;
 		}
 		try {
@@ -89,7 +89,7 @@
 			cfg = await api.putTvVisualizerConfig({ config: patch, updated_by: 'web' });
 			savedAt = Date.now();
 		} catch (e) {
-			loadError = `Could not save: ${e.message}`;
+			loadError = `Couldn't save the settings: ${e.message || 'no answer from the server'}`;
 		} finally {
 			saving = false;
 		}
@@ -189,7 +189,7 @@
 
 <PageHeader
 	title="TV Visualizer"
-	subtitle={shaders ? `${onCount} of ${effects.length} effects on · settings shared with every TV` : 'Google TV app'}
+	subtitle={shaders ? `${onCount} of ${effects.length} effects on; the settings apply to every TV` : 'Google TV app'}
 	icon={Tv}
 	color={COLOR}
 />
@@ -206,7 +206,7 @@
 			<h2 class="text-sm font-semibold text-[var(--text-primary)]">Settings</h2>
 			<p class="text-xs text-[var(--text-muted)] flex items-center gap-1.5 whitespace-nowrap">
 				{#if saving}<Loader2 class="w-3 h-3 animate-spin" />Saving…
-				{:else if savedAt}<Check class="w-3 h-3 text-[var(--color-success)]" />Saved · open TVs apply it within a second
+				{:else if savedAt}<Check class="w-3 h-3 text-[var(--color-success)]" />Saved. Open TVs apply it within a second
 				{:else if cfg.updated_at}Last changed {fmtAgo(cfg.updated_at)} from {cfg.updated_by === 'web' ? 'the web' : cfg.updated_by}
 				{:else}Using the app's defaults{/if}
 			</p>
@@ -297,7 +297,7 @@
 				{@const st = stats?.effects[e.id]}
 				{@const isOn = !off.has(e.id)}
 				<div class="bg-[var(--surface-container)] rounded-xl overflow-hidden ghost-border transition-all {isOn ? 'hover:bg-[var(--surface-container-high)]' : 'opacity-45'}">
-					<button class="block w-full aspect-video bg-black relative group" onclick={() => (enlarged = e)} title="Show larger">
+					<button class="block w-full aspect-video bg-black relative group" onclick={() => (enlarged = e)} title="Show larger" aria-label="Show {e.label} larger">
 						<canvas width="320" height="180" class="w-full h-full block" use:preview={e.id}></canvas>
 						{#if st?.fps != null}
 							<span class="absolute top-1.5 right-1.5 text-[11px] font-mono font-semibold px-1.5 py-0.5 rounded bg-black/70 backdrop-blur-sm {st.fps < LOW_FPS ? 'text-red-400' : 'text-emerald-400'}">
@@ -312,8 +312,7 @@
 						</div>
 						<p class="text-[11px] text-[var(--text-muted)] mt-0.5 truncate font-mono">
 							{#if st}
-								{fmtDuration(st.seconds)} · {st.shows}×
-								{#if st.kicks_per_min != null}· {Math.round(st.kicks_per_min)} bpm{/if}
+								{fmtDuration(st.seconds)}, shown {st.shows}×{#if st.kicks_per_min != null}, {Math.round(st.kicks_per_min)} bpm{/if}
 							{:else}
 								<span class="font-sans">Not shown yet</span>
 							{/if}
@@ -329,7 +328,7 @@
 	<Modal title={enlarged.label} maxWidth="max-w-5xl" onclose={() => (enlarged = null)}>
 		<canvas width="960" height="540" class="w-full aspect-video block bg-black rounded" use:preview={enlarged.id}></canvas>
 		<p class="text-xs text-[var(--text-muted)] mt-2">
-			{enlarged.group}{enlarged.floats ? ' · floats around the screen' : ''}{enlarged.framesCover ? ' · frames the album cover' : ''}{enlarged.feedback ? ' · draws on its previous frame' : ''}.
+			{enlarged.group}{enlarged.floats ? ', floats around the screen' : ''}{enlarged.framesCover ? ', frames the album cover' : ''}{enlarged.feedback ? ', draws on its previous frame' : ''}.
 			Simulated 120 bpm beat and a stand-in cover; on the TV it follows the music and the album art.
 		</p>
 	</Modal>

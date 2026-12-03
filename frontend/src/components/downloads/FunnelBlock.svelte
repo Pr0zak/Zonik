@@ -41,7 +41,7 @@
 			<p class="mb-1">
 				Query {live.query_index} of {live.query_total || '?'}{#if live.query}
 					&nbsp;<q class="text-[var(--text-body)]">{live.query}</q>{/if}
-				· {live.files_seen || 0} files seen, {live.kept || 0} kept so far
+				: {live.files_seen || 0} files seen, {live.kept || 0} kept so far
 			</p>
 		{/if}
 

@@ -38,7 +38,7 @@
 			else await login(username.trim(), password);
 			await goto(target, { replaceState: true });
 		} catch (err) {
-			error = err.message || 'Sign in failed';
+			error = err.message || "Couldn't sign in: no answer from the server";
 			password = '';
 		} finally {
 			busy = false;
@@ -53,7 +53,7 @@
 		<div class="text-center mb-8">
 			<img src="/favicon.svg" alt="" class="w-12 h-12 rounded-xl mx-auto mb-4" />
 			<h1 class="text-3xl font-bold tracking-editorial"><span class="bg-gradient-primary bg-clip-text text-transparent">Z</span><span class="text-[var(--text-primary)]">ONIK</span></h1>
-			<p class="text-[11px] font-mono text-[var(--text-disabled)] mt-1">Music Backend</p>
+			<p class="text-[11px] font-mono text-[var(--text-disabled)] mt-1">Music server</p>
 		</div>
 
 		{#if !$authStatus}
