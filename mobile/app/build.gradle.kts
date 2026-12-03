@@ -16,8 +16,8 @@ android {
         applicationId = "com.zonik.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 305
-        versionName = "1.76.0"
+        versionCode = 306
+        versionName = "1.77.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

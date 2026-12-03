@@ -466,3 +466,38 @@ data class NowPlayingEntry(
     val playerId: Int? = null,
     val playerName: String? = null
 )
+
+// --- getArtistInfo2: biography (Wikipedia summary + attribution line), image, similar artists ---
+@Serializable
+data class ArtistInfo2Response(
+    @SerialName("subsonic-response")
+    val response: ArtistInfo2Envelope
+)
+
+@Serializable
+data class ArtistInfo2Envelope(
+    val status: String,
+    val version: String,
+    val artistInfo2: SubsonicArtistInfo? = null
+)
+
+@Serializable
+data class SubsonicArtistInfo(
+    val biography: String? = null,
+    val largeImageUrl: String? = null,
+    val similarArtist: List<SubsonicArtist> = emptyList()
+)
+
+// --- getTopSongs: an artist's songs by play count ---
+@Serializable
+data class TopSongsResponse(
+    @SerialName("subsonic-response")
+    val response: TopSongsEnvelope
+)
+
+@Serializable
+data class TopSongsEnvelope(
+    val status: String,
+    val version: String,
+    val topSongs: RandomSongsData? = null
+)

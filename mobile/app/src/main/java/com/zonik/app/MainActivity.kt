@@ -71,6 +71,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.asStateFlow
 import com.zonik.app.data.api.UpdateChecker
 import com.zonik.app.data.api.AppUpdate
@@ -93,6 +95,12 @@ class MainViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, null as Boolean?)
 
     val syncState = syncManager.syncState
+
+    /** The loaded song's id, for marking it in every list (LocalNowPlayingId). */
+    val nowPlayingId: StateFlow<String?> = playbackManager.currentTrack
+        .map { it?.id }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     // Emits when playTracks is called (for auto-showing Now Playing immediately)
     val playbackStarted: Flow<Unit> = playbackManager.playbackRequested
@@ -263,6 +271,10 @@ fun ZonikApp(
                 .fillMaxSize()
                 .then(if (showNowPlaying && !isTvDevice) Modifier.clearAndSetSemantics {} else Modifier)
         ) {
+        val nowPlayingId by viewModel.nowPlayingId.collectAsState()
+        androidx.compose.runtime.CompositionLocalProvider(
+            com.zonik.app.ui.components.LocalNowPlayingId provides nowPlayingId
+        ) {
         NavHost(
             navController = rootNavController,
             startDestination = startDestination
@@ -301,6 +313,9 @@ fun ZonikApp(
                     onNavigateBack = { rootNavController.popBackStack() },
                     onNavigateToArtist = { artistId ->
                         rootNavController.navigate(Screen.ArtistDetail.createRoute(artistId))
+                    },
+                    onNavigateToAlbum = { albumId ->
+                        rootNavController.navigate(Screen.AlbumDetail.createRoute(albumId))
                     }
                 )
             }
@@ -312,6 +327,9 @@ fun ZonikApp(
                     onNavigateBack = { rootNavController.popBackStack() },
                     onNavigateToAlbum = { albumId ->
                         rootNavController.navigate(Screen.AlbumDetail.createRoute(albumId))
+                    },
+                    onNavigateToArtist = { artistId ->
+                        rootNavController.navigate(Screen.ArtistDetail.createRoute(artistId))
                     }
                 )
             }
@@ -329,6 +347,7 @@ fun ZonikApp(
                     onBack = { rootNavController.popBackStack() }
                 )
             }
+        }
         }
         }
 
@@ -564,7 +583,8 @@ fun MainScreen(
                 onNavigateToLibraryFavorites = { goToLibrary(LibraryTab.FAVORITES) },
                 onNavigateToAlbum = { albumId ->
                     rootNavController.navigate(Screen.AlbumDetail.createRoute(albumId))
-                }
+                },
+                onNavigateToLibraryAlbums = { goToLibrary(LibraryTab.ALBUMS) }
             )
             1 -> LibraryScreen(
                 onNavigateToAlbum = { albumId ->

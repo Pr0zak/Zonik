@@ -1,5 +1,8 @@
 package com.zonik.app.ui.screens.library
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -369,16 +372,59 @@ fun LibraryScreen(
     val albumSortAsc by viewModel.albumSortAsc.collectAsStateWithLifecycle()
 
     val isAdmin by viewModel.isAdmin.collectAsStateWithLifecycle()
-    val tabs = remember(isAdmin) { LibraryTab.entries.filter { isAdmin || it != LibraryTab.FLAGGED } }
+    // Four tabs fit the screen; Favorites, Genre, Offline and Flagged are chips that narrow the
+    // open tab instead of four more tabs scrolled out of sight.
+    val tabs = remember { listOf(LibraryTab.TRACKS, LibraryTab.ALBUMS, LibraryTab.ARTISTS, LibraryTab.PLAYLISTS) }
     var selectedTabName by rememberSaveable { mutableStateOf(LibraryTab.TRACKS.name) }
     val selectedTab = tabs.indexOfFirst { it.name == selectedTabName }.coerceAtLeast(0)
+    val tab = tabs[selectedTab]
+
+    var favOnly by rememberSaveable { mutableStateOf(false) }
+    var losslessOnly by rememberSaveable { mutableStateOf(false) }
+    var offlineOnly by rememberSaveable { mutableStateOf(false) }
+    var flaggedOnly by rememberSaveable { mutableStateOf(false) }
+    var genre by rememberSaveable { mutableStateOf<String?>(null) }
+    if (!isAdmin && flaggedOnly) flaggedOnly = false
 
     LaunchedEffect(requestedTab) {
         if (requestedTab != null) {
-            selectedTabName = requestedTab.name
+            when (requestedTab) {
+                LibraryTab.FAVORITES -> { selectedTabName = LibraryTab.TRACKS.name; favOnly = true; offlineOnly = false; flaggedOnly = false }
+                LibraryTab.OFFLINE -> { selectedTabName = LibraryTab.TRACKS.name; offlineOnly = true; favOnly = false; flaggedOnly = false }
+                LibraryTab.FLAGGED -> { selectedTabName = LibraryTab.TRACKS.name; flaggedOnly = isAdmin; favOnly = false; offlineOnly = false }
+                LibraryTab.GENRES -> selectedTabName = LibraryTab.TRACKS.name
+                else -> selectedTabName = requestedTab.name
+            }
             onTabConsumed()
         }
     }
+
+    // Tracks: one source (all, favorites, offline or flagged), then the lossless and genre filters.
+    val trackSource = when {
+        flaggedOnly -> flaggedTracks
+        offlineOnly -> offlineTracks
+        favOnly -> favorites
+        else -> tracks
+    }
+    val filteredTracks = remember(trackSource, losslessOnly, genre) {
+        trackSource.filter { t ->
+            (!losslessOnly || com.zonik.app.ui.components.isLossless(t.suffix)) &&
+                (genre == null || t.genre.equals(genre, ignoreCase = true))
+        }
+    }
+    val filteredRecent = remember(filteredTracks, tracksRecentFirst) {
+        if (trackSource === tracks && !losslessOnly && genre == null) tracksRecentFirst
+        else {
+            val ids = filteredTracks.mapTo(HashSet()) { it.id }
+            val recent = tracksRecentFirst.filter { it.id in ids }
+            val seen = recent.mapTo(HashSet()) { it.id }
+            recent + filteredTracks.filter { it.id !in seen }
+        }
+    }
+    val filteredAlbums = remember(albums, favOnly, genre) {
+        albums.filter { a -> (!favOnly || a.starred) && (genre == null || a.genre.equals(genre, ignoreCase = true)) }
+    }
+    val tracksSourceLabel = when { flaggedOnly -> "Flagged"; offlineOnly -> "Offline"; favOnly -> "Favorites"; else -> "Tracks" }
 
     com.zonik.app.ui.theme.WithNeutralScheme {
     Column(
@@ -404,14 +450,32 @@ fun LibraryScreen(
             com.zonik.app.ui.components.SyncStatusAction(syncState = syncState, onSync = viewModel::syncNow)
         }
 
-            ScrollableTabRow(selectedTabIndex = selectedTab, edgePadding = 0.dp) {
-                tabs.forEachIndexed { index, tab ->
+            TabRow(selectedTabIndex = selectedTab) {
+                tabs.forEachIndexed { index, t ->
                     Tab(
                         selected = selectedTab == index,
-                        onClick = { selectedTabName = tab.name },
-                        text = { Text(tab.label) }
+                        onClick = { selectedTabName = t.name },
+                        text = { Text(t.label, maxLines = 1) }
                     )
                 }
+            }
+
+            if (tab == LibraryTab.TRACKS || tab == LibraryTab.ALBUMS) {
+                LibraryChips(
+                    tab = tab,
+                    isAdmin = isAdmin,
+                    favOnly = favOnly,
+                    losslessOnly = losslessOnly,
+                    offlineOnly = offlineOnly,
+                    flaggedOnly = flaggedOnly,
+                    genre = genre,
+                    genres = genres,
+                    onFav = { favOnly = it; if (it) { offlineOnly = false; flaggedOnly = false } },
+                    onLossless = { losslessOnly = it },
+                    onOffline = { offlineOnly = it; if (it) { favOnly = false; flaggedOnly = false } },
+                    onFlagged = { flaggedOnly = it; if (it) { favOnly = false; offlineOnly = false } },
+                    onGenre = { genre = it },
+                )
             }
 
             // The pull starts a background sync and springs back; the top bar shows its progress.
@@ -420,43 +484,19 @@ fun LibraryScreen(
                 onRefresh = viewModel::syncNow,
                 modifier = Modifier.fillMaxSize()
             ) {
-                when (tabs[selectedTab]) {
+                when (tab) {
                     LibraryTab.ARTISTS -> ArtistsTab(
                         artists = artists,
                         onArtistClick = onNavigateToArtist
                     )
-                    LibraryTab.ALBUMS -> AlbumsTab(
-                        albums = albums,
+                    LibraryTab.ALBUMS -> if (filteredAlbums.isEmpty() && (favOnly || genre != null))
+                        EmptyState(message = "No albums match these filters")
+                    else AlbumsTab(
+                        albums = filteredAlbums,
                         onAlbumClick = onNavigateToAlbum,
                         albumSort = albumSort,
                         albumSortAsc = albumSortAsc,
                         onSetSort = viewModel::setAlbumSort
-                    )
-                    LibraryTab.TRACKS -> TracksTab(
-                        tracks = tracks,
-                        tracksRecentFirst = tracksRecentFirst,
-                        trackSort = trackSort,
-                        trackSortAsc = trackSortAsc,
-                        onSetSort = viewModel::setTrackSort,
-                        onPlayAll = viewModel::playAllTracks,
-                        onShuffleAll = viewModel::shuffleAllTracks,
-                        onPlay = { list, index -> viewModel.playFrom(list, index, "Tracks") },
-                        onPlayNext = viewModel::playNext,
-                        onAddToQueue = viewModel::addToQueue,
-                        onStartRadio = viewModel::startRadio,
-                        onToggleMarkForDeletion = if (isAdmin) viewModel::toggleMarkForDeletion else null
-                    )
-                    LibraryTab.FAVORITES -> if (favoritesError != null && favorites.isEmpty()) LoadError(
-                        what = "favorites", reason = favoritesError!!, onRetry = viewModel::loadFavorites
-                    ) else FavoritesTab(
-                        favorites = favorites,
-                        isLoading = isLoadingFavorites,
-                        viewModel = viewModel
-                    )
-                    LibraryTab.GENRES -> GenresTab(
-                        genres = genres,
-                        isLoading = isLoadingGenres,
-                        onPlayGenre = viewModel::playGenre
                     )
                     LibraryTab.PLAYLISTS -> if (playlistsError != null && playlists.isEmpty()) LoadError(
                         what = "playlists", reason = playlistsError!!, onRetry = viewModel::loadPlaylists
@@ -466,19 +506,103 @@ fun LibraryScreen(
                         onPlayPlaylist = viewModel::playPlaylist,
                         onOpenPlaylist = onNavigateToPlaylist
                     )
-                    LibraryTab.FLAGGED -> FlaggedTab(
-                        tracks = flaggedTracks,
-                        isDeleting = isDeleting,
-                        deleteResult = deleteResult,
-                        viewModel = viewModel
-                    )
-                    LibraryTab.OFFLINE -> OfflineTab(
-                        tracks = offlineTracks,
-                        viewModel = viewModel
-                    )
+                    else -> when {
+                        favOnly && favoritesError != null && favorites.isEmpty() -> LoadError(
+                            what = "favorites", reason = favoritesError!!, onRetry = viewModel::loadFavorites
+                        )
+                        favOnly && isLoadingFavorites && favorites.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
+                        }
+                        flaggedOnly -> FlaggedTab(
+                            tracks = filteredTracks,
+                            isDeleting = isDeleting,
+                            deleteResult = deleteResult,
+                            viewModel = viewModel
+                        )
+                        filteredTracks.isEmpty() && trackSource !== tracks -> EmptyState(
+                            message = when {
+                                offlineOnly -> "No songs saved offline yet. Turn on offline caching in Settings."
+                                favOnly -> "No favorites yet. Star songs to see them here."
+                                else -> "No songs match these filters"
+                            }
+                        )
+                        else -> TracksTab(
+                            tracks = filteredTracks,
+                            tracksRecentFirst = filteredRecent,
+                            trackSort = trackSort,
+                            trackSortAsc = trackSortAsc,
+                            onSetSort = viewModel::setTrackSort,
+                            onPlayAll = { if (filteredTracks.isNotEmpty()) viewModel.playFrom(filteredTracks, 0, tracksSourceLabel) },
+                            onShuffleAll = { if (filteredTracks.isNotEmpty()) viewModel.playFrom(filteredTracks.shuffled(), 0, tracksSourceLabel) },
+                            onPlay = { list, index -> viewModel.playFrom(list, index, tracksSourceLabel) },
+                            onPlayNext = viewModel::playNext,
+                            onAddToQueue = viewModel::addToQueue,
+                            onStartRadio = viewModel::startRadio,
+                            onToggleMarkForDeletion = if (isAdmin) viewModel::toggleMarkForDeletion else null,
+                            onGoToArtist = onNavigateToArtist,
+                            onGoToAlbum = onNavigateToAlbum,
+                        )
+                    }
                 }
             }
     }
+    }
+}
+
+/** Chips under the tabs: a source (Favorites, Offline, Flagged) and filters (Lossless, Genre). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LibraryChips(
+    tab: LibraryTab,
+    isAdmin: Boolean,
+    favOnly: Boolean,
+    losslessOnly: Boolean,
+    offlineOnly: Boolean,
+    flaggedOnly: Boolean,
+    genre: String?,
+    genres: List<Genre>,
+    onFav: (Boolean) -> Unit,
+    onLossless: (Boolean) -> Unit,
+    onOffline: (Boolean) -> Unit,
+    onFlagged: (Boolean) -> Unit,
+    onGenre: (String?) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        FilterChip(
+            selected = favOnly, onClick = { onFav(!favOnly) }, label = { Text("Favorites") },
+            leadingIcon = { Icon(if (favOnly) Icons.Default.Favorite else Icons.Default.FavoriteBorder, null, Modifier.size(16.dp)) }
+        )
+        if (tab == LibraryTab.TRACKS) {
+            FilterChip(selected = losslessOnly, onClick = { onLossless(!losslessOnly) }, label = { Text("Lossless") })
+        }
+        Box {
+            var open by remember { mutableStateOf(false) }
+            FilterChip(
+                selected = genre != null, onClick = { open = true },
+                label = { Text(genre ?: "Genre", maxLines = 1) },
+                trailingIcon = { Icon(Icons.Default.ArrowDropDown, null, Modifier.size(18.dp)) }
+            )
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                if (genre != null) DropdownMenuItem(text = { Text("All genres") }, onClick = { onGenre(null); open = false })
+                if (genres.isEmpty()) DropdownMenuItem(text = { Text("No genres found") }, onClick = { open = false }, enabled = false)
+                genres.forEach { g ->
+                    DropdownMenuItem(
+                        text = { Text("${g.name}  ·  ${g.songCount}") },
+                        onClick = { onGenre(g.name); open = false }
+                    )
+                }
+            }
+        }
+        if (tab == LibraryTab.TRACKS) {
+            FilterChip(selected = offlineOnly, onClick = { onOffline(!offlineOnly) }, label = { Text("Offline") })
+            if (isAdmin) FilterChip(selected = flaggedOnly, onClick = { onFlagged(!flaggedOnly) }, label = { Text("Flagged") })
+        }
     }
 }
 
@@ -640,58 +764,6 @@ private fun AlbumGridCard(
     }
 }
 
-@Composable
-private fun GenresTab(
-    genres: List<Genre>,
-    isLoading: Boolean,
-    onPlayGenre: (String) -> Unit
-) {
-    if (isLoading) {
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center
-        ) {
-            CircularProgressIndicator()
-        }
-        return
-    }
-
-    if (genres.isEmpty()) {
-        EmptyState(message = "No genres found")
-        return
-    }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(vertical = 8.dp)
-    ) {
-        items(genres, key = { it.name }) { genre ->
-            ListItem(
-                headlineContent = {
-                    Text(
-                        text = genre.name,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                supportingContent = {
-                    Text(
-                        text = "${genre.songCount} song${if (genre.songCount != 1) "s" else ""} · " +
-                            "${genre.albumCount} album${if (genre.albumCount != 1) "s" else ""}"
-                    )
-                },
-                trailingContent = {
-                    Icon(
-                        Icons.Default.PlayArrow,
-                        contentDescription = "Play",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                },
-                modifier = Modifier.clickable { onPlayGenre(genre.name) }
-            )
-        }
-    }
-}
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
@@ -707,7 +779,9 @@ internal fun TracksTab(
     onPlayNext: (Track) -> Unit,
     onAddToQueue: (Track) -> Unit,
     onStartRadio: (Track) -> Unit,
-    onToggleMarkForDeletion: ((Track) -> Unit)? = null
+    onToggleMarkForDeletion: ((Track) -> Unit)? = null,
+    onGoToArtist: ((String) -> Unit)? = null,
+    onGoToAlbum: ((String) -> Unit)? = null,
 ) {
     if (tracks.isEmpty()) {
         EmptyState(message = "No tracks found")
@@ -836,120 +910,18 @@ internal fun TracksTab(
             }
         }
 
+        val actions = com.zonik.app.ui.components.SongActions(
+            onPlayNext = onPlayNext, onAddToQueue = onAddToQueue, onStartRadio = onStartRadio,
+            onGoToArtist = onGoToArtist, onGoToAlbum = onGoToAlbum,
+            onToggleMarkForDeletion = onToggleMarkForDeletion,
+        )
         itemsIndexed(sortedTracks, key = { _, track -> track.id }) { index, track ->
-            var showMenu by remember { mutableStateOf(false) }
-            var showDetails by remember { mutableStateOf(false) }
-            val rowBg = if (index % 2 == 0) rowBgEven else rowBgOdd
-
-            Box {
-                ListItem(
-                    colors = ListItemDefaults.colors(containerColor = rowBg),
-                    headlineContent = {
-                        Text(
-                            text = track.title,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = if (track.markedForDeletion) MaterialTheme.colorScheme.error
-                                    else MaterialTheme.colorScheme.onSurface
-                        )
-                    },
-                    supportingContent = {
-                        Text(
-                            text = "${track.artist} · ${track.album}",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    leadingContent = {
-                        CoverArt(
-                            coverArtId = track.coverArt,
-                            contentDescription = null,
-                            modifier = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp))
-                        )
-                    },
-                    trailingContent = {
-                        Column(horizontalAlignment = Alignment.End) {
-                            val durationLabel = remember(track.duration) { formatDuration(track.duration) }
-                            Text(
-                                text = durationLabel,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            track.suffix?.uppercase()?.let { fmt ->
-                                Surface(
-                                    shape = MaterialTheme.shapes.extraSmall,
-                                    color = MaterialTheme.colorScheme.secondaryContainer,
-                                    modifier = Modifier.padding(top = 2.dp)
-                                ) {
-                                    Text(
-                                        text = fmt,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                                    )
-                                }
-                            }
-                        }
-                    },
-                    modifier = Modifier.combinedClickable(
-                        onClick = { onPlay(sortedTracks, index) },
-                        onLongClick = { showMenu = true }
-                    )
-                )
-
-                DropdownMenu(
-                    expanded = showMenu,
-                    onDismissRequest = { showMenu = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("Play") },
-                        onClick = { showMenu = false; onPlay(sortedTracks, index) },
-                        leadingIcon = { Icon(Icons.Default.PlayArrow, contentDescription = null) }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Play next") },
-                        onClick = { showMenu = false; onPlayNext(track) },
-                        leadingIcon = { Icon(Icons.Default.QueuePlayNext, contentDescription = null) }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Add to queue") },
-                        onClick = { showMenu = false; onAddToQueue(track) },
-                        leadingIcon = { Icon(Icons.Default.AddToQueue, contentDescription = null) }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Start radio") },
-                        onClick = { showMenu = false; onStartRadio(track) },
-                        leadingIcon = { Icon(Icons.Default.Sensors, contentDescription = null) }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Track details") },
-                        onClick = { showMenu = false; showDetails = true },
-                        leadingIcon = { Icon(Icons.Default.Info, contentDescription = null) }
-                    )
-                    if (onToggleMarkForDeletion != null) {
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                if (track.markedForDeletion) "Unmark for deletion" else "Mark for deletion",
-                                color = if (!track.markedForDeletion) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-                            )
-                        },
-                        onClick = { showMenu = false; onToggleMarkForDeletion(track) },
-                        leadingIcon = {
-                            Icon(
-                                if (track.markedForDeletion) Icons.Default.RestoreFromTrash else Icons.Default.DeleteOutline,
-                                contentDescription = null,
-                                tint = if (!track.markedForDeletion) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    )
-                    }
-                }
-
-                if (showDetails) {
-                    TrackDetailsSheet(track = track, onDismiss = { showDetails = false })
-                }
-            }
+            com.zonik.app.ui.components.SongRow(
+                track = track,
+                onClick = { onPlay(sortedTracks, index) },
+                actions = actions,
+                backgroundColor = if (index % 2 == 0) rowBgEven else rowBgOdd,
+            )
         }
 
         item {
@@ -1059,170 +1031,6 @@ internal fun TracksTab(
     } // close Box
 }
 
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun FavoritesTab(
-    favorites: List<Track>,
-    isLoading: Boolean,
-    viewModel: LibraryViewModel
-) {
-    if (isLoading) {
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center
-        ) {
-            CircularProgressIndicator()
-        }
-        return
-    }
-
-    if (favorites.isEmpty()) {
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(
-                    Icons.Default.FavoriteBorder,
-                    contentDescription = null,
-                    modifier = Modifier.size(64.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = "No favorites yet",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Star tracks to see them here",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        return
-    }
-
-    val rowBgEven = Color.White.copy(alpha = 0.03f)
-    val rowBgOdd = Color.Transparent
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(vertical = 4.dp)
-    ) {
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilledTonalButton(
-                    onClick = { viewModel.playAllFavorites() },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Play all")
-                }
-                FilledTonalButton(
-                    onClick = { viewModel.shuffleFavorites() },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Shuffle")
-                }
-            }
-        }
-
-        item {
-            Text(
-                text = "${favorites.size} starred track${if (favorites.size != 1) "s" else ""}",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-            )
-        }
-
-        itemsIndexed(favorites, key = { _, track -> track.id }) { index, track ->
-            var showMenu by remember { mutableStateOf(false) }
-            val rowBg = if (index % 2 == 0) rowBgEven else rowBgOdd
-
-            Box {
-                ListItem(
-                    colors = ListItemDefaults.colors(containerColor = rowBg),
-                    headlineContent = {
-                        Text(
-                            text = track.title,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = if (track.markedForDeletion) MaterialTheme.colorScheme.error
-                                    else MaterialTheme.colorScheme.onSurface
-                        )
-                    },
-                    supportingContent = {
-                        Text(
-                            text = "${track.artist} · ${track.album}",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    leadingContent = {
-                        CoverArt(
-                            coverArtId = track.coverArt,
-                            contentDescription = null,
-                            modifier = Modifier.size(48.dp)
-                        )
-                    },
-                    trailingContent = {
-                        Icon(
-                            Icons.Default.Favorite,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    },
-                    modifier = Modifier.combinedClickable(
-                        onClick = { viewModel.playFrom(favorites, index, "Favorites") },
-                        onLongClick = { showMenu = true }
-                    )
-                )
-
-                DropdownMenu(
-                    expanded = showMenu,
-                    onDismissRequest = { showMenu = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("Play") },
-                        onClick = { showMenu = false; viewModel.playFrom(favorites, index, "Favorites") },
-                        leadingIcon = { Icon(Icons.Default.PlayArrow, contentDescription = null) }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Play next") },
-                        onClick = { showMenu = false; viewModel.playNext(track) },
-                        leadingIcon = { Icon(Icons.Default.QueuePlayNext, contentDescription = null) }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Add to queue") },
-                        onClick = { showMenu = false; viewModel.addToQueue(track) },
-                        leadingIcon = { Icon(Icons.Default.AddToQueue, contentDescription = null) }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Start radio") },
-                        onClick = { showMenu = false; viewModel.startRadio(track) },
-                        leadingIcon = { Icon(Icons.Default.Sensors, contentDescription = null) }
-                    )
-                }
-            }
-        }
-
-        item {
-            Spacer(modifier = Modifier.height(80.dp))
-        }
-    }
-}
 
 @Composable
 private fun PlaylistsTab(
@@ -1481,79 +1289,3 @@ private fun FlaggedTab(
     }
 }
 
-@Composable
-private fun OfflineTab(
-    tracks: List<Track>,
-    viewModel: LibraryViewModel
-) {
-    if (tracks.isEmpty()) {
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(
-                    Icons.Default.CloudDone,
-                    contentDescription = null,
-                    modifier = Modifier.size(64.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = "No offline tracks",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "Enable offline caching in Settings",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        return
-    }
-
-    Column {
-        Text(
-            text = "${tracks.size} tracks available offline",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
-        )
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 80.dp)
-        ) {
-            itemsIndexed(tracks, key = { _, it -> it.id }) { index, track ->
-                ListItem(
-                    headlineContent = {
-                        Text(
-                            text = track.title,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    supportingContent = {
-                        Text(
-                            text = "${track.artist} · ${track.album}",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    },
-                    leadingContent = {
-                        Icon(
-                            Icons.Default.CloudDone,
-                            contentDescription = "Offline",
-                            tint = Color(0xFF4CAF50),
-                            modifier = Modifier.size(24.dp)
-                        )
-                    },
-                    modifier = Modifier.clickable { viewModel.playFrom(tracks, index, "Offline") }
-                )
-            }
-        }
-    }
-}

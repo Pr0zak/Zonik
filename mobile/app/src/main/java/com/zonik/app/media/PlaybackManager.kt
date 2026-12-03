@@ -571,6 +571,78 @@ class PlaybackManager @Inject constructor(
         _queue.value = _queue.value + track
     }
 
+    /** The player's index for the queue entry at [queueIndex]: the same slot when the ids agree,
+     *  otherwise the nearest item with that track id (the mirror can lag the player). */
+    private fun exoIndexOf(queueIndex: Int): Int {
+        val ctrl = controller ?: return -1
+        val id = _queue.value.getOrNull(queueIndex)?.id ?: return -1
+        val count = ctrl.mediaItemCount
+        if (queueIndex < count && bareTrackId(ctrl.getMediaItemAt(queueIndex).mediaId) == id) return queueIndex
+        return (0 until count).filter { bareTrackId(ctrl.getMediaItemAt(it).mediaId) == id }
+            .minByOrNull { kotlin.math.abs(it - queueIndex) } ?: -1
+    }
+
+    /** Queue editing is for the phone's own player; a cast session keeps its queue on the receiver. */
+    val canEditQueue: Boolean get() = !castManager.isCasting.value && controller != null
+
+    /** Moves the queue entry at [from] to [to] (queue indices). */
+    fun moveQueueItem(from: Int, to: Int) {
+        if (from == to || !canEditQueue) return
+        val ctrl = controller ?: return
+        val q = _queue.value
+        if (from !in q.indices || to !in q.indices) return
+        val exoFrom = exoIndexOf(from)
+        val exoTo = exoIndexOf(to)
+        if (exoFrom < 0 || exoTo < 0) return
+        ctrl.moveMediaItem(exoFrom, exoTo)
+        _queue.value = q.toMutableList().apply { add(to, removeAt(from)) }
+        persistPlaybackState()
+    }
+
+    /** Removes the queue entry at [index] and returns it (for Undo). The song playing stays. */
+    fun removeQueueItem(index: Int): Track? {
+        if (!canEditQueue) return null
+        val ctrl = controller ?: return null
+        val q = _queue.value
+        val track = q.getOrNull(index) ?: return null
+        if (track.id == _currentTrack.value?.id) return null
+        val exo = exoIndexOf(index)
+        if (exo < 0 || exo == ctrl.currentMediaItemIndex) return null
+        ctrl.removeMediaItem(exo)
+        _queue.value = q.toMutableList().apply { removeAt(index) }
+        persistPlaybackState()
+        return track
+    }
+
+    /** Puts [track] back at queue [index] (Undo of a remove). */
+    fun insertQueueItem(index: Int, track: Track) {
+        if (!canEditQueue) return
+        val ctrl = controller ?: return
+        val config = getServerConfig() ?: return
+        val q = _queue.value
+        val at = index.coerceIn(0, q.size)
+        val exo = if (at < q.size) exoIndexOf(at).takeIf { it >= 0 } ?: ctrl.mediaItemCount else ctrl.mediaItemCount
+        ctrl.addMediaItem(exo, buildMediaItem(track, config.url, config))
+        _queue.value = q.toMutableList().apply { add(at, track) }
+        persistPlaybackState()
+    }
+
+    /** Clears everything after the song that is playing; returns how many were removed. */
+    fun clearUpNext(): Int {
+        if (!canEditQueue) return 0
+        val ctrl = controller ?: return 0
+        val cur = ctrl.currentMediaItemIndex
+        val count = ctrl.mediaItemCount
+        if (cur < 0 || cur >= count - 1) return 0
+        ctrl.removeMediaItems(cur + 1, count)
+        val q = _queue.value
+        val qCur = q.indexOfFirst { it.id == _currentTrack.value?.id }
+        val removed = if (qCur >= 0) q.size - qCur - 1 else count - cur - 1
+        if (qCur >= 0) _queue.value = q.take(qCur + 1)
+        persistPlaybackState()
+        return removed
+    }
+
     fun togglePlayPause() {
         if (castManager.isCasting.value) {
             castManager.togglePlayPause()

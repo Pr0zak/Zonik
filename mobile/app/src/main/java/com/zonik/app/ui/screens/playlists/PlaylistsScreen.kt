@@ -121,6 +121,19 @@ class PlaylistsViewModel @Inject constructor(
             playbackManager.playTracks(tracks, index)
         }
     }
+
+    val songActions = com.zonik.app.ui.components.SongActions(
+        onPlayNext = playbackManager::playNext,
+        onAddToQueue = playbackManager::addToQueue,
+        onStartRadio = { track ->
+            viewModelScope.launch {
+                try {
+                    val radio = libraryRepository.startRadio(track.id, track.genre, track.artistId)
+                    if (radio.isNotEmpty()) playbackManager.playTracks(radio)
+                } catch (_: Exception) {}
+            }
+        },
+    )
 }
 
 /**
@@ -159,7 +172,8 @@ fun PlaylistDetailRoute(
         onBack = onBack,
         onPlayAll = viewModel::playAll,
         onShuffle = viewModel::shufflePlay,
-        onTrackClick = { index -> viewModel.playTrack(index) }
+        onTrackClick = { index -> viewModel.playTrack(index) },
+        actions = viewModel.songActions
     )
 }
 
@@ -328,7 +342,8 @@ private fun PlaylistDetailScreen(
     onBack: () -> Unit,
     onPlayAll: () -> Unit,
     onShuffle: () -> Unit,
-    onTrackClick: (Int) -> Unit
+    onTrackClick: (Int) -> Unit,
+    actions: com.zonik.app.ui.components.SongActions = com.zonik.app.ui.components.SongActions()
 ) {
     Scaffold(
         topBar = {
@@ -409,12 +424,11 @@ private fun PlaylistDetailScreen(
 
                     // Track list
                     itemsIndexed(tracks, key = { index, track -> "track-$index-${track.id}" }) { index, track ->
-                        val rowBg = if (index % 2 == 0) Color.White.copy(alpha = 0.03f) else Color.Transparent
-                        PlaylistTrackRow(
+                        com.zonik.app.ui.components.SongRow(
                             track = track,
-                            trackNumber = index + 1,
                             onClick = { onTrackClick(index) },
-                            backgroundColor = rowBg
+                            actions = actions,
+                            backgroundColor = if (index % 2 == 0) Color.White.copy(alpha = 0.03f) else Color.Transparent
                         )
                     }
                 }
@@ -423,35 +437,3 @@ private fun PlaylistDetailScreen(
     }
 }
 
-@Composable
-private fun PlaylistTrackRow(track: Track, trackNumber: Int, onClick: () -> Unit, backgroundColor: Color = Color.Transparent) {
-    ListItem(
-        colors = ListItemDefaults.colors(containerColor = backgroundColor),
-        headlineContent = {
-            Text(text = track.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        },
-        supportingContent = {
-            Text(text = track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        },
-        leadingContent = {
-            Box(
-                modifier = Modifier.size(40.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = trackNumber.toString(),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        },
-        trailingContent = {
-            Text(
-                text = formatDuration(track.duration),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        },
-        modifier = Modifier.clickable(onClick = onClick)
-    )
-}

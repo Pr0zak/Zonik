@@ -3,6 +3,8 @@ package com.zonik.app.ui.screens.library
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
+import kotlinx.coroutines.flow.stateIn
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -48,6 +50,7 @@ class AlbumDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val libraryRepository: LibraryRepository,
     private val playbackManager: PlaybackManager,
+    private val offlineCacheManager: com.zonik.app.media.OfflineCacheManager,
     accountManager: com.zonik.app.data.auth.AccountManager,
 ) : ViewModel() {
 
@@ -68,6 +71,29 @@ class AlbumDetailViewModel @Inject constructor(
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
+    /** The artist's other albums, for the "More by" row under the tracks. */
+    private val _moreByArtist = MutableStateFlow<List<Album>>(emptyList())
+    val moreByArtist: StateFlow<List<Album>> = _moreByArtist.asStateFlow()
+
+    /** Whether the whole album is kept on the phone, on its way, or not. */
+    val offlineState: StateFlow<AlbumOffline> = kotlinx.coroutines.flow.combine(
+        _tracks, offlineCacheManager.offlineTrackIds, offlineCacheManager.downloadStates
+    ) { tracks, saved, states ->
+        when {
+            tracks.isEmpty() -> AlbumOffline.NONE
+            tracks.all { it.id in saved } -> AlbumOffline.SAVED
+            tracks.any { states[it.id] == com.zonik.app.media.DownloadState.QUEUED ||
+                states[it.id] == com.zonik.app.media.DownloadState.DOWNLOADING } -> AlbumOffline.SAVING
+            else -> AlbumOffline.NONE
+        }
+    }.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5000), AlbumOffline.NONE)
+
+    fun toggleOffline() {
+        val ids = _tracks.value.map { it.id }
+        if (offlineState.value == AlbumOffline.SAVED) ids.forEach(offlineCacheManager::removeTrack)
+        else offlineCacheManager.downloadTracks(ids)
+    }
+
     init {
         loadAlbumDetail()
     }
@@ -80,6 +106,15 @@ class AlbumDetailViewModel @Inject constructor(
                 val (album, tracks) = libraryRepository.getAlbumDetail(albumId)
                 _album.value = album
                 _tracks.value = tracks
+                album.artistId?.let { artistId ->
+                    launch {
+                        _moreByArtist.value = try {
+                            libraryRepository.getArtistDetail(artistId).second
+                                .filter { it.id != album.id }
+                                .sortedByDescending { it.year ?: 0 }
+                        } catch (_: Exception) { emptyList() }
+                    }
+                }
             } catch (e: Exception) {
                 _error.value = e.message ?: "Failed to load album"
             } finally {
@@ -164,6 +199,7 @@ class AlbumDetailViewModel @Inject constructor(
 fun AlbumDetailScreen(
     onNavigateBack: () -> Unit,
     onNavigateToArtist: (String) -> Unit,
+    onNavigateToAlbum: (String) -> Unit = {},
     viewModel: AlbumDetailViewModel = hiltViewModel()
 ) {
     val album by viewModel.album.collectAsStateWithLifecycle()
@@ -216,7 +252,13 @@ fun AlbumDetailScreen(
             }
             else -> {
                 val isAdmin by viewModel.isAdmin.collectAsStateWithLifecycle()
+                val moreByArtist by viewModel.moreByArtist.collectAsStateWithLifecycle()
+                val offlineState by viewModel.offlineState.collectAsStateWithLifecycle()
                 AlbumDetailContent(
+                    moreByArtist = moreByArtist,
+                    onAlbumClick = onNavigateToAlbum,
+                    offlineState = offlineState,
+                    onToggleOffline = viewModel::toggleOffline,
                     album = album,
                     tracks = tracks,
                     onPlayAll = viewModel::playAll,
@@ -249,14 +291,18 @@ internal fun AlbumDetailContent(
     onGoToArtist: (String) -> Unit,
     onToggleMarkForDeletion: ((Track) -> Unit)?,
     onStartRadio: (Track) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    moreByArtist: List<Album> = emptyList(),
+    onAlbumClick: (String) -> Unit = {},
+    offlineState: AlbumOffline = AlbumOffline.NONE,
+    onToggleOffline: () -> Unit = {},
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize()
     ) {
         // Album header
         item {
-            AlbumHeader(album = album, onStar = onStar)
+            AlbumHeader(album = album, onStar = onStar, onGoToArtist = onGoToArtist)
         }
 
         // Action buttons
@@ -265,26 +311,62 @@ internal fun AlbumDetailContent(
                 onPlayAll = onPlayAll,
                 onShuffle = onShuffle,
                 onStar = onStar,
-                isStarred = album?.starred == true
+                isStarred = album?.starred == true,
+                offlineState = offlineState,
+                onToggleOffline = onToggleOffline
             )
         }
 
         // Track list
+        val actions = com.zonik.app.ui.components.SongActions(
+            onPlayNext = onPlayNext, onAddToQueue = onAddToQueue, onStartRadio = onStartRadio,
+            onGoToArtist = onGoToArtist, onToggleMarkForDeletion = onToggleMarkForDeletion,
+        )
         itemsIndexed(tracks, key = { _, track -> track.id }) { index, track ->
-            val rowBg = if (index % 2 == 0) Color.White.copy(alpha = 0.03f) else Color.Transparent
-            TrackItem(
+            com.zonik.app.ui.components.SongRow(
                 track = track,
                 onClick = { onTrackClick(index) },
-                onPlayNext = { onPlayNext(track) },
-                onAddToQueue = { onAddToQueue(track) },
-                onGoToArtist = {
-                    track.artistId?.let { artistId -> onGoToArtist(artistId) }
-                },
-                onToggleMarkForDeletion = onToggleMarkForDeletion?.let { f -> { f(track) } },
-                onStartRadio = { onStartRadio(track) },
-                backgroundColor = rowBg,
-                showArtist = track.artist.isNotBlank() && track.artist != album?.artist
+                actions = actions,
+                leading = com.zonik.app.ui.components.SongLeading.Number(track.track),
+                // On a single-artist album the artist is already in the header; repeating it on
+                // every row is noise. Compilations and featured artists still show it.
+                subtitle = track.artist.takeIf { it.isNotBlank() && it != album?.artist },
+                backgroundColor = if (index % 2 == 0) Color.White.copy(alpha = 0.03f) else Color.Transparent,
             )
+        }
+
+        if (moreByArtist.isNotEmpty()) {
+            item {
+                Text(
+                    text = "More by ${album?.artist.orEmpty()}",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp)
+                )
+                androidx.compose.foundation.lazy.LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(moreByArtist.size, key = { moreByArtist[it].id }) { i ->
+                        val a = moreByArtist[i]
+                        Column(
+                            modifier = Modifier
+                                .width(132.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onAlbumClick(a.id) }
+                        ) {
+                            CoverArt(
+                                coverArtId = a.coverArt,
+                                contentDescription = null,
+                                modifier = Modifier.size(132.dp).clip(RoundedCornerShape(12.dp))
+                            )
+                            Text(a.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                            Text(a.year?.toString() ?: "", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
         }
 
         // Bottom spacing for mini player
@@ -295,7 +377,7 @@ internal fun AlbumDetailContent(
 }
 
 @Composable
-private fun AlbumHeader(album: Album?, onStar: () -> Unit) {
+private fun AlbumHeader(album: Album?, onStar: () -> Unit, onGoToArtist: (String) -> Unit = {}) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -343,12 +425,17 @@ private fun AlbumHeader(album: Album?, onStar: () -> Unit) {
 
         Spacer(modifier = Modifier.height(4.dp))
 
+        val artistId = album?.artistId
         Text(
-            text = album?.artist ?: "",
+            text = (album?.artist ?: "") + if (artistId != null) "  \u203a" else "",
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.primary,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            modifier = if (artistId != null) Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClickLabel = "Open artist") { onGoToArtist(artistId) }
+                .padding(horizontal = 8.dp, vertical = 6.dp) else Modifier
         )
 
         val details = buildList {
@@ -376,7 +463,9 @@ private fun ActionButtons(
     onPlayAll: () -> Unit,
     onShuffle: () -> Unit,
     onStar: () -> Unit,
-    isStarred: Boolean
+    isStarred: Boolean,
+    offlineState: AlbumOffline = AlbumOffline.NONE,
+    onToggleOffline: () -> Unit = {}
 ) {
     Row(
         modifier = Modifier
@@ -426,167 +515,18 @@ private fun ActionButtons(
                 )
             }
         }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun TrackItem(
-    track: Track,
-    onClick: () -> Unit,
-    onPlayNext: () -> Unit,
-    onAddToQueue: () -> Unit,
-    onGoToArtist: () -> Unit,
-    onToggleMarkForDeletion: (() -> Unit)?,
-    onStartRadio: () -> Unit,
-    backgroundColor: Color = Color.Transparent,
-    showArtist: Boolean = true
-) {
-    var showMenu by remember { mutableStateOf(false) }
-
-    Box {
-        ListItem(
-            colors = ListItemDefaults.colors(containerColor = backgroundColor),
-            headlineContent = {
-                Text(
-                    text = track.title,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = if (track.markedForDeletion) MaterialTheme.colorScheme.error
-                            else MaterialTheme.colorScheme.onSurface
-                )
-            },
-            // On a single-artist album the artist is already in the header; repeating it on
-            // every row is noise. Compilations and featured artists still show it.
-            supportingContent = if (showArtist) {
-                {
-                    Text(
-                        text = track.artist,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            } else null,
-            leadingContent = {
-                Text(
-                    text = track.track?.toString() ?: "-",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.width(28.dp)
-                )
-            },
-            trailingContent = {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = formatDuration(track.duration),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    track.suffix?.let { suffix ->
-                        val isLossless = suffix.lowercase() in listOf("flac", "alac", "wav", "aiff")
-                        val tertiary = MaterialTheme.colorScheme.tertiary
-                        val badgeBg = if (isLossless) tertiary.copy(alpha = 0.15f)
-                            else MaterialTheme.colorScheme.surfaceContainerHigh
-                        val badgeText = if (isLossless) tertiary
-                            else MaterialTheme.colorScheme.onSurfaceVariant
-                        Surface(
-                            color = badgeBg,
-                            shape = RoundedCornerShape(999.dp)
-                        ) {
-                            Text(
-                                text = suffix.uppercase(),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = badgeText,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
-                            )
-                        }
-                    }
-                }
-            },
-            modifier = Modifier.combinedClickable(
-                onClick = onClick,
-                onLongClick = { showMenu = true }
-            )
-        )
-
-        DropdownMenu(
-            expanded = showMenu,
-            onDismissRequest = { showMenu = false }
-        ) {
-            DropdownMenuItem(
-                text = { Text("Play") },
-                onClick = {
-                    showMenu = false
-                    onClick()
-                },
-                leadingIcon = {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null)
-                }
-            )
-            DropdownMenuItem(
-                text = { Text("Play next") },
-                onClick = {
-                    showMenu = false
-                    onPlayNext()
-                },
-                leadingIcon = {
-                    Icon(Icons.Default.QueuePlayNext, contentDescription = null)
-                }
-            )
-            DropdownMenuItem(
-                text = { Text("Add to queue") },
-                onClick = {
-                    showMenu = false
-                    onAddToQueue()
-                },
-                leadingIcon = {
-                    Icon(Icons.Default.AddToQueue, contentDescription = null)
-                }
-            )
-            DropdownMenuItem(
-                text = { Text("Go to artist") },
-                onClick = {
-                    showMenu = false
-                    onGoToArtist()
-                },
-                leadingIcon = {
-                    Icon(Icons.Default.Person, contentDescription = null)
-                }
-            )
-            DropdownMenuItem(
-                text = { Text("Start radio") },
-                onClick = {
-                    showMenu = false
-                    onStartRadio()
-                },
-                leadingIcon = {
-                    Icon(Icons.Default.Sensors, contentDescription = null)
-                }
-            )
-            if (onToggleMarkForDeletion != null) {
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            if (track.markedForDeletion) "Unmark for deletion" else "Mark for deletion",
-                            color = if (!track.markedForDeletion) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-                        )
-                    },
-                    onClick = {
-                        showMenu = false
-                        onToggleMarkForDeletion()
-                    },
-                    leadingIcon = {
-                        Icon(
-                            if (track.markedForDeletion) Icons.Default.RestoreFromTrash else Icons.Default.DeleteOutline,
-                            contentDescription = null,
-                            tint = if (!track.markedForDeletion) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                )
+        // Keep the whole album on the phone for listening without a connection.
+        IconButton(onClick = onToggleOffline, enabled = offlineState != AlbumOffline.SAVING) {
+            when (offlineState) {
+                AlbumOffline.SAVING -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                AlbumOffline.SAVED -> Icon(Icons.Default.DownloadDone, contentDescription = "Saved offline, tap to remove",
+                    tint = MaterialTheme.colorScheme.primary)
+                AlbumOffline.NONE -> Icon(Icons.Default.DownloadForOffline, contentDescription = "Keep offline",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
 }
+
+enum class AlbumOffline { NONE, SAVING, SAVED }
+

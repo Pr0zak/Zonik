@@ -226,6 +226,36 @@ class LibraryRepository @Inject constructor(
         return track
     }
 
+    /** Biography (split from its "From Wikipedia: <url>" line), and the similar artists that are in
+     *  this library. Null when the server can't answer. */
+    suspend fun getArtistInfo(artistId: String): ArtistInfo? = try {
+        val info = api.getArtistInfo2(artistId).response.artistInfo2
+        val raw = info?.biography.orEmpty()
+        // Older bios (from Last.fm) carried HTML links; show text only.
+        val clean = raw.replace(Regex("<[^>]+>"), "").replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'").trim()
+        val m = Regex("""\n*From Wikipedia: (\S+)\s*$""").find(clean)
+        ArtistInfo(
+            bio = (if (m != null) clean.substring(0, m.range.first) else clean).trim().ifBlank { null },
+            bioUrl = m?.groupValues?.get(1),
+            similar = info?.similarArtist.orEmpty().map { it.toDomain() },
+        )
+    } catch (e: Exception) {
+        com.zonik.app.data.DebugLog.d("LibraryRepo", "getArtistInfo failed: ${e.message}")
+        null
+    }
+
+    /** The artist's most played songs (server's getTopSongs matches names loosely, so keep this artist's). */
+    suspend fun getArtistTopSongs(artist: Artist, count: Int = 10): List<Track> = try {
+        api.getTopSongs(artist.name, count * 2).response.topSongs?.song.orEmpty()
+            .map { it.toDomain() }
+            .filter { it.artistId == null || it.artistId == artist.id }
+            .take(count)
+    } catch (_: Exception) { emptyList() }
+
+    /** Every song by the artist in the local copy of the library. */
+    suspend fun getArtistTracks(artistId: String): List<Track> =
+        database.trackDao().getByArtistId(artistId, limit = 5000).map { it.toDomain() }
+
     suspend fun search(query: String): Triple<List<Artist>, List<Album>, List<Track>> {
         val response = api.search3(query)
         val result = response.response.searchResult3
@@ -589,3 +619,5 @@ class LibraryRepository @Inject constructor(
 /** A new track's grid takes the server a few seconds: ask up to 8 times, 3 s apart. */
 private const val BEATS_ATTEMPTS = 8
 private const val BEATS_RETRY_MS = 3_000L
+
+data class ArtistInfo(val bio: String?, val bioUrl: String?, val similar: List<Artist>)

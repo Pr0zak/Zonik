@@ -7,6 +7,7 @@ import com.android.ide.common.rendering.api.SessionParams
 import com.zonik.app.data.repository.SyncState
 import com.zonik.app.ui.screens.home.HomeContent
 import com.zonik.app.ui.screens.library.AlbumDetailContent
+import com.zonik.app.ui.screens.library.ArtistDetailContent
 import com.zonik.app.ui.screens.library.TrackSort
 import com.zonik.app.ui.screens.library.TracksTab
 import com.zonik.app.ui.screens.playlists.PlaylistListScreen
@@ -47,13 +48,31 @@ class ScreensTest {
         Screen {
             HomeContent(
                 syncState = state,
-                recentTracks = SampleData.tracks,
-                recentlyPlayed = SampleData.tracks.take(6),
+                jumpBackIn = SampleData.artistAlbums.take(4),
+                newAlbums = SampleData.artistAlbums.drop(1),
+                mostPlayed = SampleData.artistAlbums.reversed(),
                 onShuffleMix = {}, onNeglectedGems = {}, onShuffleRecentlyAdded = {},
                 onShuffleNewestByYear = {}, onSyncNow = {},
-                onNavigateToLibraryTracks = {}, onNavigateToLibraryFavorites = {},
-                onPlayTrack = { _, _, _ -> }, onPlayNext = {}, onAddToQueue = {},
-                onToggleMarkForDeletion = {}, onStartRadio = {},
+                onNavigateToLibraryFavorites = {}, onNavigateToLibraryAlbums = {}, onOpenAlbum = {},
+            )
+        }
+    }
+
+    @Test
+    fun artist() = paparazzi.snapshot {
+        Screen {
+            ArtistDetailContent(
+                artist = com.zonik.core.model.Artist("ar0", "Aurora Fields", albumCount = 5, coverArt = "ar0"),
+                albums = SampleData.artistAlbums,
+                onAlbumClick = {},
+                info = com.zonik.app.data.repository.ArtistInfo(
+                    bio = "Aurora Fields is a made-up indie pop band used for these screenshots. Their songs mix dream pop textures with folk songwriting, and this paragraph is long enough to show how the biography is cut after four lines with a More button to open the rest.",
+                    bioUrl = "https://en.wikipedia.org/wiki/Example",
+                    similar = listOf("Juniper Lane", "Echo Canyon", "Marisol Vega", "Cold Harbour").mapIndexed { i, n ->
+                        com.zonik.core.model.Artist("s$i", n, coverArt = "s$i")
+                    }
+                ),
+                topSongs = SampleData.albumTracks.take(5),
             )
         }
     }
@@ -62,6 +81,7 @@ class ScreensTest {
     fun album() = paparazzi.snapshot {
         Screen {
             AlbumDetailContent(
+                moreByArtist = SampleData.artistAlbums.drop(1),
                 album = SampleData.album, tracks = SampleData.albumTracks,
                 onPlayAll = {}, onShuffle = {}, onStar = {}, onTrackClick = {},
                 onPlayNext = {}, onAddToQueue = {}, onGoToArtist = {},
@@ -95,7 +115,10 @@ private fun Screen(content: @Composable () -> Unit) {
     // Surface supplies the content colour the app's Scaffolds normally provide.
     // Inspection mode makes Coil draw each image's placeholder synchronously (the stand-in
     // cover from fakeImageLoader), where an async load would miss Paparazzi's single frame.
-    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalInspectionMode provides true) {
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalInspectionMode provides true,
+        com.zonik.app.ui.components.LocalNowPlayingId provides "a2",
+    ) {
         WithNeutralScheme {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) { content() }
         }

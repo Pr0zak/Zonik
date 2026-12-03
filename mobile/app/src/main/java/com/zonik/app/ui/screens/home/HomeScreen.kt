@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import com.zonik.app.ui.theme.ZonikShapes
 import androidx.compose.runtime.*
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +44,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import com.zonik.app.ui.util.formatDuration
 import com.zonik.app.ui.util.tvFocusHighlight
@@ -63,6 +65,28 @@ class HomeViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val recentlyPlayed = playbackManager.recentlyPlayed
+
+    /** Newest albums in the local copy of the library (works offline). */
+    val newAlbums = libraryRepository.getRecentAlbums(limit = 12)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _jumpBackIn = kotlinx.coroutines.flow.MutableStateFlow<List<com.zonik.core.model.Album>>(emptyList())
+    /** Albums this user played lately (server's "recent" list). */
+    val jumpBackIn = _jumpBackIn.asStateFlow()
+
+    private val _mostPlayed = kotlinx.coroutines.flow.MutableStateFlow<List<com.zonik.core.model.Album>>(emptyList())
+    /** This user's most played albums (server's "frequent" list). */
+    val mostPlayed = _mostPlayed.asStateFlow()
+
+    /** Fetches the two per-user album lists; called when Home shows and after a song changes. */
+    fun refreshAlbumLists() {
+        viewModelScope.launch {
+            libraryRepository.getRecentlyPlayedAlbums(12).let { if (it.isNotEmpty()) _jumpBackIn.value = it }
+            libraryRepository.getMostPlayedAlbums(12).let { if (it.isNotEmpty()) _mostPlayed.value = it }
+        }
+    }
+
+    init { refreshAlbumLists() }
 
     val syncState = syncManager.syncState
 
@@ -178,21 +202,33 @@ fun HomeScreen(
     onNavigateToLibraryTracks: (() -> Unit)? = null,
     onNavigateToLibraryFavorites: (() -> Unit)? = null,
     onNavigateToAlbum: ((String) -> Unit)? = null,
+    onNavigateToLibraryAlbums: (() -> Unit)? = null,
     viewModel: HomeViewModel = hiltViewModel()
 ) {
-    val recentTracks by viewModel.recentTracks.collectAsStateWithLifecycle()
     val recentlyPlayed by viewModel.recentlyPlayed.collectAsStateWithLifecycle()
+    val newAlbums by viewModel.newAlbums.collectAsStateWithLifecycle()
+    val jumpBackIn by viewModel.jumpBackIn.collectAsStateWithLifecycle()
+    val mostPlayed by viewModel.mostPlayed.collectAsStateWithLifecycle()
     val syncState by viewModel.syncState.collectAsStateWithLifecycle()
-    val isAdmin by viewModel.isAdmin.collectAsStateWithLifecycle()
 
-    val featuredCoverArt = recentlyPlayed.firstOrNull()?.coverArt
-        ?: recentTracks.firstOrNull()?.coverArt
+    // The per-user lists move as you listen: refresh them when the last played song changes.
+    val lastPlayedId = recentlyPlayed.firstOrNull()?.id
+    LaunchedEffect(lastPlayedId) { if (lastPlayedId != null) viewModel.refreshAlbumLists() }
+
+    // Until the server answers, "Jump back in" is built from the songs played on this phone.
+    val jumpAlbums = jumpBackIn.ifEmpty {
+        recentlyPlayed.filter { it.albumId != null }.distinctBy { it.albumId }.map {
+            com.zonik.core.model.Album(id = it.albumId!!, name = it.album, artist = it.artist, artistId = it.artistId, coverArt = it.coverArt)
+        }
+    }
+
+    val featuredCoverArt = recentlyPlayed.firstOrNull()?.coverArt ?: newAlbums.firstOrNull()?.coverArt
 
     com.zonik.app.ui.theme.WithAlbumScheme(coverArtId = featuredCoverArt) {
         // The pull starts a background sync and springs back; the top bar shows its progress.
         PullToRefreshBox(
             isRefreshing = false,
-            onRefresh = viewModel::syncNow,
+            onRefresh = { viewModel.syncNow(); viewModel.refreshAlbumLists() },
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.surface)
@@ -200,20 +236,17 @@ fun HomeScreen(
             Box(modifier = Modifier.fillMaxSize()) {
                 HomeContent(
                     syncState = syncState,
-                    recentTracks = recentTracks,
-                    recentlyPlayed = recentlyPlayed,
+                    jumpBackIn = jumpAlbums,
+                    newAlbums = newAlbums,
+                    mostPlayed = mostPlayed,
                     onShuffleMix = viewModel::shuffleMix,
                     onNeglectedGems = viewModel::neglectedGems,
                     onShuffleRecentlyAdded = viewModel::shuffleRecentlyAdded,
                     onShuffleNewestByYear = viewModel::shuffleNewestByYear,
                     onSyncNow = viewModel::syncNow,
-                    onNavigateToLibraryTracks = onNavigateToLibraryTracks,
-                    onNavigateToLibraryFavorites = onNavigateToLibraryFavorites,
-                    onPlayTrack = viewModel::playFrom,
-                    onPlayNext = viewModel::playNext,
-                    onAddToQueue = viewModel::addToQueue,
-                    onToggleMarkForDeletion = if (isAdmin) viewModel::toggleMarkForDeletion else null,
-                    onStartRadio = viewModel::startRadio
+                    onNavigateToLibraryFavorites = onNavigateToLibraryFavorites ?: onNavigateToLibraryTracks,
+                    onNavigateToLibraryAlbums = onNavigateToLibraryAlbums,
+                    onOpenAlbum = { id -> onNavigateToAlbum?.invoke(id) },
                 )
             }
         }
@@ -223,20 +256,17 @@ fun HomeScreen(
 @Composable
 internal fun HomeContent(
     syncState: SyncState,
-    recentTracks: List<Track>,
-    recentlyPlayed: List<Track>,
+    jumpBackIn: List<com.zonik.core.model.Album>,
+    newAlbums: List<com.zonik.core.model.Album>,
+    mostPlayed: List<com.zonik.core.model.Album>,
     onShuffleMix: () -> Unit,
     onNeglectedGems: () -> Unit,
     onShuffleRecentlyAdded: () -> Unit,
     onShuffleNewestByYear: () -> Unit,
     onSyncNow: () -> Unit,
-    onNavigateToLibraryTracks: (() -> Unit)?,
     onNavigateToLibraryFavorites: (() -> Unit)?,
-    onPlayTrack: (List<Track>, Int, String) -> Unit,
-    onPlayNext: (Track) -> Unit,
-    onAddToQueue: (Track) -> Unit,
-    onToggleMarkForDeletion: ((Track) -> Unit)?,
-    onStartRadio: (Track) -> Unit
+    onNavigateToLibraryAlbums: (() -> Unit)?,
+    onOpenAlbum: (String) -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -273,117 +303,71 @@ internal fun HomeContent(
             title = "Shuffle Mix",
             sub = "Endless random mix from your library",
             icon = Icons.Default.Shuffle,
-            tonal = false,
             onClick = onShuffleMix,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
         )
         Spacer(modifier = Modifier.height(12.dp))
+        // The four other shortcuts share one row.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            QuickTile(
-                title = "Favorites",
-                sub = "Starred tracks",
-                icon = Icons.Default.Favorite,
-                onClick = onNavigateToLibraryFavorites ?: onNavigateToLibraryTracks ?: {},
-                modifier = Modifier.weight(1f)
-            )
-            QuickTile(
-                title = "Neglected gems",
-                sub = "Starred, unplayed",
-                icon = Icons.Default.AutoAwesome,
-                onClick = onNeglectedGems,
-                modifier = Modifier.weight(1f)
-            )
-        }
-        Spacer(modifier = Modifier.height(12.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            QuickTile(
-                title = "Shuffle newest",
-                sub = "Newest 100 tracks",
-                icon = Icons.Default.Update,
-                onClick = onShuffleRecentlyAdded,
-                modifier = Modifier.weight(1f)
-            )
-            QuickTile(
-                title = "New releases",
-                sub = "Newest by year",
-                icon = Icons.Default.CalendarMonth,
-                onClick = onShuffleNewestByYear,
-                modifier = Modifier.weight(1f)
-            )
+            ShortcutTile("Favorites", "Your starred songs", Icons.Default.Favorite, onNavigateToLibraryFavorites ?: {}, Modifier.weight(1f))
+            ShortcutTile("Gems", "Neglected gems: starred, rarely played", Icons.Default.AutoAwesome, onNeglectedGems, Modifier.weight(1f))
+            ShortcutTile("Newest", "Shuffle the newest 100 songs", Icons.Default.Update, onShuffleRecentlyAdded, Modifier.weight(1f))
+            ShortcutTile("By year", "Shuffle new releases, newest year first", Icons.Default.CalendarMonth, onShuffleNewestByYear, Modifier.weight(1f))
         }
 
-        // Recently played
-        if (recentlyPlayed.isNotEmpty()) {
-            SectionTitle(text = "Recently played")
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                itemsIndexed(recentlyPlayed, key = { _, it -> it.id }) { index, track ->
-                    RecentlyPlayedCard(
-                        track = track,
-                        onClick = { onPlayTrack(recentlyPlayed, index, "Recently played") }
-                    )
-                }
-            }
+        if (jumpBackIn.isNotEmpty()) {
+            SectionTitle(text = "Jump back in")
+            AlbumShelf(jumpBackIn, onOpenAlbum)
         }
 
-        // Recent Tracks (full list — preserves prior behavior)
-        if (recentTracks.isNotEmpty()) {
+        if (newAlbums.isNotEmpty()) {
             SectionTitle(
-                text = "Recently added",
-                actionLabel = if (onNavigateToLibraryTracks != null) "All tracks" else null,
-                onAction = onNavigateToLibraryTracks
+                text = "New in your library",
+                actionLabel = if (onNavigateToLibraryAlbums != null) "All albums" else null,
+                onAction = onNavigateToLibraryAlbums
             )
-            recentTracks.forEachIndexed { index, track ->
-                val rowBg = if (index % 2 == 0) MaterialTheme.colorScheme.surfaceContainerLow else Color.Transparent
-                TrackListItemWithMenu(
-                    track = track,
-                    onPlay = { onPlayTrack(recentTracks, index, "Recently added") },
-                    onPlayNext = { onPlayNext(track) },
-                    onAddToQueue = { onAddToQueue(track) },
-                    onToggleMarkForDeletion = onToggleMarkForDeletion?.let { f -> { f(track) } },
-                    onStartRadio = { onStartRadio(track) },
-                    backgroundColor = rowBg
+            AlbumShelf(newAlbums, onOpenAlbum)
+        }
+
+        if (mostPlayed.isNotEmpty()) {
+            SectionTitle(text = "Your most played")
+            AlbumShelf(mostPlayed, onOpenAlbum)
+        }
+
+        if (newAlbums.isEmpty()) {
+            if (syncState.isSyncing) {
+                Text(
+                    text = "Getting your library from the server. You can play music meanwhile.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(32.dp)
                 )
-            }
-        } else if (syncState.isSyncing) {
-            Text(
-                text = "Getting your library from the server. You can play music meanwhile.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(32.dp)
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(32.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "No tracks yet",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedButton(onClick = onSyncNow) {
-                        Icon(Icons.Default.Refresh, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Sync library")
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(32.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "No albums yet",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedButton(onClick = onSyncNow) {
+                            Icon(Icons.Default.Refresh, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Update library")
+                        }
                     }
                 }
             }
@@ -391,6 +375,48 @@ internal fun HomeContent(
 
         // MainScreen already pads the page by the dock's measured height; this is breathing room.
         Spacer(modifier = Modifier.height(24.dp))
+    }
+}
+
+/** A row of album covers; a tap opens the album. */
+@Composable
+private fun AlbumShelf(albums: List<com.zonik.core.model.Album>, onOpen: (String) -> Unit) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        items(albums.size, key = { albums[it].id }) { i ->
+            val album = albums[i]
+            Column(
+                modifier = Modifier
+                    .width(140.dp)
+                    .tvFocusHighlight(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable { onOpen(album.id) }
+            ) {
+                CoverArt(
+                    coverArtId = album.coverArt,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(140.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                )
+                Text(
+                    text = album.name,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+                Text(
+                    text = album.artist.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }
 
@@ -423,11 +449,47 @@ private fun greetingForNow(): String =
         else -> "Good evening"
     }
 
-/** Secondary Home shortcut: icon beside the text, so four fit in the space two used to. */
+/** Shuffle Mix: the one wide tile, icon beside the words. */
 @Composable
-private fun QuickTile(
+private fun ShuffleTile(
     title: String,
     sub: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        modifier = modifier
+    ) {
+        Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF0D0A18).copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column {
+                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(sub, style = MaterialTheme.typography.bodySmall, modifier = Modifier.alpha(0.78f),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+/** A small shortcut: icon over a one-word label; TalkBack reads the full description. */
+@Composable
+private fun ShortcutTile(
+    label: String,
+    description: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -437,224 +499,15 @@ private fun QuickTile(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.primaryContainer,
         contentColor = Color.White,
-        modifier = modifier
+        modifier = modifier.semantics(mergeDescendants = true) { contentDescription = description }
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier.padding(vertical = 12.dp, horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-            }
-            Spacer(modifier = Modifier.width(10.dp))
-            Column {
-                Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    sub,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.alpha(0.78f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ShuffleTile(
-    title: String,
-    sub: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    tonal: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
-        color = if (tonal) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.primary,
-        contentColor = if (tonal) Color.White else MaterialTheme.colorScheme.onPrimary,
-        modifier = modifier
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (tonal) Color.White.copy(alpha = 0.12f)
-                        else Color(0xFF0D0A18).copy(alpha = 0.18f)
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = sub,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.alpha(0.78f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun RecentlyPlayedCard(track: Track, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier
-            .width(144.dp)
-            .tvFocusHighlight(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-    ) {
-        Box {
-            CoverArt(
-                coverArtId = track.coverArt,
-                contentDescription = null,
-                size = 300,
-                modifier = Modifier
-                    .size(144.dp)
-                    .clip(RoundedCornerShape(14.dp))
-            )
-            track.suffix?.let { suffix ->
-                if (suffix.lowercase() in setOf("flac", "alac", "wav", "aiff")) {
-                    Box(modifier = Modifier.padding(6.dp)) {
-                        com.zonik.app.ui.components.FormatBadge(suffix)
-                    }
-                }
-            }
-        }
-        Spacer(modifier = Modifier.height(10.dp))
-        Text(
-            text = track.title,
-            style = MaterialTheme.typography.titleSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Text(
-            text = track.artist,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun TrackListItemWithMenu(
-    track: Track,
-    onPlay: () -> Unit,
-    onPlayNext: () -> Unit,
-    onAddToQueue: () -> Unit,
-    onToggleMarkForDeletion: (() -> Unit)?,
-    onStartRadio: () -> Unit,
-    backgroundColor: Color = Color.Transparent
-) {
-    var showMenu by remember { mutableStateOf(false) }
-
-    Box {
-        ListItem(
-            colors = ListItemDefaults.colors(containerColor = backgroundColor),
-            headlineContent = {
-                Text(
-                    text = track.title,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = if (track.markedForDeletion) MaterialTheme.colorScheme.error
-                            else MaterialTheme.colorScheme.onSurface
-                )
-            },
-            supportingContent = {
-                Text(
-                    text = "${track.artist} \u00b7 ${track.album}",
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            },
-            leadingContent = {
-                CoverArt(
-                    coverArtId = track.coverArt,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                )
-            },
-            trailingContent = {
-                val durationText = remember(track.duration) { formatDuration(track.duration) }
-                Text(
-                    text = durationText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            },
-            modifier = Modifier
-                .tvFocusHighlight()
-                .combinedClickable(
-                    onClick = onPlay,
-                    onLongClick = { showMenu = true }
-                )
-        )
-
-        DropdownMenu(
-            expanded = showMenu,
-            onDismissRequest = { showMenu = false }
-        ) {
-            DropdownMenuItem(
-                text = { Text("Play") },
-                onClick = { showMenu = false; onPlay() },
-                leadingIcon = { Icon(Icons.Default.PlayArrow, contentDescription = null) }
-            )
-            DropdownMenuItem(
-                text = { Text("Play next") },
-                onClick = { showMenu = false; onPlayNext() },
-                leadingIcon = { Icon(Icons.Default.QueuePlayNext, contentDescription = null) }
-            )
-            DropdownMenuItem(
-                text = { Text("Add to queue") },
-                onClick = { showMenu = false; onAddToQueue() },
-                leadingIcon = { Icon(Icons.Default.AddToQueue, contentDescription = null) }
-            )
-            DropdownMenuItem(
-                text = { Text("Start radio") },
-                onClick = { showMenu = false; onStartRadio() },
-                leadingIcon = { Icon(Icons.Default.Sensors, contentDescription = null) }
-            )
-            if (onToggleMarkForDeletion != null) {
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            if (track.markedForDeletion) "Unmark for deletion" else "Mark for deletion",
-                            color = if (!track.markedForDeletion) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-                        )
-                    },
-                    onClick = { showMenu = false; onToggleMarkForDeletion() },
-                    leadingIcon = {
-                        Icon(
-                            if (track.markedForDeletion) Icons.Default.RestoreFromTrash else Icons.Default.DeleteOutline,
-                            contentDescription = null,
-                            tint = if (!track.markedForDeletion) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                )
-            }
+            Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
+            Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
         }
     }
 }

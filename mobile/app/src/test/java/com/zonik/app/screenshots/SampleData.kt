@@ -62,6 +62,11 @@ object SampleData {
             artist = album.artist, artistId = album.artistId, track = i + 1)
     }
 
+    val artistAlbums = listOf("Hollow Coast", "Afterglow", "Glass Orchard", "Wild Blue Hour", "Paper Satellites").mapIndexed { i, n ->
+        Album(id = "al${8 - i * 2}", name = n, artist = artists[0], artistId = "ar0", coverArt = "al${8 - i * 2}",
+            year = 2024 - i * 3, songCount = 14 - i, duration = 2700)
+    }
+
     val playlists = listOf(
         Playlist("p1", "Morning Commute", songCount = 42, duration = 9800, coverArt = "al2"),
         Playlist("p2", "Deep Focus", songCount = 118, duration = 27400, coverArt = "al4"),

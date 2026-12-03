@@ -42,6 +42,18 @@ interface SubsonicApi {
     @GET("rest/getSong.view")
     suspend fun getSong(@Query("id") id: String): SongResponse
 
+    @GET("rest/getArtistInfo2.view")
+    suspend fun getArtistInfo2(
+        @Query("id") id: String,
+        @Query("count") count: Int = 12
+    ): ArtistInfo2Response
+
+    @GET("rest/getTopSongs.view")
+    suspend fun getTopSongs(
+        @Query("artist") artist: String,
+        @Query("count") count: Int = 10
+    ): TopSongsResponse
+
     @GET("rest/getRandomSongs.view")
     suspend fun getRandomSongs(
         @Query("size") size: Int = 50,

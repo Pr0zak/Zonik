@@ -32,6 +32,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.ui.zIndex
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -247,7 +251,41 @@ class NowPlayingViewModel @Inject constructor(
             }
         }
     }
+
+    // --- Lyrics: fetched on demand when the lyrics view is open, kept per song ---
+    private val lyricsCache = mutableMapOf<String, Lyrics>()
+    private val _lyrics = MutableStateFlow<Lyrics?>(null)
+    val lyrics: StateFlow<Lyrics?> = _lyrics.asStateFlow()
+
+    fun loadLyrics(trackId: String) {
+        lyricsCache[trackId]?.let { _lyrics.value = it; return }
+        _lyrics.value = Lyrics(trackId, LyricsStatus.LOADING)
+        viewModelScope.launch {
+            val r = libraryRepository.getTrackLyrics(trackId)
+            val result = when {
+                r == null -> Lyrics(trackId, LyricsStatus.FAILED)
+                r.status == "ready" && r.lines.any { it.text.isNotBlank() } ->
+                    Lyrics(trackId, LyricsStatus.READY, r.synced && r.lines.any { it.ms >= 0 }, r.lines.map { LyricLine(it.ms, it.text) })
+                r.status == "pending" -> Lyrics(trackId, LyricsStatus.FAILED)
+                else -> Lyrics(trackId, LyricsStatus.NONE)
+            }
+            // A pending or failed lookup may succeed later; only keep answers.
+            if (result.status == LyricsStatus.READY || result.status == LyricsStatus.NONE) lyricsCache[trackId] = result
+            if (currentTrack.value?.id == trackId) _lyrics.value = result
+        }
+    }
+
+    // --- Queue editing ---
+    val canEditQueue: Boolean get() = playbackManager.canEditQueue
+    fun moveQueueItem(from: Int, to: Int) = playbackManager.moveQueueItem(from, to)
+    fun removeQueueItem(index: Int): Track? = playbackManager.removeQueueItem(index)
+    fun insertQueueItem(index: Int, track: Track) = playbackManager.insertQueueItem(index, track)
+    fun clearUpNext(): Int = playbackManager.clearUpNext()
 }
+
+enum class LyricsStatus { LOADING, READY, NONE, FAILED }
+data class LyricLine(val ms: Long, val text: String)
+data class Lyrics(val trackId: String, val status: LyricsStatus, val synced: Boolean = false, val lines: List<LyricLine> = emptyList())
 
 // --- Screen ---
 
@@ -292,6 +330,12 @@ fun NowPlayingScreen(
     var isSeeking by remember { mutableStateOf(false) }
     var seekPosition by remember { mutableFloatStateOf(0f) }
     var showQueue by remember { mutableStateOf(false) }
+    var showLyrics by rememberSaveable { mutableStateOf(false) }
+    val lyrics by viewModel.lyrics.collectAsStateWithLifecycle()
+    LaunchedEffect(currentTrack?.id, showLyrics) {
+        val id = currentTrack?.id
+        if (showLyrics && id != null) viewModel.loadLyrics(id)
+    }
 
     // Palette colors extracted from cover art
     var dominantColor by remember { mutableStateOf(Color(0xFF0B0E11)) }
@@ -497,33 +541,45 @@ fun NowPlayingScreen(
 
             Spacer(modifier = Modifier.weight(0.4f))
 
-            // Album art — large, centered, rounded with glow
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp)
-                    .aspectRatio(1f),
-                contentAlignment = Alignment.Center
-            ) {
-                // Glow layer behind album art
-                CoverArt(
-                    coverArtId = track?.coverArt,
-                    contentDescription = null,
+            // Album art — large, centered, rounded with glow; the lyrics take its place when on.
+            if (showLyrics) {
+                LyricsPanel(
+                    lyrics = lyrics?.takeIf { it.trackId == track?.id },
+                    positionMs = positionMs,
+                    accent = animatedAccent,
+                    onSeek = { ms -> viewModel.seekTo(ms); positionMs = ms },
                     modifier = Modifier
-                        .matchParentSize()
-                        .blur(50.dp)
-                        .alpha(0.5f),
-                    size = 300
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
                 )
-                // Main album art with shadow-like border
-                CoverArt(
-                    coverArtId = track?.coverArt,
-                    contentDescription = track?.album,
+            } else {
+                Box(
                     modifier = Modifier
-                        .matchParentSize()
-                        .clip(RoundedCornerShape(28.dp)),
-                    size = 600
-                )
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp)
+                        .aspectRatio(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    // Glow layer behind album art
+                    CoverArt(
+                        coverArtId = track?.coverArt,
+                        contentDescription = null,
+                        modifier = Modifier
+                            .matchParentSize()
+                            .blur(50.dp)
+                            .alpha(0.5f),
+                        size = 300
+                    )
+                    // Main album art with shadow-like border
+                    CoverArt(
+                        coverArtId = track?.coverArt,
+                        contentDescription = track?.album,
+                        modifier = Modifier
+                            .matchParentSize()
+                            .clip(RoundedCornerShape(28.dp)),
+                        size = 600
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.weight(0.4f))
@@ -821,6 +877,23 @@ fun NowPlayingScreen(
                         )
                     }
 
+                    // Lyrics: swaps the cover for the words. Dim once we know the song has none.
+                    val noLyrics = lyrics?.trackId == track?.id && lyrics?.status == LyricsStatus.NONE
+                    IconButton(
+                        onClick = { showLyrics = !showLyrics },
+                        modifier = Modifier.semantics { stateDescription = if (showLyrics) "On" else "Off" }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Lyrics,
+                            contentDescription = "Lyrics",
+                            tint = when {
+                                showLyrics -> animatedAccent
+                                noLyrics -> Color.White.copy(alpha = 0.25f)
+                                else -> Color.White.copy(alpha = 0.5f)
+                            }
+                        )
+                    }
+
                     // Start Radio button
                     IconButton(
                         onClick = { viewModel.startRadio() },
@@ -925,206 +998,19 @@ fun NowPlayingScreen(
             Spacer(modifier = Modifier.height(12.dp))
         }
 
-        // Queue bottom sheet
+        // Queue bottom sheet: drag ≡ to reorder, swipe left to remove (with Undo), Clear.
         if (showQueue) {
             ModalBottomSheet(
                 onDismissRequest = { showQueue = false },
                 containerColor = MaterialTheme.colorScheme.surface,
                 shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
             ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    val offlineIds by viewModel.offlineTrackIds.collectAsStateWithLifecycle()
-                    val downloadStates by viewModel.downloadStates.collectAsStateWithLifecycle()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f, fill = false)) {
-                            Text(
-                                text = "Up next",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = "${queue.size} tracks",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Surface(
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Text(
-                                text = "${queue.size}",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.weight(1f))
-                        // Cache queue for offline button (toggles between download/cancel)
-                        val allCached = queue.isNotEmpty() && queue.all { it.id in offlineIds }
-                        val anyDownloading = downloadStates.values.any { it == com.zonik.app.media.DownloadState.DOWNLOADING || it == com.zonik.app.media.DownloadState.QUEUED }
-                        IconButton(
-                            onClick = {
-                                if (anyDownloading) viewModel.cancelQueueDownloads()
-                                else viewModel.cacheQueueOffline()
-                            },
-                            enabled = !allCached
-                        ) {
-                            Icon(
-                                when {
-                                    allCached -> Icons.Default.CloudDone
-                                    anyDownloading -> Icons.Default.Close
-                                    else -> Icons.Default.CloudDownload
-                                },
-                                contentDescription = when {
-                                    allCached -> "Queue cached"
-                                    anyDownloading -> "Cancel downloads"
-                                    else -> "Cache queue offline"
-                                },
-                                tint = when {
-                                    allCached -> Color(0xFF4CAF50)
-                                    anyDownloading -> Color(0xFFE57373)
-                                    else -> Color.White.copy(alpha = 0.7f)
-                                },
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        if (anyDownloading || (offlineIds.isNotEmpty() && queue.any { it.id in offlineIds })) {
-                            val cachedCount = queue.count { it.id in offlineIds }
-                            Text(
-                                text = "$cachedCount/${queue.size}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (allCached) Color(0xFF4CAF50) else Color.White.copy(alpha = 0.4f)
-                            )
-                        }
-                    }
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
-                    val lazyListState = androidx.compose.foundation.lazy.rememberLazyListState()
-                    // Auto-scroll to currently playing track when queue opens
-                    val currentIndex = queue.indexOfFirst { it.id == track?.id }
-                    LaunchedEffect(currentIndex) {
-                        if (currentIndex >= 0) {
-                            lazyListState.animateScrollToItem(
-                                index = maxOf(0, currentIndex - 2) // show 2 items above for context
-                            )
-                        }
-                    }
-                    LazyColumn(
-                        state = lazyListState,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .fillMaxHeight(0.85f),
-                        contentPadding = PaddingValues(bottom = 32.dp)
-                    ) {
-                        itemsIndexed(queue, key = { index, t -> "$index-${t.id}" }) { index, queueTrack ->
-                            val isCurrent = queueTrack.id == track?.id
-                            val rowBg = when {
-                                isCurrent -> Brush.horizontalGradient(
-                                    listOf(
-                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                                        Color.Transparent
-                                    )
-                                )
-                                index % 2 == 1 -> Brush.horizontalGradient(
-                                    listOf(
-                                        MaterialTheme.colorScheme.surfaceContainer,
-                                        MaterialTheme.colorScheme.surfaceContainer
-                                    )
-                                )
-                                else -> Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
-                            }
-                            val accent = MaterialTheme.colorScheme.primary
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(rowBg)
-                                    .clickable { viewModel.skipToIndex(index) }
-                                    .drawBehind {
-                                        if (isCurrent) {
-                                            drawRect(
-                                                color = accent,
-                                                topLeft = androidx.compose.ui.geometry.Offset(0f, 0f),
-                                                size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height)
-                                            )
-                                        }
-                                    }
-                            ) {
-                                ListItem(
-                                    headlineContent = {
-                                        Text(
-                                            text = queueTrack.title,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            color = if (isCurrent) MaterialTheme.colorScheme.primary
-                                                    else MaterialTheme.colorScheme.onSurface,
-                                            style = if (isCurrent) MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                                                    else MaterialTheme.typography.titleSmall
-                                        )
-                                    },
-                                    supportingContent = {
-                                        Text(
-                                            text = "${queueTrack.artist} · ${queueTrack.album}",
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    },
-                                    leadingContent = {
-                                        CoverArt(
-                                            coverArtId = queueTrack.coverArt,
-                                            contentDescription = null,
-                                            modifier = Modifier
-                                                .size(44.dp)
-                                                .clip(RoundedCornerShape(6.dp)),
-                                            size = 100
-                                        )
-                                    },
-                                    trailingContent = {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            val trackDownloadState = downloadStates[queueTrack.id]
-                                            val isTrackOffline = queueTrack.id in offlineIds
-                                            when {
-                                                isTrackOffline -> Icon(
-                                                    Icons.Default.CloudDone,
-                                                    contentDescription = "Cached",
-                                                    modifier = Modifier.size(14.dp),
-                                                    tint = Color(0xFF4CAF50)
-                                                )
-                                                trackDownloadState == com.zonik.app.media.DownloadState.DOWNLOADING -> CircularProgressIndicator(
-                                                    modifier = Modifier.size(14.dp),
-                                                    strokeWidth = 2.dp,
-                                                    color = MaterialTheme.colorScheme.primary
-                                                )
-                                                trackDownloadState == com.zonik.app.media.DownloadState.QUEUED -> Icon(
-                                                    Icons.Default.Schedule,
-                                                    contentDescription = "Queued",
-                                                    modifier = Modifier.size(14.dp),
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                                else -> {}
-                                            }
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = "${index + 1}",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = if (isCurrent) MaterialTheme.colorScheme.primary
-                                                        else MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    },
-                                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-                                )
-                            }
-                        }
-                    }
-                }
+                QueueSheet(
+                    queue = queue,
+                    currentId = track?.id,
+                    source = queueSource,
+                    viewModel = viewModel
+                )
             }
         }
     }
@@ -1142,3 +1028,276 @@ private fun DetailRow(label: String, value: String) {
     }
 }
 
+/** The words of the song, scrolling with it when they are synced; a tap on a line seeks there. */
+@Composable
+private fun LyricsPanel(
+    lyrics: Lyrics?,
+    positionMs: Long,
+    accent: Color,
+    onSeek: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        when (lyrics?.status) {
+            null, LyricsStatus.LOADING -> CircularProgressIndicator(color = accent)
+            LyricsStatus.NONE -> Text("No lyrics found for this song", style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LyricsStatus.FAILED -> Text("Couldn't load the lyrics", style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LyricsStatus.READY -> {
+                val lines = lyrics.lines
+                val current = if (lyrics.synced) lines.indexOfLast { it.ms in 0..positionMs } else -1
+                val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+                LaunchedEffect(current) {
+                    if (current >= 0) listState.animateScrollToItem((current - 2).coerceAtLeast(0))
+                }
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    contentPadding = PaddingValues(vertical = 12.dp)
+                ) {
+                    itemsIndexed(lines) { i, line ->
+                        val past = lyrics.synced && i < current
+                        Text(
+                            text = line.text.ifBlank { "\u266A" },
+                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                            color = when {
+                                !lyrics.synced -> MaterialTheme.colorScheme.onSurface
+                                i == current -> MaterialTheme.colorScheme.onSurface
+                                past -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
+                                else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(if (lyrics.synced && line.ms >= 0) Modifier.clickable { onSeek(line.ms) } else Modifier)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private data class QItem(val key: String, val track: Track)
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@Composable
+private fun QueueSheet(
+    queue: List<Track>,
+    currentId: String?,
+    source: String?,
+    viewModel: NowPlayingViewModel
+) {
+    val offlineIds by viewModel.offlineTrackIds.collectAsStateWithLifecycle()
+    val downloadStates by viewModel.downloadStates.collectAsStateWithLifecycle()
+    val canEdit = viewModel.canEditQueue
+    val scope = rememberCoroutineScope()
+
+    // A local copy the drag reorders live; the player is told once, when the finger lifts.
+    var items by remember(queue) { mutableStateOf(queue.mapIndexed { i, t -> QItem("$i-${t.id}", t) }) }
+    val currentIndex = items.indexOfFirst { it.track.id == currentId }
+    var draggingKey by remember { mutableStateOf<String?>(null) }
+    var dragFrom by remember { mutableIntStateOf(-1) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    val rowPx = with(androidx.compose.ui.platform.LocalDensity.current) { 64.dp.toPx() }
+
+    var undo by remember { mutableStateOf<Pair<Int, Track>?>(null) }
+    LaunchedEffect(undo) { if (undo != null) { delay(5000); undo = null } }
+
+    val upNext = if (currentIndex >= 0) items.drop(currentIndex + 1) else items
+    val minutesLeft = (upNext.sumOf { it.track.duration } + 59) / 60
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Up next", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    text = listOfNotNull(
+                        source?.let { "Playing from $it" },
+                        "${upNext.size} song${if (upNext.size == 1) "" else "s"}, $minutesLeft min"
+                    ).joinToString(" \u00b7 "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            // Keep the queue on the phone (toggles between download and cancel).
+            val allCached = queue.isNotEmpty() && queue.all { it.id in offlineIds }
+            val anyDownloading = downloadStates.values.any { it == com.zonik.app.media.DownloadState.DOWNLOADING || it == com.zonik.app.media.DownloadState.QUEUED }
+            IconButton(
+                onClick = { if (anyDownloading) viewModel.cancelQueueDownloads() else viewModel.cacheQueueOffline() },
+                enabled = !allCached
+            ) {
+                Icon(
+                    when { allCached -> Icons.Default.CloudDone; anyDownloading -> Icons.Default.Close; else -> Icons.Default.CloudDownload },
+                    contentDescription = when { allCached -> "Queue saved offline"; anyDownloading -> "Stop saving offline"; else -> "Save queue offline" },
+                    tint = if (allCached) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (canEdit && upNext.isNotEmpty()) {
+                TextButton(onClick = { viewModel.clearUpNext() }) { Text("Clear") }
+            }
+        }
+        HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+
+        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+        LaunchedEffect(Unit) {
+            if (currentIndex > 0) listState.scrollToItem((currentIndex - 1).coerceAtLeast(0))
+        }
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxWidth().fillMaxHeight(0.85f),
+            contentPadding = PaddingValues(bottom = 32.dp)
+        ) {
+            itemsIndexed(items, key = { _, it -> it.key }) { index, item ->
+                val isCurrent = index == currentIndex
+                val isPast = currentIndex >= 0 && index < currentIndex
+                val dragging = item.key == draggingKey
+                val dismissState = rememberSwipeToDismissBoxState(
+                    confirmValueChange = { value ->
+                        if (value == SwipeToDismissBoxValue.EndToStart) {
+                            val at = items.indexOfFirst { it.key == item.key }
+                            val removed = viewModel.removeQueueItem(at)
+                            if (removed != null) undo = at to removed
+                            removed != null
+                        } else false
+                    }
+                )
+                val row: @Composable () -> Unit = {
+                    QueueRow(
+                        track = item.track,
+                        isCurrent = isCurrent,
+                        isPast = isPast,
+                        offline = item.track.id in offlineIds,
+                        downloading = downloadStates[item.track.id] == com.zonik.app.media.DownloadState.DOWNLOADING,
+                        onClick = { viewModel.skipToIndex(index) },
+                        handle = if (canEdit && !isCurrent) Modifier.pointerInput(item.key) {
+                            detectDragGestures(
+                                onDragStart = {
+                                    draggingKey = item.key
+                                    dragFrom = items.indexOfFirst { it.key == item.key }
+                                    dragOffset = 0f
+                                },
+                                onDrag = { change, amount ->
+                                    change.consume()
+                                    dragOffset += amount.y
+                                    val cur = items.indexOfFirst { it.key == item.key }
+                                    // Never move past the song that is playing.
+                                    val target = when {
+                                        dragOffset > rowPx / 2 && cur < items.lastIndex -> cur + 1
+                                        dragOffset < -rowPx / 2 && cur > 0 -> cur - 1
+                                        else -> cur
+                                    }
+                                    if (target != cur && target != items.indexOfFirst { it.track.id == currentId }) {
+                                        items = items.toMutableList().apply { add(target, removeAt(cur)) }
+                                        dragOffset += if (target > cur) -rowPx else rowPx
+                                    }
+                                },
+                                onDragEnd = {
+                                    val to = items.indexOfFirst { it.key == item.key }
+                                    if (dragFrom >= 0 && to >= 0 && to != dragFrom) viewModel.moveQueueItem(dragFrom, to)
+                                    draggingKey = null; dragOffset = 0f; dragFrom = -1
+                                },
+                                onDragCancel = {
+                                    items = queue.mapIndexed { i, t -> QItem("$i-${t.id}", t) }
+                                    draggingKey = null; dragOffset = 0f; dragFrom = -1
+                                }
+                            )
+                        } else null
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .then(if (dragging) Modifier.zIndex(1f).graphicsLayer { translationY = dragOffset; shadowElevation = 8f } else Modifier.animateItem())
+                ) {
+                    if (canEdit && !isCurrent) {
+                        SwipeToDismissBox(
+                            state = dismissState,
+                            enableDismissFromStartToEnd = false,
+                            backgroundContent = {
+                                Row(
+                                    modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.errorContainer).padding(end = 24.dp),
+                                    horizontalArrangement = Arrangement.End,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Remove", color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.labelLarge)
+                                    Spacer(Modifier.width(8.dp))
+                                    Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
+                                }
+                            }
+                        ) { row() }
+                    } else row()
+                }
+            }
+        }
+
+        undo?.let { (at, t) ->
+            Surface(color = MaterialTheme.colorScheme.inverseSurface, shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Removed \u201c${t.title}\u201d", color = MaterialTheme.colorScheme.inverseOnSurface,
+                        modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    TextButton(onClick = { viewModel.insertQueueItem(at, t); undo = null }) {
+                        Text("Undo", color = MaterialTheme.colorScheme.inversePrimary)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QueueRow(
+    track: Track,
+    isCurrent: Boolean,
+    isPast: Boolean,
+    offline: Boolean,
+    downloading: Boolean,
+    onClick: () -> Unit,
+    handle: Modifier?
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(64.dp)
+            .background(if (isCurrent) accent.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface)
+            .clickable(onClick = onClick)
+            .padding(start = 20.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        CoverArt(coverArtId = track.coverArt, contentDescription = null,
+            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).alpha(if (isPast) 0.5f else 1f), size = 100)
+        Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
+            Text(
+                track.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = if (isCurrent) FontWeight.Bold else null),
+                color = when { isCurrent -> accent; isPast -> MaterialTheme.colorScheme.onSurfaceVariant; else -> MaterialTheme.colorScheme.onSurface }
+            )
+            Text(
+                if (isCurrent) "Now playing" else track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        when {
+            offline -> Icon(Icons.Default.CloudDone, contentDescription = "Saved offline", modifier = Modifier.size(14.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            downloading -> CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = accent)
+        }
+        if (isCurrent) {
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.GraphicEq, contentDescription = null, tint = accent)
+            }
+        } else if (handle != null) {
+            Box(Modifier.size(48.dp).then(handle), contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.DragHandle, contentDescription = "Drag to reorder ${track.title}",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else Spacer(Modifier.width(12.dp))
+    }
+}
