@@ -547,7 +547,7 @@ class SettingsViewModel @Inject constructor(
     val syncState = syncManager.syncState
 
     fun syncNow() {
-        viewModelScope.launch { syncManager.fullSync() }
+        syncManager.startSync()
     }
 
     fun setWifiBitrate(bitrate: Int) {

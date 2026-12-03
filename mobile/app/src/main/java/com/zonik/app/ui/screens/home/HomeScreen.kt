@@ -67,7 +67,7 @@ class HomeViewModel @Inject constructor(
     val syncState = syncManager.syncState
 
     fun syncNow() {
-        viewModelScope.launch { syncManager.fullSync() }
+        syncManager.startSync()
     }
 
     fun shuffleMix() {
@@ -189,8 +189,9 @@ fun HomeScreen(
         ?: recentTracks.firstOrNull()?.coverArt
 
     com.zonik.app.ui.theme.WithAlbumScheme(coverArtId = featuredCoverArt) {
+        // The pull starts a background sync and springs back; the top bar shows its progress.
         PullToRefreshBox(
-            isRefreshing = syncState.isSyncing,
+            isRefreshing = false,
             onRefresh = viewModel::syncNow,
             modifier = Modifier
                 .fillMaxSize()
@@ -256,20 +257,8 @@ internal fun HomeContent(
                 style = MaterialTheme.typography.titleLarge
             )
             Spacer(modifier = Modifier.weight(1f))
-            if (syncState.isSyncing) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    strokeWidth = 2.dp
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-            }
             com.zonik.app.voice.VoiceMicButton()
-            IconButton(
-                onClick = onSyncNow,
-                enabled = !syncState.isSyncing
-            ) {
-                Icon(Icons.Default.Refresh, contentDescription = "Sync")
-            }
+            com.zonik.app.ui.components.SyncStatusAction(syncState = syncState, onSync = onSyncNow)
         }
 
         // Greeting
@@ -278,9 +267,6 @@ internal fun HomeContent(
             style = MaterialTheme.typography.headlineLarge,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp)
         )
-
-        // Sync status banner
-        SyncBanner(syncState = syncState, onDismiss = {})
 
         // Shuffle Mix leads: it's the one-tap "just play something", and it never runs out.
         ShuffleTile(
@@ -373,7 +359,14 @@ internal fun HomeContent(
                     backgroundColor = rowBg
                 )
             }
-        } else if (!syncState.isSyncing) {
+        } else if (syncState.isSyncing) {
+            Text(
+                text = "Getting your library from the server. You can play music meanwhile.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(32.dp)
+            )
+        } else {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -517,91 +510,6 @@ private fun ShuffleTile(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-        }
-    }
-}
-
-@Composable
-private fun SyncBanner(syncState: SyncState, onDismiss: () -> Unit) {
-    if (syncState.isSyncing) {
-        Surface(
-            color = MaterialTheme.colorScheme.primaryContainer,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                Column {
-                    Text(
-                        text = syncState.phase,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                    if (syncState.detail.isNotEmpty()) {
-                        Text(
-                            text = syncState.detail,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    if (syncState.error != null) {
-        Surface(
-            color = MaterialTheme.colorScheme.errorContainer,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                text = syncState.error,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onErrorContainer
-            )
-        }
-    }
-
-    if (!syncState.isSyncing && syncState.error == null && syncState.lastSyncResult != null) {
-        var dismissed by remember(syncState.lastSyncResult) { mutableStateOf(false) }
-
-        LaunchedEffect(syncState.lastSyncResult) {
-            delay(8000)
-            dismissed = true
-        }
-
-        if (!dismissed) {
-            Surface(
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = syncState.lastSyncResult,
-                        modifier = Modifier.weight(1f).padding(vertical = 8.dp),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
-                    IconButton(onClick = { dismissed = true }) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Dismiss",
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                    }
-                }
-            }
         }
     }
 }

@@ -1,11 +1,15 @@
 package com.zonik.app.data.repository
 
 import com.zonik.app.data.DebugLog
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -18,7 +22,9 @@ data class SyncState(
     val albumCount: Int = 0,
     val trackCount: Int = 0,
     val playlistCount: Int = 0,
-    val lastSyncResult: String? = null
+    val lastSyncResult: String? = null,
+    /** Bumped when a sync someone asked for ends, so the UI can show "Updated" once. */
+    val finishedAt: Long = 0L,
 )
 
 @Singleton
@@ -29,6 +35,16 @@ class SyncManager @Inject constructor(
 ) {
     private val _syncState = MutableStateFlow(SyncState())
     val syncState: StateFlow<SyncState> = _syncState.asStateFlow()
+
+    /** Lives as long as the app process, so a sync started from a screen keeps going after
+     *  the user leaves that screen (a screen's viewModelScope would cancel it). */
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** Starts a manual sync in the background and returns at once; the UI follows
+     *  [syncState]. A second call while one runs is a no-op (see [fullSync]). */
+    fun startSync() {
+        appScope.launch { fullSync() }
+    }
 
     /**
      * Returns true when the sync completed, was skipped as unnecessary, or another sync was
@@ -88,7 +104,8 @@ class SyncManager @Inject constructor(
                     isSyncing = false,
                     phase = "",
                     detail = "",
-                    lastSyncResult = if (background) null else "Library up to date"
+                    lastSyncResult = if (background) null else "Library up to date",
+                    finishedAt = if (background) _syncState.value.finishedAt else System.currentTimeMillis()
                 )
                 return true
             }
@@ -168,7 +185,8 @@ class SyncManager @Inject constructor(
                 albumCount = albumCount,
                 trackCount = trackCount,
                 playlistCount = playlistCount,
-                lastSyncResult = if (background) null else "Sync complete: $summary"
+                lastSyncResult = if (background) null else "Sync complete: $summary",
+                finishedAt = if (background) _syncState.value.finishedAt else System.currentTimeMillis()
             )
             return true
         } catch (e: Exception) {
@@ -180,7 +198,8 @@ class SyncManager @Inject constructor(
                 _syncState.value.copy(
                     isSyncing = false,
                     error = e.message ?: "Sync failed",
-                    lastSyncResult = "Sync failed: ${e.message}"
+                    lastSyncResult = "Sync failed: ${e.message}",
+                    finishedAt = System.currentTimeMillis()
                 )
             }
             return false

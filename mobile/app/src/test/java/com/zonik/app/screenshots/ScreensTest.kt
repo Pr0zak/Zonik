@@ -35,10 +35,18 @@ class ScreensTest {
     }
 
     @Test
-    fun home() = paparazzi.snapshot {
+    fun home() = homeWith(SyncState())
+
+    @Test
+    fun homeUpdating() = homeWith(SyncState(isSyncing = true, phase = "Syncing tracks..."))
+
+    @Test
+    fun homeUpdateFailed() = homeWith(SyncState(error = "timeout", finishedAt = 1L))
+
+    private fun homeWith(state: SyncState) = paparazzi.snapshot {
         Screen {
             HomeContent(
-                syncState = SyncState(),
+                syncState = state,
                 recentTracks = SampleData.tracks,
                 recentlyPlayed = SampleData.tracks.take(6),
                 onShuffleMix = {}, onNeglectedGems = {}, onShuffleRecentlyAdded = {},

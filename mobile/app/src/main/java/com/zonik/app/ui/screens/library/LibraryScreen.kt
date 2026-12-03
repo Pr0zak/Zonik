@@ -83,7 +83,7 @@ class LibraryViewModel @Inject constructor(
     val syncState = syncManager.syncState
 
     fun syncNow() {
-        viewModelScope.launch { syncManager.fullSync() }
+        syncManager.startSync()
     }
 
     val artists = libraryRepository.getArtists()
@@ -401,6 +401,7 @@ fun LibraryScreen(
             )
             Spacer(modifier = Modifier.weight(1f))
             com.zonik.app.voice.VoiceMicButton()
+            com.zonik.app.ui.components.SyncStatusAction(syncState = syncState, onSync = viewModel::syncNow)
         }
 
             ScrollableTabRow(selectedTabIndex = selectedTab, edgePadding = 0.dp) {
@@ -413,8 +414,9 @@ fun LibraryScreen(
                 }
             }
 
+            // The pull starts a background sync and springs back; the top bar shows its progress.
             PullToRefreshBox(
-                isRefreshing = syncState.isSyncing,
+                isRefreshing = false,
                 onRefresh = viewModel::syncNow,
                 modifier = Modifier.fillMaxSize()
             ) {

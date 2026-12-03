@@ -122,7 +122,7 @@ class MainViewModel @Inject constructor(
     }
 
     fun syncNow() {
-        viewModelScope.launch { syncManager.fullSync() }
+        syncManager.startSync()
     }
 
     /** Checks GitHub for a newer release exactly once per process (on phone launch). */
