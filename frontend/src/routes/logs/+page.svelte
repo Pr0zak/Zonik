@@ -262,11 +262,11 @@
 
 	<div class="inline-flex gap-1 mb-4 bg-[var(--surface-container-low)] rounded-xl p-1.5 ghost-border">
 		<button onclick={() => switchView('jobs')} aria-pressed={viewMode === 'jobs'}
-			class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all {viewMode === 'jobs' ? 'bg-[var(--color-logs)] text-[var(--on-fill)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}">
+			class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors {viewMode === 'jobs' ? 'bg-[var(--color-logs)] text-[var(--on-fill)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}">
 			<ScrollText class="w-3.5 h-3.5 inline -mt-0.5 mr-1.5" />Jobs
 		</button>
 		<button onclick={() => switchView('app')} aria-pressed={viewMode === 'app'}
-			class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all {viewMode === 'app' ? 'bg-[var(--color-logs)] text-[var(--on-fill)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}">
+			class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors {viewMode === 'app' ? 'bg-[var(--color-logs)] text-[var(--on-fill)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}">
 			<Smartphone class="w-3.5 h-3.5 inline -mt-0.5 mr-1.5" />App logs
 			{#if appTotal > 0}
 				<span class="ml-1 text-[11px] font-mono bg-black/20 px-1.5 py-0.5 rounded-full">{appTotal}</span>

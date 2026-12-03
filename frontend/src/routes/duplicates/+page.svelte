@@ -501,7 +501,7 @@
 										<!-- Quality bar -->
 										<div class="flex items-center gap-2 flex-shrink-0 hidden md:flex min-w-[100px]">
 											<div class="w-16 h-2 bg-[var(--surface-container)] rounded-full overflow-hidden">
-												<div class="h-full rounded-full transition-all {qualityBarColor(qpct)}" style="width: {qpct}%"></div>
+												<div class="h-full rounded-full transition-[width] {qualityBarColor(qpct)}" style="width: {qpct}%"></div>
 											</div>
 											<span class="text-xs text-[var(--text-muted)] font-mono w-6 text-right">{track.quality_score}</span>
 										</div>

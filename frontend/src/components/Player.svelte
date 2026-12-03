@@ -245,7 +245,7 @@
 					onkeydown={seekKey} role="slider" tabindex="0" aria-label="Seek"
 					aria-valuemin="0" aria-valuemax={Math.round(duration || 0)} aria-valuenow={Math.round(currentTime || 0)}
 					aria-valuetext="{formatDuration(currentTime)} of {formatDuration(duration)}">
-					<div class="h-full bg-[var(--color-primary)] rounded-full transition-all relative"
+					<div class="h-full bg-[var(--color-primary)] rounded-full transition-[width] relative"
 						style="width: {duration ? (currentTime / duration * 100) : 0}%">
 						<div class="absolute right-0 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-[var(--color-primary)] opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity"></div>
 					</div>
@@ -282,7 +282,7 @@
 				onkeydown={seekKey} role="slider" tabindex="0" aria-label="Seek"
 				aria-valuemin="0" aria-valuemax={Math.round(duration || 0)} aria-valuenow={Math.round(currentTime || 0)}
 				aria-valuetext="{formatDuration(currentTime)} of {formatDuration(duration)}">
-				<div class="h-full bg-[var(--color-primary)] rounded-full transition-all"
+				<div class="h-full bg-[var(--color-primary)] rounded-full transition-[width]"
 					style="width: {duration ? (currentTime / duration * 100) : 0}%"></div>
 			</div>
 			<span class="font-mono tabular-nums text-xs">{formatDuration(duration)}</span>

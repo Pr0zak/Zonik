@@ -253,6 +253,7 @@
 					<ul class="rail" aria-label="Albums with tracks added in the last 7 days">
 						{#each dashboard.recent_albums as al (al.id)}
 							<li class="it">
+								<a class="al" href="/library?tab=tracks&album={encodeURIComponent(al.id)}&album_name={encodeURIComponent(al.title)}" aria-label="{al.title} by {al.artist || 'unknown artist'}, open in Library">
 								<div class="cv">
 									<img src={coverUrl(al.cover_art, 240)} alt="" loading="lazy"
 										onerror={(e) => { e.currentTarget.style.display = 'none'; }} />
@@ -261,6 +262,7 @@
 								<span class="t">{al.title}</span>
 								<span class="s">{al.artist || 'Unknown artist'}</span>
 								<span class="s zsrc-ink num">{al.tracks_added} {al.tracks_added === 1 ? 'track' : 'tracks'}, {formatWhen(al.added_at)}</span>
+								</a>
 							</li>
 						{/each}
 					</ul>
@@ -359,8 +361,7 @@
 	.barl { display: flex; gap: 16px; font-size: 12px; color: var(--muted); margin: 0 0 6px; }
 	.key { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: 0; }
 
-	.rail { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; margin: 0 -14px 0 0; padding: 0 14px 6px 0; list-style: none; scrollbar-width: none; }
-	.rail::-webkit-scrollbar { display: none; }
+	.rail { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; margin: 0 -14px 0 0; padding: 0 14px 6px 0; list-style: none; scrollbar-width: thin; }
 	.it { flex: 0 0 auto; width: 128px; display: flex; flex-direction: column; gap: 2px; scroll-snap-align: start; }
 	.cv {
 		width: 100%; aspect-ratio: 1; border-radius: 10px; position: relative; overflow: hidden; display: grid; place-items: center;
@@ -370,4 +371,6 @@
 	.it .t { font-size: 13px; font-weight: 600; color: var(--ink); line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 	.it .s { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	.it .s.zsrc-ink { color: color-mix(in srgb, var(--src) 70%, #fff); }
+	.al { display: flex; flex-direction: column; gap: 2px; color: inherit; text-decoration: none; border-radius: 10px; }
+	.al:hover .t { text-decoration: underline; text-underline-offset: 3px; }
 </style>

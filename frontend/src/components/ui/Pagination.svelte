@@ -26,9 +26,9 @@
 			</Button>
 		{/if}
 		{#if limitOptions.length > 0}
-			<select value={limit}
+			<select value={limit} aria-label="Items per page"
 				onchange={(e) => onchange?.(0, parseInt(e.target.value))}
-				class="bg-[var(--surface-container)] ghost-border rounded-md px-2 py-1 text-xs text-[var(--text-body)] focus:outline-none">
+				class="bg-[var(--surface-container)] border border-[var(--control-edge)] rounded-md px-2 py-1 min-h-[44px] md:min-h-0 text-base md:text-xs text-[var(--text-body)]">
 				{#each limitOptions as opt}
 					<option value={opt} selected={opt === limit}>{opt} / page</option>
 				{/each}

@@ -275,7 +275,7 @@
 			{#if building}
 				<span class="flex items-center gap-2 text-[var(--text-primary)]"><Loader2 class="w-4 h-4 animate-spin" />Reading tags… {status.done.toLocaleString()} of {status.total.toLocaleString()}</span>
 				<div class="mt-2 h-1.5 w-72 max-w-full rounded bg-[var(--surface-container-high)] overflow-hidden">
-					<div class="h-full transition-all" style="width: {status.total ? (100 * status.done) / status.total : 0}%; background: {COLOR}"></div>
+					<div class="h-full transition-[width]" style="width: {status.total ? (100 * status.done) / status.total : 0}%; background: {COLOR}"></div>
 				</div>
 			{:else if status?.state === 'error'}
 				<span class="text-[var(--color-error)]">Couldn't build the plan: {status.error}</span>

@@ -1,11 +1,14 @@
 <script>
 	/**
 	 * One download's whole story (Release 2, option B drawer): a sticky column at
-	 * ≥1280 px, a bottom sheet below. Fetches GET /api/jobs/{id}?detail=1 when it
+	 * ≥1280 px, a bottom sheet below. As a sheet it is a real dialog (role="dialog",
+	 * aria-modal, focus moves in and back, Tab stays inside, Escape closes); as the
+	 * column beside the Live list it is a labelled region that leaves the page usable.
+	 * Fetches GET /api/jobs/{id}?detail=1 when it
 	 * opens and whenever `version` changes (the page bumps it on a job_update for
 	 * this job); every sentence comes from lib/downloads (timeline.js, stage.js).
 	 */
-	import { untrack } from 'svelte';
+	import { untrack, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { X, Search, RotateCcw, Ban, Trash2, Play, Library } from 'lucide-svelte';
 	import { api } from '$lib/api.js';
@@ -39,6 +42,35 @@
 	let loadError = $state('');
 	let busy = $state(null); // the action in flight
 	let reqSeq = 0;
+
+	const uid = $props.id();
+	const titleId = `job-drawer-title-${uid}`;
+	let panel = $state(null);
+
+	// The column only exists at >= 1280 px and only when the page asks for it (not `sheet`).
+	let wide = $state(false);
+	$effect(() => {
+		const mq = window.matchMedia('(min-width: 1280px)');
+		wide = mq.matches;
+		const on = (e) => (wide = e.matches);
+		mq.addEventListener('change', on);
+		return () => mq.removeEventListener('change', on);
+	});
+	let modal = $derived(sheet || !wide);
+
+	// Focus moves into the drawer when it opens and back to what opened it when it closes
+	// (the page unmounts the drawer on close, so the cleanup runs then).
+	let opened = $derived(!!jobId);
+	$effect(() => {
+		if (!opened) return;
+		const back = document.activeElement;
+		tick().then(() => panel?.focus());
+		return () => {
+			if (back?.isConnected) back.focus?.();
+		};
+	});
+
+	const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 	async function load(id) {
 		const seq = ++reqSeq;
@@ -90,7 +122,24 @@
 	}
 
 	function onKeydown(e) {
-		if (e.key === 'Escape' && jobId) close();
+		if (!jobId) return;
+		// A dialog opened on top (a confirm sheet) handles its own keys.
+		if ([...document.querySelectorAll('[aria-modal="true"]')].some((el) => el !== panel)) return;
+		if (e.key === 'Escape') {
+			e.preventDefault();
+			close();
+			return;
+		}
+		if (e.key === 'Tab' && modal && panel) {
+			const items = [...panel.querySelectorAll(FOCUSABLE)].filter((el) => el.offsetParent !== null);
+			if (!items.length) { e.preventDefault(); panel.focus(); return; }
+			const first = items[0];
+			const last = items[items.length - 1];
+			const el = document.activeElement;
+			const outside = !panel.contains(el) || el === panel;
+			if (e.shiftKey && (el === first || outside)) { e.preventDefault(); last.focus(); }
+			else if (!e.shiftKey && (el === last || outside)) { e.preventDefault(); first.focus(); }
+		}
 	}
 
 	// The job as the sentences read it: the detail once loaded, else the row.
@@ -198,21 +247,27 @@
 	<div class="fixed inset-0 z-30 bg-black/60 {sheet ? '' : 'xl:hidden'}" onclick={close}></div>
 
 	<aside
-		class="fixed inset-x-0 bottom-0 z-40 max-h-[82vh] overflow-auto rounded-t-3xl shadow-float animate-slide-up
+		bind:this={panel}
+		class="jd fixed inset-x-0 bottom-0 z-40 max-h-[82vh] overflow-auto rounded-t-3xl shadow-float animate-slide-up focus:outline-none
 			{sheet ? 'xl:mx-auto xl:max-w-3xl' : 'xl:sticky xl:inset-auto xl:top-14 xl:z-auto xl:max-h-[calc(100vh-4.5rem)] xl:rounded-3xl xl:shadow-none xl:animate-none'}
 			p-5 bg-[var(--surface-container)]"
-		aria-label="Download details"
+		role={modal ? 'dialog' : 'region'}
+		aria-modal={modal ? 'true' : undefined}
+		aria-labelledby={titleId}
+		tabindex="-1"
 	>
 		<div class="w-10 h-1 rounded-full bg-[var(--surface-container-highest)] mx-auto -mt-1 mb-3.5 {sheet ? '' : 'xl:hidden'}" aria-hidden="true"></div>
 
 		<div class="flex justify-between items-start gap-3">
-			<h3 class="text-base leading-[1.375rem] font-semibold text-[var(--text-primary)] min-w-0 break-words">{title}</h3>
+			<h2 id={titleId} class="text-base leading-[1.375rem] font-semibold text-[var(--text-primary)] min-w-0 break-words pt-2.5 md:pt-1.5">
+				<span class="sr-only">Download details: </span>{title}
+			</h2>
 			<button
-				class="w-7 h-7 flex-shrink-0 flex items-center justify-center rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-container-highest)] transition-colors"
-				aria-label="Close"
+				class="w-11 h-11 md:w-9 md:h-9 -mr-2 -mt-1 flex-shrink-0 flex items-center justify-center rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-container-highest)] transition-colors"
+				aria-label="Close details"
 				onclick={close}
 			>
-				<X class="w-4 h-4" />
+				<X class="w-5 h-5" />
 			</button>
 		</div>
 
@@ -286,7 +341,7 @@
 				</p>
 			{/if}
 
-			<div class="flex flex-wrap gap-2 mt-5">
+			<div class="jd-acts flex flex-wrap gap-2 mt-5">
 				{#if isLive}
 					{#if actions.searchByHand}
 						<Button variant="secondary" size="sm" disabled={!!busy} onclick={() => actions.searchByHand(searchQuery(), job)}>
@@ -335,3 +390,11 @@
 		Pick a row to see its story
 	</aside>
 {/if}
+
+<style>
+	.jd { overscroll-behavior: contain; }
+	/* 44 px targets on phones for the action buttons. */
+	@media (max-width: 767px) {
+		.jd-acts :global(button) { min-height: 44px; padding-left: 14px; padding-right: 14px; }
+	}
+</style>

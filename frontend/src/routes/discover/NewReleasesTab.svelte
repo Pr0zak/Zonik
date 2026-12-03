@@ -1,10 +1,12 @@
 <script>
-	import { onDestroy } from 'svelte';
+	import { onMount, onDestroy } from 'svelte';
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import { setParams } from '$lib/urlstate.js';
 	import { addToast } from '$lib/stores.js';
 	import { downloadAndPoll } from '$lib/download.js';
-	import { Loader2, RefreshCw, Download, Check, X, Music, Disc3, ExternalLink } from 'lucide-svelte';
-	import Card from '../../components/ui/Card.svelte';
+	import { Loader2, RefreshCw, Download, Music, Disc3, ExternalLink, Rocket } from 'lucide-svelte';
+	import Section from '../../components/ui/Section.svelte';
 	import Button from '../../components/ui/Button.svelte';
 	import Badge from '../../components/ui/Badge.svelte';
 	import Skeleton from '../../components/ui/Skeleton.svelte';
@@ -18,7 +20,8 @@
 	let cached = $state(false);
 	let errorMessage = $state(null);
 	let bulkDownloading = $state(false);
-	let groupByAlbum = $state(true);
+	// Grouped by album unless ?flat=1 (a view filter, so it replaces the history entry).
+	let groupByAlbum = $derived(page.url.searchParams.get('flat') !== '1');
 
 	let _destroyed = false;
 	onDestroy(() => { _destroyed = true; });
@@ -122,95 +125,56 @@
 		return `${d}d ago`;
 	}
 
-	$effect(() => { if (!tracks.length && !loading && !errorMessage) load(); });
+	// Load once when the tab opens (the old $effect re-ran itself whenever a load came back empty).
+	onMount(load);
 </script>
 
 {#snippet trackRow(t)}
 	{@const status = trackStatus[trackKey(t)]}
-	<div class="px-4 py-3 flex items-center gap-3 hover:bg-[var(--surface-container-high)] transition-colors
-		{status === 'completed' ? 'bg-green-500/5' : ''}
-		{status === 'failed' ? 'bg-red-500/5' : ''}">
-		<div class="flex-shrink-0 w-10 h-10 rounded overflow-hidden bg-[var(--surface-container-high)]">
-			{#if t.cover_url}
-				<img src={t.cover_url} alt="" class="w-full h-full object-cover" loading="lazy" />
-			{:else}
-				<div class="w-full h-full flex items-center justify-center">
-					<Music class="w-4 h-4 text-[var(--text-disabled)]" />
-				</div>
-			{/if}
+	<div class="zrow {status === 'completed' ? 'row-done' : ''} {status === 'failed' ? 'row-fail' : ''}">
+		<div class="cover">
+			<Music class="w-4 h-4" aria-hidden="true" />
+			{#if t.cover_url}<img src={t.cover_url} alt="" loading="lazy" />{/if}
 		</div>
 		<div class="flex-1 min-w-0">
-			<div class="font-medium text-sm text-[var(--text-primary)] truncate">{t.track}</div>
-			<div class="text-xs text-[var(--text-secondary)] truncate">
-				{t.artist}
-				{#if t.album}
-					<span class="text-[var(--text-muted)]">, {t.album}</span>
-				{/if}
-				{#if t.year}
-					<span class="text-[var(--text-disabled)]">, {t.year}</span>
-				{/if}
-			</div>
+			<div class="rt truncate">{t.track}</div>
+			<div class="rs truncate">{t.artist}{t.album ? `, ${t.album}` : ''}{t.year ? `, ${t.year}` : ''}</div>
 		</div>
-		<div class="flex items-center gap-2 flex-shrink-0">
+		<div class="flex items-center gap-1 flex-shrink-0">
 			{#if t.in_library}
 				<Badge variant="success">In library</Badge>
 			{:else if status === 'completed'}
-				<span class="inline-flex items-center gap-1 text-green-400 text-xs font-medium">
-					<Check class="w-3.5 h-3.5" /> Downloaded
-				</span>
+				<Badge variant="success">Downloaded</Badge>
 			{:else if status === 'failed'}
-				<span class="inline-flex items-center gap-2">
-					<span class="text-red-400 text-xs font-medium inline-flex items-center gap-1">
-						<X class="w-3.5 h-3.5" /> Failed
-					</span>
-					<button onclick={() => downloadOne(t)}
-						class="text-[var(--text-muted)] hover:text-white text-xs underline">Retry</button>
-				</span>
+				<Badge variant="error">Failed</Badge>
+				<button onclick={() => downloadOne(t)} class="txtbtn" aria-label="Retry download of {t.track}">Retry</button>
 			{:else if status === 'downloading' || status === 'queued'}
-				<span class="inline-flex items-center gap-1.5 text-blue-400 text-xs font-medium">
-					<Loader2 class="w-3.5 h-3.5 animate-spin" />
-					{status === 'queued' ? 'Queued' : 'Downloading'}
-				</span>
+				<span class="busy"><Loader2 class="w-3.5 h-3.5 animate-spin" aria-hidden="true" />{status === 'queued' ? 'Queued' : 'Downloading'}</span>
 			{:else}
-				<Button variant="success" size="sm" onclick={() => downloadOne(t)} aria-label="Download {t.track}" title="Download">
-					<Download class="w-3 h-3" />
-					Download
-				</Button>
+				<button onclick={() => downloadOne(t)} class="ibtn dl wide" title="Download" aria-label="Download {t.track}">
+					<Download class="w-4 h-4" aria-hidden="true" />
+					<span class="hidden md:inline">Download</span>
+				</button>
 			{/if}
 		</div>
 	</div>
 {/snippet}
 
-<!-- Header / actions -->
-<Card padding="p-4" class="mb-4">
-	<div class="flex flex-wrap items-center gap-3">
-		<div class="flex items-center gap-4 flex-1 min-w-0">
+<Section source="fm" icon={Rocket} from="From Spotify" title="New releases"
+	aside={tracks.length ? `${missingCount.toLocaleString()} missing` : ''}>
+	<div class="dhead">
+		<p class="dline">
 			{#if tracks.length}
-				<div class="flex items-center gap-1.5">
-					<span class="text-2xl font-bold text-[var(--text-primary)]">{missingCount}</span>
-					<span class="text-xs text-[var(--text-muted)]">missing</span>
-				</div>
-				<div class="flex items-center gap-1.5">
-					<span class="text-2xl font-bold text-green-400">{inLibraryCount}</span>
-					<span class="text-xs text-[var(--text-muted)]">in library</span>
-				</div>
-				<div class="text-xs text-[var(--text-muted)] font-mono hidden sm:block">
-					{total} tracks on {groupedByAlbum.length} albums
-					{#if fetchedAt}
-						, fetched {formatAge(fetchedAt)}{cached ? ' (cached)' : ''}
-					{/if}
-				</div>
-				<label class="flex items-center gap-1.5 text-xs text-[var(--text-muted)] cursor-pointer ml-2">
-					<input type="checkbox" bind:checked={groupByAlbum} class="rounded cursor-pointer" />
-					Group by album
-				</label>
+				<b>{total.toLocaleString()}</b> tracks on {groupedByAlbum.length} albums, <b>{inLibraryCount.toLocaleString()}</b> already in your library{fetchedAt ? `. Fetched ${formatAge(fetchedAt)}${cached ? ' (cached)' : ''}` : ''}.
 			{:else}
-				<span class="text-xs text-[var(--text-muted)]">Recent album drops from Spotify</span>
+				Recent album drops from Spotify.
 			{/if}
-		</div>
-		<div class="flex items-center gap-2">
+		</p>
+		<!-- With nothing to show, the empty state below carries the action. -->
+		{#if tracks.length || loading}
+		<div class="dacts">
 			<Button variant="default" size="sm" onclick={load} loading={loading}>
-				<RefreshCw class="w-3.5 h-3.5" />
+				{#if !loading}<RefreshCw class="w-3.5 h-3.5" />{/if}
 				Refresh
 			</Button>
 			{#if missingCount > 0}
@@ -219,28 +183,31 @@
 					Download {missingCount}
 				</Button>
 			{/if}
+			{#if tracks.length}
+				<label class="chk">
+					<input type="checkbox" checked={groupByAlbum} onchange={(e) => setParams({ flat: e.currentTarget.checked ? null : '1' }, { push: false })} />
+					Group by album
+				</label>
+			{/if}
 		</div>
+		{/if}
 	</div>
-</Card>
 
-{#if loading && !tracks.length}
-	<Card padding="p-0">
-		<div class="space-y-0.5">
+	{#if loading && !tracks.length}
+		<div class="space-y-1" aria-hidden="true">
 			{#each Array(8) as _}
-				<div class="px-4 py-4 flex items-center gap-4">
-					<Skeleton class="h-10 w-10 rounded" />
+				<div class="py-2.5 flex items-center gap-3">
+					<Skeleton class="h-10 w-10 rounded-lg" />
 					<div class="flex-1 space-y-1.5">
-						<Skeleton class="h-4 w-40" />
+						<Skeleton class="h-4 w-40 max-w-full" />
 						<Skeleton class="h-3 w-28" />
 					</div>
 					<Skeleton class="h-5 w-16 rounded-full" />
 				</div>
 			{/each}
 		</div>
-	</Card>
-{:else if errorMessage}
-	<Card>
-		<EmptyState title={errorMessage === 'Spotify not configured' ? 'Spotify is not set up' : "Couldn't load new releases"} description={errorMessage === 'Spotify not configured' ? 'Add Spotify client credentials in Settings to see new releases.' : errorMessage}>
+	{:else if errorMessage}
+		<EmptyState compact title={errorMessage === 'Spotify not configured' ? 'Spotify is not set up' : "Couldn't load new releases"} description={errorMessage === 'Spotify not configured' ? 'Add Spotify client credentials in Settings to see new releases.' : errorMessage}>
 			{#snippet icon()}<Disc3 class="w-12 h-12" />{/snippet}
 			{#snippet action()}
 				{#if errorMessage === 'Spotify not configured'}
@@ -250,60 +217,51 @@
 				{/if}
 			{/snippet}
 		</EmptyState>
-	</Card>
-{:else if !tracks.length}
-	<Card>
-		<EmptyState title="No new releases" description="Spotify didn't return any new releases. Try again in a few hours.">
+	{:else if !tracks.length}
+		<EmptyState compact title="No new releases" description="Spotify didn't return any new releases. Try again in a few hours.">
 			{#snippet icon()}<Disc3 class="w-12 h-12" />{/snippet}
 			{#snippet action()}
 				<Button variant="secondary" size="sm" onclick={load} loading={loading}><RefreshCw class="w-3.5 h-3.5" /> Refresh</Button>
 			{/snippet}
 		</EmptyState>
-	</Card>
-{:else if groupByAlbum}
-	<div class="space-y-4">
-		{#each groupedByAlbum as g}
-			<Card padding="p-0">
-				<div class="px-4 py-3 flex items-center gap-3 bg-[var(--surface-container)]">
-					{#if g.cover_url}
-						<img src={g.cover_url} alt="" class="w-12 h-12 rounded object-cover flex-shrink-0" />
-					{:else}
-						<div class="w-12 h-12 rounded bg-[var(--surface-container-high)] flex items-center justify-center flex-shrink-0">
-							<Disc3 class="w-5 h-5 text-[var(--text-disabled)]" />
+	{:else if groupByAlbum}
+		<div class="nr-albums">
+			{#each groupedByAlbum as g}
+				<div class="nr-album">
+					<div class="nr-ahead">
+						<div class="cover nr-cover">
+							<Disc3 class="w-5 h-5" aria-hidden="true" />
+							{#if g.cover_url}<img src={g.cover_url} alt="" loading="lazy" />{/if}
 						</div>
-					{/if}
-					<div class="flex-1 min-w-0">
-						<div class="font-semibold text-sm text-[var(--text-primary)] truncate">{g.album}</div>
-						<div class="text-xs text-[var(--text-secondary)] truncate">
-							{g.artist}
-							{#if g.release_date}
-								<span class="text-[var(--text-disabled)]">, {g.release_date}</span>
-							{/if}
-							<span class="text-[var(--text-muted)]">, {g.tracks.length} tracks</span>
+						<div class="flex-1 min-w-0">
+							<h3 class="rt truncate m-0">{g.album}</h3>
+							<div class="rs truncate">{g.artist}{g.release_date ? `, ${g.release_date}` : ''}, {g.tracks.length} {g.tracks.length === 1 ? 'track' : 'tracks'}</div>
 						</div>
+						{#if g.spotify_url}
+							<a href={g.spotify_url} target="_blank" rel="noopener noreferrer" class="ibtn"
+								title="Open on Spotify" aria-label="Open {g.album} on Spotify">
+								<ExternalLink class="w-4 h-4" aria-hidden="true" />
+							</a>
+						{/if}
 					</div>
-					{#if g.spotify_url}
-						<a href={g.spotify_url} target="_blank" rel="noopener noreferrer"
-							class="text-[var(--text-muted)] hover:text-[var(--color-discover)] transition-colors flex-shrink-0"
-							title="Open on Spotify" aria-label="Open {g.album} on Spotify">
-							<ExternalLink class="w-4 h-4" />
-						</a>
-					{/if}
-				</div>
-				<div class="space-y-0.5">
 					{#each g.tracks as t}
 						{@render trackRow(t)}
 					{/each}
 				</div>
-			</Card>
-		{/each}
-	</div>
-{:else}
-	<Card padding="p-0">
-		<div class="space-y-0.5">
+			{/each}
+		</div>
+	{:else}
+		<div>
 			{#each tracks as t}
 				{@render trackRow(t)}
 			{/each}
 		</div>
-	</Card>
-{/if}
+	{/if}
+</Section>
+
+<style>
+	.nr-albums { display: flex; flex-direction: column; gap: 10px; }
+	.nr-album { border-radius: 12px; padding: 4px 10px; background: color-mix(in srgb, var(--surface) 55%, transparent); }
+	.nr-ahead { display: flex; align-items: center; gap: 12px; padding: 8px 0 6px; }
+	:global(.disc) .nr-ahead :global(.nr-cover) { width: 48px; height: 48px; }
+</style>

@@ -73,7 +73,7 @@ export function realVersion(v) {
 	return typeof v === 'string' && /^\d+\.\d+/.test(v) ? v : null;
 }
 
-export const inputClass = 'w-full bg-[var(--bg-primary)] border border-[var(--control-edge)] rounded-md px-3 py-1.5 text-base md:text-sm text-[var(--text-body)] placeholder-[var(--text-disabled)] focus:border-[var(--s1)]';
+export const inputClass = 'w-full bg-[var(--bg-primary)] border border-[var(--control-edge)] rounded-md px-3 py-1.5 min-h-[44px] md:min-h-0 text-base md:text-sm text-[var(--text-body)] placeholder-[var(--text-disabled)] focus:border-[var(--s1)]';
 
 export function formatRelativeTime(iso) {
 	if (!iso) return '';

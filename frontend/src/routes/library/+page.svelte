@@ -1,9 +1,10 @@
 <script>
 	import ErrorState from '../../components/ui/ErrorState.svelte';
 	import ScheduleLink from '../../components/ui/ScheduleLink.svelte';
-	import { onMount } from 'svelte';
-	import { goto } from '$app/navigation';
-	import { page } from '$app/stores';
+	import { onMount, untrack, tick } from 'svelte';
+	import { page } from '$app/state';
+	import { setParams, openOverlay, closeOverlay, overlayOpen } from '$lib/urlstate.js';
+	import Section from '../../components/ui/Section.svelte';
 	import { api } from '$lib/api.js';
 	import FormatBadge from '../../components/ui/FormatBadge.svelte';
 	import { confirmAction, currentTrack, addToast, activeJobs, playTrack as storePlayTrack, isMobile } from '$lib/stores.js';
@@ -13,7 +14,7 @@
 		Play, ChevronLeft, Grid3x3, List, Trash2, CheckSquare, Heart,
 		MoreVertical, Pencil, AudioWaveform, ShieldBan, Clock, Columns3,
 		Eye, Loader2, X, Check, RotateCcw,
-		ChevronDown, ChevronUp, Sparkles
+		ChevronDown, ChevronUp, ChevronsUpDown, Sparkles, Library
 	} from 'lucide-svelte';
 	import PageHeader from '../../components/ui/PageHeader.svelte';
 	import Card from '../../components/ui/Card.svelte';
@@ -32,9 +33,33 @@
 		{ id: 'albums', label: 'Albums', icon: Disc3 },
 	];
 
-	let tab = $state('tracks');
-	let search = $state('');
-	let offset = $state(0);
+	const TAB_IDS = tabs.map(t => t.id);
+
+	// View state lives in the URL (DESIGN.md rule 7: Back steps back within the page):
+	// ?tab, ?offset, ?search, ?sort, ?order, ?view, ?flagged, ?analyzed, ?artist(+artist_name),
+	// ?album(+album_name). ?track=<id> highlights one track (links from Downloads).
+	const sp = $derived(page.url.searchParams);
+	const tab = $derived(TAB_IDS.includes(sp.get('tab')) ? sp.get('tab') : 'tracks');
+	const offset = $derived(Math.max(0, parseInt(sp.get('offset') || '0', 10) || 0));
+	const urlSearch = $derived(sp.get('search') || '');
+	const sort = $derived(sp.get('sort') || 'created_at');
+	const order = $derived(sp.get('order') === 'asc' ? 'asc' : 'desc');
+	const analyzedFilter = $derived(['yes', 'no'].includes(sp.get('analyzed')) ? sp.get('analyzed') : ''); // '', 'yes', 'no'
+	const flaggedFilter = $derived(sp.get('flagged') === '1'); // show only rating=1 tracks
+	const filterArtistId = $derived(sp.get('artist') || '');
+	const filterArtistName = $derived(sp.get('artist_name') || '');
+	const filterAlbumId = $derived(sp.get('album') || '');
+	const filterAlbumName = $derived(sp.get('album_name') || '');
+	const trackParam = $derived(sp.get('track') || '');
+
+	// The search box is local while typing and lands in ?search= after a pause (replacing the
+	// history entry). lastPushedSearch stops a late URL update from clobbering newer keystrokes.
+	let search = $state(page.url.searchParams.get('search') || '');
+	let lastPushedSearch = page.url.searchParams.get('search') || '';
+	$effect(() => {
+		const s = urlSearch;
+		if (s !== lastPushedSearch) { lastPushedSearch = s; search = s; }
+	});
 	const limitOptions = [24, 48, 96, 192];
 	// Remembered per browser. Pages rather than endless scroll on purpose: select mode and
 	// the bulk actions work on the visible page. 24 was a lot of paging for 6,500+ tracks.
@@ -47,10 +72,20 @@
 	let limit = $state(savedLimit());
 	let loading = $state(true);
 	// Tracks open as a list (format, bitrate and analysis columns matter more here than covers);
-	// the last choice is remembered.
+	// the last choice is remembered and also kept in ?view= so Back returns to it. A search or
+	// track link without ?view opens the list.
 	const VIEW_KEY = 'zonik.library.view';
-	let viewMode = $state((typeof localStorage !== 'undefined' && localStorage.getItem(VIEW_KEY)) || 'list');
-	$effect(() => { try { localStorage.setItem(VIEW_KEY, viewMode); } catch {} });
+	let savedView = 'list';
+	try { savedView = localStorage.getItem(VIEW_KEY) === 'grid' ? 'grid' : 'list'; } catch {}
+	const viewMode = $derived(
+		['grid', 'list'].includes(sp.get('view')) ? sp.get('view')
+			: (sp.has('search') || sp.has('track')) ? 'list' : savedView
+	);
+	function setView(v) {
+		savedView = v;
+		try { localStorage.setItem(VIEW_KEY, v); } catch {}
+		setParams({ view: v });
+	}
 
 	// Column visibility (persisted in localStorage)
 	const ALL_COLUMNS = [
@@ -91,14 +126,6 @@
 	// Tracks state
 	let tracks = $state([]);
 	let trackTotal = $state(0);
-	let sort = $state('created_at');
-	let order = $state('desc');
-	let analyzedFilter = $state(''); // '', 'yes', 'no'
-	let flaggedFilter = $state(false); // show only rating=1 tracks
-	let filterArtistId = $state('');
-	let filterArtistName = $state('');
-	let filterAlbumId = $state('');
-	let filterAlbumName = $state('');
 
 	// Artists state
 	let artists = $state([]);
@@ -164,8 +191,8 @@
 		} catch (e) { addToast(`Couldn't update the favorite: ${e?.message || 'no answer from the server'}`, 'error'); }
 	}
 
-	// Similar tracks modal
-	let showSimilar = $state(false);
+	// Similar tracks modal (modals are history entries: Back closes them)
+	const showSimilar = $derived(overlayOpen('similar'));
 	let similarSource = $state(null);
 	let similarTracks = $state([]);
 	let similarLoading = $state(false);
@@ -173,14 +200,14 @@
 	let similarDownloading = $state(new Set());
 
 	// Remix discovery modal
-	let showRemixes = $state(false);
+	const showRemixes = $derived(overlayOpen('remixes'));
 	let remixSource = $state(null);
 	let remixes = $state([]);
 	let remixLoading = $state(false);
 	let remixDownloadStatus = $state({}); // { "artist|name": "downloading"|"done"|"failed" }
 
 	// Find Upgrade modal
-	let showUpgrade = $state(false);
+	const showUpgrade = $derived(overlayOpen('upgrade'));
 	let upgradeTrack = $state(null);
 	let upgradeSearching = $state(false);
 	let upgradeResults = $state([]);
@@ -190,7 +217,7 @@
 	async function openUpgradeModal(track) {
 		closeMenu();
 		upgradeTrack = track;
-		showUpgrade = true;
+		openOverlay('upgrade');
 		upgradeResults = [];
 		upgradeSearchDone = false;
 		upgradeStatuses = {};
@@ -262,15 +289,36 @@
 	// Track action menu
 	let menuTrack = $state(null);
 	let menuPos = $state({ x: 0, y: 0 });
+	let menuEl = $state(null);
+	let menuTrigger = null;
 
-	function openMenu(track, e) {
+	async function openMenu(track, e) {
 		e.stopPropagation();
+		menuTrigger = e.currentTarget;
 		const rect = e.currentTarget.getBoundingClientRect();
 		menuPos = { x: rect.left, y: rect.bottom + 4 };
 		menuTrack = track;
+		await tick();
+		menuEl?.querySelector('[role="menuitem"]')?.focus();
 	}
 
-	function closeMenu() { menuTrack = null; }
+	function closeMenu(returnFocus = false) {
+		menuTrack = null;
+		if (returnFocus && menuTrigger?.isConnected) menuTrigger.focus();
+		menuTrigger = null;
+	}
+
+	function menuKeydown(e) {
+		if (e.key === 'Escape') { e.preventDefault(); closeMenu(true); return; }
+		if (e.key === 'Tab') { closeMenu(); return; }
+		if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+			e.preventDefault();
+			const items = [...(menuEl?.querySelectorAll('[role="menuitem"]') || [])];
+			const i = items.indexOf(document.activeElement);
+			const next = e.key === 'ArrowDown' ? (i + 1) % items.length : (i - 1 + items.length) % items.length;
+			items[next]?.focus();
+		}
+	}
 
 	async function deleteTrack(track) {
 		closeMenu();
@@ -294,7 +342,7 @@
 
 	// Edit track modal
 	let editTrack = $state(null);
-	let showEdit = $state(false);
+	const showEdit = $derived(overlayOpen('edit'));
 	let editForm = $state({ title: '', genre: '', year: '', track_number: '' });
 	let editSaving = $state(false);
 
@@ -311,7 +359,7 @@
 			track_number: track.track_number || '',
 		};
 		editTrack = track;
-		showEdit = true;
+		openOverlay('edit');
 		// Fetch full track details (includes file_path, sample_rate, bit_depth)
 		try {
 			const full = await api.getTrack(track.id);
@@ -330,100 +378,101 @@
 			if (editForm.track_number) data.track_number = parseInt(editForm.track_number) || null;
 			await api.updateTrack(editTrack.id, data);
 			addToast('Track updated', 'success');
-			showEdit = false;
+			closeOverlay('edit');
 			await loadData();
 		} catch (e) { addToast(`Couldn't update the track: ${e?.message || 'no answer from the server'}`, 'error'); }
 		finally { editSaving = false; }
 	}
 
-	// Artist detail overlay
-	let selectedArtist = $state(null);
+	// Artist detail: a full view inside the Artists tab, opened as a history entry
+	// (openOverlay('artist')) so Back returns to the artist list. The artist rides along in
+	// page.state, so a modal opened on top of it keeps it visible.
+	const selectedArtist = $derived(tab === 'artists' && page.state?.artistId ? page.state.artist : null);
 	let artistAlbums = $state([]);
 	let artistTracks = $state([]);
+	let loadedArtistId = null;
+	$effect(() => {
+		const a = selectedArtist;
+		if (a?.id && a.id !== loadedArtistId) untrack(() => loadArtistDetail(a));
+		if (!a) loadedArtistId = null;
+	});
 
 
 	let loadError = $state(false);
+	let loadSeq = 0;
 	async function loadData() {
+		const seq = ++loadSeq;
 		loading = true;
 		loadError = false;
 		try {
 			if (tab === 'tracks') {
-				const result = await api.getTracks({ offset, limit, sort, order, search: search || undefined, analyzed: analyzedFilter || undefined, artist_id: filterArtistId || undefined, album_id: filterAlbumId || undefined, rating: flaggedFilter ? 'flagged' : undefined });
+				const result = await api.getTracks({ offset, limit, sort, order, search: urlSearch || undefined, analyzed: analyzedFilter || undefined, artist_id: filterArtistId || undefined, album_id: filterAlbumId || undefined, rating: flaggedFilter ? 'flagged' : undefined });
+				if (seq !== loadSeq) return;
 				tracks = result.tracks;
 				trackTotal = result.total;
 			} else if (tab === 'artists') {
-				const result = await api.getArtists({ offset, limit, search: search || undefined });
+				const result = await api.getArtists({ offset, limit, search: urlSearch || undefined });
+				if (seq !== loadSeq) return;
 				artists = result.artists;
 				artistTotal = result.total;
 			} else if (tab === 'albums') {
-				const result = await api.getAlbums({ offset, limit, search: search || undefined });
+				const result = await api.getAlbums({ offset, limit, search: urlSearch || undefined });
+				if (seq !== loadSeq) return;
 				albums = result.albums;
 				albumTotal = result.total;
 			}
 		} catch (e) {
+			if (seq !== loadSeq) return;
 			console.error('Failed to load:', e);
 			loadError = true;
 		} finally {
-			loading = false;
+			if (seq === loadSeq) loading = false;
 		}
 	}
 
+	// Reload whenever the URL's view state (or the page size) changes.
+	const queryKey = $derived(JSON.stringify([tab, offset, urlSearch, sort, order, analyzedFilter, flaggedFilter, filterArtistId, filterAlbumId]));
+	$effect(() => {
+		queryKey; limit;
+		untrack(() => loadData());
+	});
+
+	// Selection belongs to the visible page of tracks; drop it when the tab changes (also on Back).
+	let prevTab = null;
+	$effect(() => {
+		const t = tab;
+		if (prevTab !== null && prevTab !== t) untrack(() => { selectMode = false; selected = new Set(); showColPicker = false; });
+		prevTab = t;
+	});
+
 	// `?track=<id>` (e.g. "Open track" on the Downloads page): look the track up, search the
-	// tracks list for "artist title" and highlight its row. Remembered so a re-run of the effect
-	// (it also reads `search`) doesn't re-trigger it for the same id.
-	let highlightTrackId = $state(null);
+	// tracks list for "artist title" and highlight its row. Remembered so the effect doesn't
+	// re-trigger it for the same id; the highlight follows the param.
+	const highlightTrackId = $derived(trackParam || null);
 	let handledTrackParam = null;
 
 	async function openTrackParam(id) {
 		handledTrackParam = id;
-		highlightTrackId = id;
+		let q = urlSearch;
 		try {
 			const t = await api.getTrack(id);
-			search = `${t?.artist || ''} ${t?.title || ''}`.trim();
+			q = `${t?.artist || ''} ${t?.title || ''}`.trim();
 		} catch (e) {
 			console.error('Track lookup failed:', e);
 			addToast('That track is no longer in the library', 'error');
 		}
-		viewMode = 'list';
-		tab = 'tracks';
-		offset = 0;
-		await loadData();
+		if (page.url.searchParams.get('track') !== id) return;
+		await setParams({ search: q, tab: null, offset: null, view: 'list' }, { push: false });
 	}
 
-	// React to URL search param changes (TopBar navigation, even if already on /library)
 	$effect(() => {
-		const trackParam = $page.url.searchParams.get('track');
-		if (trackParam) {
-			if (trackParam !== handledTrackParam) openTrackParam(trackParam);
-			return;
-		}
-		handledTrackParam = null;
-		const searchParam = $page.url.searchParams.get('search');
-		if (searchParam && searchParam !== search) {
-			search = searchParam;
-			viewMode = 'list';
-			tab = 'tracks';
-			offset = 0;
-			loadData();
-		}
+		const id = trackParam;
+		if (id) { if (id !== handledTrackParam) untrack(() => openTrackParam(id)); }
+		else handledTrackParam = null;
 	});
 
 	onMount(async () => {
-		// Handle track / search param on initial mount
-		const trackParam = $page.url.searchParams.get('track');
-		const searchParam = $page.url.searchParams.get('search');
-		if (trackParam) {
-			await Promise.all([
-				trackParam !== handledTrackParam ? openTrackParam(trackParam) : Promise.resolve(),
-				loadFavoriteIds(),
-			]);
-		} else {
-			if (searchParam) {
-				search = searchParam;
-				viewMode = 'list';
-			}
-			await Promise.all([loadData(), loadFavoriteIds()]);
-		}
+		await loadFavoriteIds();
 		try {
 			const active = await api.getActiveJobs();
 			if (active.some(j => j.type === 'library_scan')) scanTriggered = true;
@@ -431,18 +480,25 @@
 	});
 
 	function switchTab(newTab) {
-		tab = newTab;
-		offset = 0;
-		search = '';
+		if (newTab === tab) {
+			// Tapping Artists while an artist is open goes back to the list.
+			if (selectedArtist) closeOverlay('artist');
+			return;
+		}
 		selectMode = false;
 		selected = new Set();
-		loadData();
+		setParams({ tab: newTab === 'tracks' ? null : newTab, offset: null, search: null, track: null });
 	}
 
 	const debouncedSearch = debounce(() => {
-		offset = 0;
-		loadData();
+		lastPushedSearch = search.trim();
+		setParams({ search: search.trim() || null, offset: null, view: viewMode }, { push: false });
 	}, 300);
+
+	// Filters are view changes, so each one is a history entry.
+	function setFilter(params) {
+		setParams({ ...params, offset: null });
+	}
 
 	async function scanLibrary() {
 		scanTriggered = true;
@@ -460,16 +516,22 @@
 	}
 
 	function toggleSort(col) {
-		if (sort === col) order = order === 'asc' ? 'desc' : 'asc';
-		else { sort = col; order = (col === 'created_at' || col === 'play_count') ? 'desc' : 'asc'; }
-		loadData();
+		const nextOrder = sort === col
+			? (order === 'asc' ? 'desc' : 'asc')
+			: (col === 'created_at' || col === 'play_count') ? 'desc' : 'asc';
+		setParams({ sort: col === 'created_at' ? null : col, order: nextOrder === 'desc' ? null : nextOrder, offset: null }, { push: false });
+	}
+
+	function ariaSort(col) {
+		return sort === col ? (order === 'asc' ? 'ascending' : 'descending') : 'none';
 	}
 
 	function handlePageChange(newOffset, newLimit) {
-		offset = newOffset;
-		limit = newLimit;
-		try { localStorage.setItem('libraryPageSize', String(newLimit)); } catch {}
-		loadData();
+		if (newLimit !== limit) {
+			limit = newLimit;
+			try { localStorage.setItem('libraryPageSize', String(newLimit)); } catch {}
+		}
+		setParams({ offset: newOffset || null }, { push: false });
 	}
 
 	let currentTotal = $derived(tab === 'tracks' ? trackTotal : tab === 'artists' ? artistTotal : albumTotal);
@@ -526,7 +588,7 @@
 			addToast(`Applied tags to ${data.applied} track(s)`, 'success');
 			aiTagResults = null;
 			selected = new Set();
-			await loadTracks();
+			await loadData();
 		} catch (e) { addToast(`Couldn't apply the tags: ${e?.message || 'no answer from the server'}`, 'error'); }
 	}
 
@@ -571,7 +633,7 @@
 	async function findSimilar(track, e) {
 		e.stopPropagation();
 		similarSource = track;
-		showSimilar = true;
+		openOverlay('similar');
 		similarTracks = [];
 		similarLoading = true;
 		similarTab = 'lastfm';
@@ -598,7 +660,7 @@
 	}
 	async function findRemixes(track) {
 		remixSource = track;
-		showRemixes = true;
+		openOverlay('remixes');
 		remixes = [];
 		remixLoading = true;
 		remixDownloadStatus = {};
@@ -635,9 +697,18 @@
 		addToast(`Queued ${started} downloads`, 'success');
 	}
 
+	// Moves focus to the artist's name when the detail view opens, for keyboard and screen reader users.
+	function focusOnMount(node) { node.focus(); }
+
 	// Artist detail
-	async function openArtist(artist) {
-		selectedArtist = artist;
+	function openArtist(artist) {
+		const a = { id: artist.id, name: artist.name, cover_art: artist.cover_art ?? null, track_count: artist.track_count ?? 0 };
+		openOverlay('artist', { artistId: a.id, artist: a });
+	}
+	async function loadArtistDetail(artist) {
+		loadedArtistId = artist.id;
+		artistAlbums = [];
+		artistTracks = [];
 		try {
 			const [albumsRes, tracksRes] = await Promise.all([
 				api.getAlbums({ artist_id: artist.id, limit: 100 }),
@@ -648,17 +719,14 @@
 		} catch (e) { console.error('Artist detail failed:', e); artistAlbums = []; artistTracks = []; addToast(`Couldn't load the artist: ${e?.message || 'no answer from the server'}`, 'error'); }
 	}
 
-	// Album detail — filter tracks
-	async function openAlbum(album) {
-		tab = 'tracks';
-		search = '';
-		offset = 0;
-		loading = true;
-		try {
-			const result = await api.getTracks({ album_id: album.id, limit: 100, sort: 'track_number', order: 'asc' });
-			tracks = result.tracks;
-			trackTotal = result.total;
-		} catch (e) { console.error(e); } finally { loading = false; }
+	// Album: the tracks tab filtered to the album, in track order (a history entry, so Back
+	// returns to the albums or the artist).
+	function openAlbum(album) {
+		setParams({
+			tab: null, offset: null, search: null, track: null,
+			album: album.id, album_name: album.title || 'Album', artist: null, artist_name: null,
+			sort: 'track_number', order: 'asc',
+		});
 	}
 </script>
 
@@ -669,164 +737,164 @@
 	</Button>
 {/snippet}
 
-<div class="max-w-7xl">
-	<PageHeader title="Library" icon={Music} color="var(--color-library)">
+{#snippet sortHead(key, label, cls = '', iconOnly = false)}
+	<th class="px-3 py-1 font-medium text-xs whitespace-nowrap {cls}" aria-sort={ariaSort(key)}>
+		<button type="button" class="sorth {sort === key ? 'on' : ''}" onclick={() => toggleSort(key)}
+			aria-label={iconOnly ? `Sort by ${label.toLowerCase()}` : undefined} title={iconOnly ? label : undefined}>
+			{#if iconOnly}<AudioWaveform class="w-3.5 h-3.5" />{:else}<span>{label}</span>{/if}
+			{#if sort === key}
+				{#if order === 'asc'}<ChevronUp class="w-3 h-3" aria-hidden="true" />{:else}<ChevronDown class="w-3 h-3" aria-hidden="true" />{/if}
+			{:else}
+				<ChevronsUpDown class="w-3 h-3 opacity-40" aria-hidden="true" />
+			{/if}
+		</button>
+	</th>
+{/snippet}
+
+<div class="max-w-7xl lib">
+	<PageHeader title="Library">
 		{#snippet actions()}{@render scanButton()}{/snippet}
 	</PageHeader>
 
 	<ScheduleLink tasks={['library_scan', 'upgrade_scan']} anchor="library" class="mb-4" />
 
-	<!-- Unified Toolbar: Segmented Tabs + Search + Controls -->
-	<div class="flex flex-wrap items-center gap-2 mb-4 bg-[var(--surface-container-low)] p-1.5 rounded-xl ghost-border">
-		<!-- Segmented Tabs -->
-		<div class="flex items-center gap-1 bg-[var(--surface-lowest)] p-1 rounded-lg">
-			{#each tabs as t}
-				{@const Icon = t.icon}
-				{@const isActive = tab === t.id}
-				<button onclick={() => switchTab(t.id)} aria-pressed={isActive}
-					class="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold transition-all rounded-md whitespace-nowrap
-						{isActive
-							? 'bg-[var(--color-library)] text-[var(--on-fill)] shadow-sm'
-							: 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'}">
-					<Icon class="w-3.5 h-3.5" />
-					{t.label}
-				</button>
-			{/each}
-		</div>
+	<!-- Toolbar: what to show, search, view controls; figures sit in the section header. -->
+	<Section source="lib" icon={Library} from="From your library" class="mb-4"
+		title={selectedArtist ? selectedArtist.name : tabs.find(t => t.id === tab)?.label}
+		aside={!selectedArtist && !loading && !loadError ? `${currentTotal.toLocaleString()} ${tab === 'tracks' ? (currentTotal === 1 ? 'track' : 'tracks') : tab === 'artists' ? (currentTotal === 1 ? 'artist' : 'artists') : (currentTotal === 1 ? 'album' : 'albums')}` : ''}>
+		<div class="tb">
+			<div class="seg" role="group" aria-label="Show">
+				{#each tabs as t}
+					{@const Icon = t.icon}
+					<button type="button" onclick={() => switchTab(t.id)} aria-pressed={tab === t.id} class:on={tab === t.id}>
+						<Icon class="w-4 h-4" aria-hidden="true" />
+						{t.label}
+					</button>
+				{/each}
+			</div>
 
-		<!-- Active filter pills -->
-		{#if filterArtistId}
-			<span class="inline-flex items-center gap-1 bg-[var(--surface-container-high)] text-xs text-[var(--text-body)] ghost-border rounded-md px-2.5 py-1">
-				Artist: {filterArtistName}
-				<button aria-label="Clear artist filter" onclick={() => { filterArtistId = ''; filterArtistName = ''; offset = 0; loadData(); }} class="text-[var(--text-muted)] hover:text-white ml-0.5">
-					<X class="w-3 h-3" />
-				</button>
-			</span>
-		{/if}
-		{#if filterAlbumId}
-			<span class="inline-flex items-center gap-1 bg-[var(--surface-container-high)] text-xs text-[var(--text-body)] ghost-border rounded-md px-2.5 py-1">
-				Album: {filterAlbumName}
-				<button aria-label="Clear album filter" onclick={() => { filterAlbumId = ''; filterAlbumName = ''; offset = 0; loadData(); }} class="text-[var(--text-muted)] hover:text-white ml-0.5">
-					<X class="w-3 h-3" />
-				</button>
-			</span>
-		{/if}
-		{#if flaggedFilter}
-			<span class="inline-flex items-center gap-1 bg-red-500/15 text-xs text-red-400 border border-red-500/30 rounded-md px-2.5 py-1">
-				<Trash2 class="w-3 h-3" /> Flagged for deletion
-				<button aria-label="Clear flagged filter" onclick={() => { flaggedFilter = false; offset = 0; loadData(); }} class="text-red-400/60 hover:text-red-300 ml-0.5">
-					<X class="w-3 h-3" />
-				</button>
-			</span>
-		{/if}
+			<label class="srch">
+				<Search class="w-4 h-4" aria-hidden="true" />
+				<input type="search" aria-label="Filter {tab}" placeholder="Filter {tab}" enterkeyhint="search"
+					bind:value={search} oninput={debouncedSearch} />
+			</label>
 
-		<div class="flex-1"></div>
+			<div class="ctrls">
+				<select aria-label="Items per page" class="ctl sel" value={limit} onchange={(e) => handlePageChange(0, +e.currentTarget.value)}>
+					{#each limitOptions as opt}
+						<option value={opt}>{opt} per page</option>
+					{/each}
+				</select>
 
-		<!-- Search (desktop) -->
-		<div class="relative hidden sm:block">
-			<Search class="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[var(--text-disabled)]" />
-			<input type="text" aria-label="Filter {tab}" placeholder="Filter {tab}"
-				bind:value={search} oninput={debouncedSearch}
-				class="bg-[var(--surface-lowest)] ghost-border rounded-lg pl-8 pr-3 py-1.5 text-xs w-48 lg:w-56 text-[var(--text-body)]
-					placeholder-[var(--text-disabled)] focus:outline-none focus:border-[var(--border-focus)] focus:ring-1 focus:ring-[var(--color-primary)]/15" />
-		</div>
+				<div class="vt" role="group" aria-label="View">
+					<button type="button" onclick={() => setView('grid')} title="Grid view" aria-label="Grid view" aria-pressed={viewMode === 'grid'} class:on={viewMode === 'grid'}>
+						<Grid3x3 class="w-4 h-4" />
+					</button>
+					<button type="button" onclick={() => setView('list')} title="List view" aria-label="List view" aria-pressed={viewMode === 'list'} class:on={viewMode === 'list'}>
+						<List class="w-4 h-4" />
+					</button>
+				</div>
 
-		<!-- Per-page select -->
-		<select aria-label="Items per page" class="bg-[var(--surface-lowest)] text-[var(--text-secondary)] text-xs ghost-border rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-[var(--border-focus)]" value={limit} onchange={(e) => handlePageChange(0, +e.target.value)}>
-			{#each limitOptions as opt}
-				<option value={opt}>{opt}/page</option>
-			{/each}
-		</select>
-
-		<!-- View toggle -->
-		<div class="flex bg-[var(--surface-lowest)] p-0.5 rounded-lg ghost-border">
-			<button onclick={() => viewMode = 'grid'} title="Grid view" aria-label="Grid view" aria-pressed={viewMode === 'grid'}
-				class="p-1.5 rounded-md transition-colors {viewMode === 'grid' ? 'bg-[var(--surface-container-high)] text-[var(--text-primary)]' : 'text-[var(--text-muted)] hover:text-[var(--text-secondary)]'}">
-				<Grid3x3 class="w-3.5 h-3.5" />
-			</button>
-			<button onclick={() => viewMode = 'list'} title="List view" aria-label="List view" aria-pressed={viewMode === 'list'}
-				class="p-1.5 rounded-md transition-colors {viewMode === 'list' ? 'bg-[var(--surface-container-high)] text-[var(--text-primary)]' : 'text-[var(--text-muted)] hover:text-[var(--text-secondary)]'}">
-				<List class="w-3.5 h-3.5" />
-			</button>
-		</div>
-
-		<!-- Column picker (desktop only) -->
-		{#if viewMode === 'list' && !$isMobile}
-			<div class="relative">
-				<button onclick={() => showColPicker = !showColPicker}
-					class="p-1.5 rounded-lg transition-colors ghost-border {showColPicker ? 'bg-[var(--surface-container-high)] text-[var(--text-primary)]' : 'bg-[var(--surface-lowest)] text-[var(--text-muted)] hover:text-[var(--text-secondary)]'}"
-					title="Choose columns" aria-label="Choose columns" aria-expanded={showColPicker}>
-					<Columns3 class="w-3.5 h-3.5" />
-				</button>
-				{#if showColPicker}
-					<!-- svelte-ignore a11y_no_static_element_interactions -->
-					<!-- svelte-ignore a11y_click_events_have_key_events -->
-					<div class="fixed inset-0 z-20" onclick={() => showColPicker = false}></div>
-					<div class="absolute right-0 top-full mt-1 z-30 glass rounded-lg shadow-float p-2 min-w-[160px]"
-						onclick={(e) => e.stopPropagation()}>
-						<p class="text-xs text-[var(--text-disabled)] px-2 py-1">Columns</p>
-						{#each ALL_COLUMNS as col}
-							<label class="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-[var(--surface-container-high)] cursor-pointer text-xs text-[var(--text-secondary)]">
-								<input type="checkbox" checked={visibleCols.has(col.id)}
-									onchange={() => toggleColumn(col.id)}
-									class="rounded accent-[var(--color-accent)] cursor-pointer" />
-								{col.label}
-							</label>
-						{/each}
+				<!-- Column picker (desktop table only) -->
+				{#if viewMode === 'list' && tab === 'tracks' && !$isMobile}
+					<div class="relative">
+						<button type="button" onclick={() => showColPicker = !showColPicker}
+							class="ctl icon" class:on={showColPicker}
+							title="Choose columns" aria-label="Choose columns" aria-haspopup="true" aria-expanded={showColPicker}>
+							<Columns3 class="w-4 h-4" />
+						</button>
+						{#if showColPicker}
+							<!-- svelte-ignore a11y_no_static_element_interactions -->
+							<!-- svelte-ignore a11y_click_events_have_key_events -->
+							<div class="fixed inset-0 z-20" onclick={() => showColPicker = false}></div>
+							<!-- svelte-ignore a11y_no_static_element_interactions -->
+							<div class="absolute right-0 top-full mt-1 z-30 glass rounded-lg shadow-float p-2 min-w-[160px]"
+								onkeydown={(e) => { if (e.key === 'Escape') showColPicker = false; }}>
+								<p class="text-xs text-[var(--text-muted)] px-2 py-1">Columns</p>
+								{#each ALL_COLUMNS as col}
+									<label class="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-[var(--surface-container-high)] cursor-pointer text-xs text-[var(--text-secondary)]">
+										<input type="checkbox" checked={visibleCols.has(col.id)}
+											onchange={() => toggleColumn(col.id)}
+											class="rounded accent-[var(--color-accent)] cursor-pointer" />
+										{col.label}
+									</label>
+								{/each}
+							</div>
+						{/if}
 					</div>
+				{/if}
+
+				{#if tab === 'tracks' && !selectMode}
+					<button type="button" class="ctl txt" class:crit={flaggedFilter} aria-pressed={flaggedFilter}
+						onclick={() => setFilter({ flagged: flaggedFilter ? null : '1' })}>
+						<Trash2 class="w-4 h-4" aria-hidden="true" /> Flagged
+					</button>
+					<button type="button" class="ctl txt" onclick={toggleSelectMode}>
+						<CheckSquare class="w-4 h-4" aria-hidden="true" /> Select
+					</button>
+				{/if}
+			</div>
+		</div>
+
+		<!-- Active filters -->
+		{#if tab === 'tracks' && (filterArtistId || filterAlbumId || flaggedFilter || analyzedFilter)}
+			<div class="chips" role="group" aria-label="Active filters">
+				{#if filterArtistId}
+					<span class="chip">
+						<Users class="w-3.5 h-3.5" aria-hidden="true" /> Artist: {filterArtistName || 'chosen artist'}
+						<button type="button" aria-label="Clear artist filter" onclick={() => setFilter({ artist: null, artist_name: null })}><X class="w-3.5 h-3.5" /></button>
+					</span>
+				{/if}
+				{#if filterAlbumId}
+					<span class="chip">
+						<Disc3 class="w-3.5 h-3.5" aria-hidden="true" /> Album: {filterAlbumName || 'chosen album'}
+						<button type="button" aria-label="Clear album filter" onclick={() => setFilter({ album: null, album_name: null, ...(sort === 'track_number' ? { sort: null, order: null } : {}) })}><X class="w-3.5 h-3.5" /></button>
+					</span>
+				{/if}
+				{#if flaggedFilter}
+					<span class="chip crit">
+						<Trash2 class="w-3.5 h-3.5" aria-hidden="true" /> Flagged for deletion
+						<button type="button" aria-label="Clear flagged filter" onclick={() => setFilter({ flagged: null })}><X class="w-3.5 h-3.5" /></button>
+					</span>
+				{/if}
+				{#if analyzedFilter}
+					<span class="chip">
+						<AudioWaveform class="w-3.5 h-3.5" aria-hidden="true" /> {analyzedFilter === 'yes' ? 'Analyzed' : 'Not analyzed'}
+						<button type="button" aria-label="Clear analysis filter" onclick={() => setFilter({ analyzed: null })}><X class="w-3.5 h-3.5" /></button>
+					</span>
 				{/if}
 			</div>
 		{/if}
 
-		<!-- Select mode toggle (tracks tab only) -->
-		{#if tab === 'tracks' && !selectMode}
-			<Button variant={flaggedFilter ? 'danger' : 'secondary'} size="sm" onclick={() => { flaggedFilter = !flaggedFilter; offset = 0; loadData(); }}>
-				<Trash2 class="w-3.5 h-3.5" /> Flagged
-			</Button>
-			<Button variant="secondary" size="sm" onclick={toggleSelectMode}>
-				<CheckSquare class="w-3.5 h-3.5" /> Select
-			</Button>
+		<!-- Select mode bar (tracks only) -->
+		{#if tab === 'tracks' && selectMode}
+			<div class="selbar">
+				<span class="text-sm text-[var(--text-secondary)] font-medium">{selected.size} selected</span>
+				<Button variant="secondary" size="sm" onclick={toggleSelectAll}>
+					{selected.size === tracks.length ? 'Select none' : 'Select all'}
+				</Button>
+				{#if selected.size > 0}
+					<Button variant="danger" size="sm" onclick={bulkDelete}>
+						<Trash2 class="w-3.5 h-3.5" /> Delete
+					</Button>
+					<Button variant="primary" size="sm" onclick={bulkAnalyze}>
+						<ScanLine class="w-3.5 h-3.5" /> Analyze
+					</Button>
+					<Button variant="success" size="sm" onclick={bulkFindUpgrades}>
+						<Download class="w-3.5 h-3.5" /> Find upgrades
+					</Button>
+					<Button variant="secondary" size="sm" loading={aiTagLoading} onclick={bulkAITag}>
+						<Sparkles class="w-3.5 h-3.5 text-amber-400" /> Suggest genres
+					</Button>
+					<Button variant="secondary" size="sm" loading={moodTagLoading} onclick={bulkMoodTag}>
+						<Sparkles class="w-3.5 h-3.5 text-purple-400" /> Tag moods
+					</Button>
+				{/if}
+				<div class="flex-1"></div>
+				<Button variant="secondary" size="sm" onclick={toggleSelectMode}>Cancel</Button>
+			</div>
 		{/if}
-	</div>
-
-	<!-- Mobile search -->
-	<div class="sm:hidden mb-4">
-		<div class="relative">
-			<Search class="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[var(--text-disabled)]" />
-			<input type="text" aria-label="Filter {tab}" placeholder="Filter {tab}" bind:value={search} oninput={debouncedSearch}
-				class="w-full bg-[var(--surface-lowest)] ghost-border rounded-lg pl-8 pr-3 py-2 text-sm
-					placeholder-[var(--text-disabled)] focus:outline-none focus:border-[var(--border-focus)] focus:ring-1 focus:ring-[var(--color-primary)]/15" />
-		</div>
-	</div>
-
-	<!-- Select mode bar (tracks only) -->
-	{#if tab === 'tracks' && selectMode}
-		<div class="flex items-center gap-2 sm:gap-3 mb-3 px-1 overflow-x-auto">
-			<span class="text-sm text-[var(--text-secondary)] font-medium">{selected.size} selected</span>
-			<Button variant="secondary" size="sm" onclick={toggleSelectAll}>
-				{selected.size === tracks.length ? 'Select none' : 'Select all'}
-			</Button>
-			{#if selected.size > 0}
-				<Button variant="danger" size="sm" onclick={bulkDelete}>
-					<Trash2 class="w-3.5 h-3.5" /> Delete
-				</Button>
-				<Button variant="primary" size="sm" onclick={bulkAnalyze}>
-					<ScanLine class="w-3.5 h-3.5" /> Analyze
-				</Button>
-				<Button variant="success" size="sm" onclick={bulkFindUpgrades}>
-					<Download class="w-3.5 h-3.5" /> Find upgrades
-				</Button>
-				<Button variant="secondary" size="sm" loading={aiTagLoading} onclick={bulkAITag}>
-					<Sparkles class="w-3.5 h-3.5 text-amber-400" /> Suggest genres
-				</Button>
-				<Button variant="secondary" size="sm" loading={moodTagLoading} onclick={bulkMoodTag}>
-					<Sparkles class="w-3.5 h-3.5 text-purple-400" /> Tag moods
-				</Button>
-			{/if}
-			<div class="flex-1"></div>
-			<Button variant="secondary" size="sm" onclick={toggleSelectMode}>Cancel</Button>
-		</div>
-	{/if}
+	</Section>
 
 	<!-- TRACKS TAB -->
 	{#if tab === 'tracks'}
@@ -846,8 +914,9 @@
 			{#if viewMode === 'grid'}
 				<div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
 					{#each tracks as track}
-						<div class="group text-left transition-all">
-							<button class="w-full text-left" onclick={() => selectMode ? toggleSelect(track.id) : playTrack(track)}>
+						<div class="group text-left">
+							<button class="cover w-full text-left" onclick={() => selectMode ? toggleSelect(track.id) : playTrack(track)}
+								aria-label={selectMode ? `Select ${track.title}` : `Play ${track.title}`} aria-pressed={selectMode ? selected.has(track.id) : undefined}>
 								<div class="relative aspect-square bg-[var(--surface-container)] rounded-xl overflow-hidden mb-2 ghost-border shadow-sm
 									{selectMode && selected.has(track.id) ? 'ring-2 ring-[var(--color-accent)]' : ''}">
 									<div class="flex items-center justify-center w-full h-full absolute inset-0"
@@ -860,11 +929,13 @@
 										<img src={coverUrl(track.cover_art)} alt="" class="absolute inset-0 w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" loading="lazy"
 											onerror={(e) => { e.currentTarget.style.display = 'none'; }} />
 									{/if}
-									<div class="absolute inset-0 bg-black/0 group-hover:bg-black/45 transition-colors flex items-center justify-center">
-										<div class="w-11 h-11 rounded-full bg-[var(--color-library)]/90 text-[var(--on-fill)] flex items-center justify-center opacity-0 group-hover:opacity-100 scale-90 group-hover:scale-100 transition-all shadow-lg">
-											<Play class="w-5 h-5 ml-0.5" fill="currentColor" />
+									{#if !selectMode}
+										<div class="playshade absolute inset-0 flex items-center justify-center" aria-hidden="true">
+											<div class="playhint w-11 h-11 rounded-full bg-[var(--color-library)] text-[var(--on-fill)] flex items-center justify-center shadow-lg">
+												<Play class="w-5 h-5 ml-0.5" fill="currentColor" />
+											</div>
 										</div>
-									</div>
+									{/if}
 									{#if track.format}
 										<div class="absolute top-1.5 right-1.5">
 											<span class="text-[11px] font-mono font-bold px-1.5 py-0.5 rounded bg-black/70 backdrop-blur-sm text-white/90 border border-white/10">{track.format}</span>
@@ -887,14 +958,14 @@
 									{/if}
 								</div>
 							</button>
-							<div class="flex items-center justify-between gap-1">
+							<div class="flex items-center justify-between gap-0.5">
 								<p class="text-sm font-medium text-[var(--text-primary)] truncate flex-1">{track.title}</p>
-								<button aria-label="Favorite" aria-pressed={favTrackIds.has(track.id)} onclick={(e) => toggleFav('track', track.id, e)}
-									class="p-0.5 flex-shrink-0 transition-colors {favTrackIds.has(track.id) ? 'text-red-400' : 'text-[var(--text-disabled)] hover:text-red-400'}">
+								<button aria-label="Favorite {track.title}" aria-pressed={favTrackIds.has(track.id)} onclick={(e) => toggleFav('track', track.id, e)}
+									class="ib {favTrackIds.has(track.id) ? 'text-red-400' : 'text-[var(--text-muted)] hover:text-red-400'}">
 									<Heart class="w-3.5 h-3.5" fill={favTrackIds.has(track.id) ? 'currentColor' : 'none'} />
 								</button>
 								<button aria-label="More actions for {track.title}" aria-haspopup="menu" aria-expanded={menuTrack?.id === track.id} onclick={(e) => openMenu(track, e)}
-									class="p-0.5 flex-shrink-0 text-[var(--text-disabled)] hover:text-[var(--text-primary)] transition-colors">
+									class="ib text-[var(--text-muted)] hover:text-[var(--text-primary)]">
 									<MoreVertical class="w-3.5 h-3.5" />
 								</button>
 							</div>
@@ -948,7 +1019,7 @@
 							</button>
 							<div class="flex items-center justify-end gap-0 -mt-1 pr-1">
 								<button aria-label="Favorite" aria-pressed={favTrackIds.has(track.id)} onclick={(e) => { e.stopPropagation(); toggleFav('track', track.id, e); }}
-									class="min-w-[44px] min-h-[44px] flex items-center justify-center transition-colors {favTrackIds.has(track.id) ? 'text-red-400' : 'text-[var(--text-disabled)] hover:text-red-400'}">
+									class="min-w-[44px] min-h-[44px] flex items-center justify-center transition-colors {favTrackIds.has(track.id) ? 'text-red-400' : 'text-[var(--text-muted)] hover:text-red-400'}">
 									<Heart class="w-3.5 h-3.5" fill={favTrackIds.has(track.id) ? 'currentColor' : 'none'} />
 								</button>
 								<button aria-label="More actions for {track.title}" aria-haspopup="menu" aria-expanded={menuTrack?.id === track.id} onclick={(e) => { e.stopPropagation(); openMenu(track, e); }}
@@ -975,17 +1046,15 @@
 								</th>
 							{/if}
 							<th class="px-3 py-2.5 w-10"></th>
-							<th class="px-3 py-2.5 font-medium text-xs whitespace-nowrap cursor-pointer hover:text-[var(--text-body)]" onclick={() => toggleSort('title')}>Title {sort === 'title' ? (order === 'asc' ? '↑' : '↓') : ''}</th>
-							{#if colVisible('artist')}<th class="px-3 py-2.5 font-medium text-xs whitespace-nowrap cursor-pointer hover:text-[var(--text-body)]" onclick={() => toggleSort('artist_id')}>Artist {sort === 'artist_id' ? (order === 'asc' ? '↑' : '↓') : ''}</th>{/if}
+							{@render sortHead('title', 'Title')}
+							{#if colVisible('artist')}{@render sortHead('artist_id', 'Artist')}{/if}
 							{#if colVisible('album')}<th class="px-3 py-2.5 font-medium text-xs whitespace-nowrap">Album</th>{/if}
-							{#if colVisible('format')}<th class="px-3 py-2.5 font-medium text-xs whitespace-nowrap cursor-pointer hover:text-[var(--text-body)]" onclick={() => toggleSort('format')}>Format {sort === 'format' ? (order === 'asc' ? '↑' : '↓') : ''}</th>{/if}
-							{#if colVisible('bitrate')}<th class="px-3 py-2.5 font-medium text-xs whitespace-nowrap cursor-pointer hover:text-[var(--text-body)]" onclick={() => toggleSort('bitrate')}>Bitrate {sort === 'bitrate' ? (order === 'asc' ? '↑' : '↓') : ''}</th>{/if}
-							{#if colVisible('plays')}<th class="px-3 py-2.5 font-medium text-xs whitespace-nowrap w-16 cursor-pointer hover:text-[var(--text-body)]" onclick={() => toggleSort('play_count')}>Plays {sort === 'play_count' ? (order === 'asc' ? '↑' : '↓') : ''}</th>{/if}
-							{#if colVisible('rating')}<th class="px-3 py-2.5 font-medium text-xs whitespace-nowrap w-24 cursor-pointer hover:text-[var(--text-body)]" onclick={() => toggleSort('rating')}>Rating {sort === 'rating' ? (order === 'asc' ? '↑' : '↓') : ''}</th>{/if}
-							{#if colVisible('added')}<th class="px-3 py-2.5 font-medium text-xs whitespace-nowrap w-20 cursor-pointer hover:text-[var(--text-body)]" onclick={() => toggleSort('created_at')}>Added {sort === 'created_at' ? (order === 'asc' ? '↑' : '↓') : ''}</th>{/if}
-							{#if colVisible('analyzed')}<th class="px-3 py-2.5 font-medium text-xs whitespace-nowrap w-12 cursor-pointer hover:text-[var(--text-body)]" onclick={() => toggleSort('analyzed')} title="Audio analysis status">
-								<AudioWaveform class="w-3.5 h-3.5 inline" /> {sort === 'analyzed' ? (order === 'asc' ? '↑' : '↓') : ''}
-							</th>{/if}
+							{#if colVisible('format')}{@render sortHead('format', 'Format')}{/if}
+							{#if colVisible('bitrate')}{@render sortHead('bitrate', 'Bitrate')}{/if}
+							{#if colVisible('plays')}{@render sortHead('play_count', 'Plays', 'w-16')}{/if}
+							{#if colVisible('rating')}{@render sortHead('rating', 'Rating', 'w-24')}{/if}
+							{#if colVisible('added')}{@render sortHead('created_at', 'Added', 'w-20')}{/if}
+							{#if colVisible('analyzed')}{@render sortHead('analyzed', 'Analyzed', 'w-12', true)}{/if}
 							{#if colVisible('time')}<th class="px-3 py-2.5 font-medium text-xs whitespace-nowrap w-16">Time</th>{/if}
 							<th class="px-3 py-2.5 w-10"></th>
 						{/snippet}
@@ -1015,7 +1084,7 @@
 								<td class="px-3 py-2 truncate max-w-[200px]">
 									{#if track.artist_id}
 										<button class="text-[var(--text-secondary)] hover:text-[var(--s1)] hover:underline transition-colors text-left truncate max-w-full"
-											onclick={(e) => { e.stopPropagation(); filterArtistId = track.artist_id; filterArtistName = track.artist; filterAlbumId = ''; filterAlbumName = ''; offset = 0; loadData(); }}>
+											onclick={(e) => { e.stopPropagation(); setFilter({ artist: track.artist_id, artist_name: track.artist || null, album: null, album_name: null, track: null }); }}>
 											{track.artist || '-'}
 										</button>
 									{:else}
@@ -1027,7 +1096,7 @@
 								<td class="px-3 py-2 truncate max-w-[200px]">
 									{#if track.album_id}
 										<button class="text-[var(--text-muted)] hover:text-[var(--s1)] hover:underline transition-colors text-left truncate max-w-full"
-											onclick={(e) => { e.stopPropagation(); filterAlbumId = track.album_id; filterAlbumName = track.album; filterArtistId = ''; filterArtistName = ''; offset = 0; loadData(); }}>
+											onclick={(e) => { e.stopPropagation(); setFilter({ album: track.album_id, album_name: track.album || null, artist: null, artist_name: null, track: null }); }}>
 											{track.album || '-'}
 										</button>
 									{:else}
@@ -1069,7 +1138,7 @@
 							<td class="px-3 py-2 w-20">
 								<div class="flex items-center gap-0.5">
 									<button aria-label="Favorite" aria-pressed={favTrackIds.has(track.id)} onclick={(e) => toggleFav('track', track.id, e)}
-										class="min-w-[44px] min-h-[44px] flex items-center justify-center transition-colors {favTrackIds.has(track.id) ? 'text-red-400' : 'text-[var(--text-disabled)] hover:text-red-400'}">
+										class="min-w-[44px] min-h-[44px] flex items-center justify-center transition-colors {favTrackIds.has(track.id) ? 'text-red-400' : 'text-[var(--text-muted)] hover:text-red-400'}">
 										<Heart class="w-3.5 h-3.5" fill={favTrackIds.has(track.id) ? 'currentColor' : 'none'} />
 									</button>
 									<button aria-label="More actions for {track.title}" aria-haspopup="menu" aria-expanded={menuTrack?.id === track.id} onclick={(e) => openMenu(track, e)}
@@ -1094,7 +1163,7 @@
 	<!-- ARTISTS TAB -->
 	{:else if tab === 'artists'}
 		{#if selectedArtist}
-			<button onclick={() => { selectedArtist = null; }} class="flex items-center gap-1 text-sm text-[var(--text-muted)] hover:text-[var(--text-primary)] mb-4 transition-colors">
+			<button onclick={() => closeOverlay('artist')} class="flex items-center gap-1 min-h-[44px] -mt-2 text-sm text-[var(--text-muted)] hover:text-[var(--text-primary)] mb-2 transition-colors">
 				<ChevronLeft class="w-4 h-4" /> Back to artists
 			</button>
 			<div class="flex items-center gap-4 mb-6">
@@ -1106,7 +1175,7 @@
 					{/if}
 				</div>
 				<div class="flex-1">
-					<h2 class="text-xl font-bold text-[var(--text-primary)]">{selectedArtist.name}</h2>
+					<h2 class="text-xl font-bold text-[var(--text-primary)]" tabindex="-1" use:focusOnMount>{selectedArtist.name}</h2>
 					<p class="text-sm text-[var(--text-muted)]">{selectedArtist.track_count} track{selectedArtist.track_count !== 1 ? 's' : ''}, {artistAlbums.length} album{artistAlbums.length !== 1 ? 's' : ''}</p>
 				</div>
 				<button onclick={async () => {
@@ -1115,14 +1184,14 @@
 						await api.addToBlacklist(selectedArtist.name);
 						addToast(`Blocked ${selectedArtist.name}`, 'success');
 					} catch (e) { addToast(`Couldn't block the artist: ${e?.message || 'no answer from the server'}`, 'error'); }
-				}} class="flex items-center gap-1.5 px-3 py-1.5 text-sm text-orange-400 hover:text-orange-300 bg-[var(--surface-container)] hover:bg-[var(--surface-container-high)] rounded-md transition-colors"
+				}} class="flex items-center gap-1.5 px-3 py-1.5 min-h-[44px] md:min-h-0 text-sm text-orange-400 hover:text-orange-300 bg-[var(--surface-container)] hover:bg-[var(--surface-container-high)] rounded-md transition-colors"
 					title="Block downloads from this artist">
 					<ShieldBan class="w-3.5 h-3.5" /> Block
 				</button>
 			</div>
 
 			{#if artistAlbums.length}
-				<h3 class="text-xs font-mono font-bold text-[var(--text-muted)] mb-3">Albums</h3>
+				<h3 class="text-sm font-semibold text-[var(--text-muted)] mb-3">Albums</h3>
 				<div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 mb-6">
 					{#each artistAlbums as album}
 						<button class="group text-left" onclick={() => openAlbum(album)}>
@@ -1142,7 +1211,7 @@
 			{/if}
 
 			{#if artistTracks.length}
-				<h3 class="text-xs font-mono font-bold text-[var(--text-muted)] mb-3">Tracks</h3>
+				<h3 class="text-sm font-semibold text-[var(--text-muted)] mb-3">Tracks</h3>
 				<Card padding="p-0">
 					<div class="space-y-0.5">
 						{#each artistTracks as track, i}
@@ -1164,11 +1233,11 @@
 								</button>
 								<div class="flex items-center gap-0.5">
 									<button aria-label="Favorite" aria-pressed={favTrackIds.has(track.id)} onclick={(e) => toggleFav('track', track.id, e)}
-										class="p-1 transition-colors {favTrackIds.has(track.id) ? 'text-red-400' : 'text-[var(--text-disabled)] hover:text-red-400'}">
+										class="ib {favTrackIds.has(track.id) ? 'text-red-400' : 'text-[var(--text-muted)] hover:text-red-400'}">
 										<Heart class="w-3.5 h-3.5" fill={favTrackIds.has(track.id) ? 'currentColor' : 'none'} />
 									</button>
 									<button aria-label="More actions for {track.title}" aria-haspopup="menu" aria-expanded={menuTrack?.id === track.id} onclick={(e) => openMenu(track, e)}
-										class="p-1 text-[var(--text-disabled)] hover:text-[var(--text-primary)] transition-colors">
+										class="ib text-[var(--text-muted)] hover:text-[var(--text-primary)]">
 										<MoreVertical class="w-3.5 h-3.5" />
 									</button>
 								</div>
@@ -1209,8 +1278,8 @@
 							<div class="flex items-center justify-center gap-1">
 								<p class="text-sm font-medium text-[var(--text-primary)] truncate">{artist.name}</p>
 								<button aria-label="Favorite" aria-pressed={favArtistIds.has(artist.id)} onclick={(e) => toggleFav('artist', artist.id, e)}
-									class="p-0.5 flex-shrink-0 transition-colors {favArtistIds.has(artist.id) ? 'text-red-400' : 'text-[var(--text-disabled)] hover:text-red-400'}">
-									<Heart class="w-3 h-3" fill={favArtistIds.has(artist.id) ? 'currentColor' : 'none'} />
+									class="ib {favArtistIds.has(artist.id) ? 'text-red-400' : 'text-[var(--text-muted)] hover:text-red-400'}">
+									<Heart class="w-3.5 h-3.5" fill={favArtistIds.has(artist.id) ? 'currentColor' : 'none'} />
 								</button>
 							</div>
 							<p class="text-xs text-[var(--text-muted)]">{artist.track_count} track{artist.track_count !== 1 ? 's' : ''}</p>
@@ -1236,7 +1305,7 @@
 									<span class="text-xs text-[var(--text-muted)] font-mono">{artist.track_count} tracks</span>
 								</button>
 								<button aria-label="Favorite" aria-pressed={favArtistIds.has(artist.id)} onclick={(e) => toggleFav('artist', artist.id, e)}
-									class="p-1 flex-shrink-0 transition-colors {favArtistIds.has(artist.id) ? 'text-red-400' : 'text-[var(--text-disabled)] hover:text-red-400'}">
+									class="ib {favArtistIds.has(artist.id) ? 'text-red-400' : 'text-[var(--text-muted)] hover:text-red-400'}">
 									<Heart class="w-3.5 h-3.5" fill={favArtistIds.has(artist.id) ? 'currentColor' : 'none'} />
 								</button>
 							</div>
@@ -1290,7 +1359,7 @@
 							<div class="flex items-center justify-between">
 								<p class="text-sm font-medium text-[var(--text-primary)] truncate flex-1">{album.title}</p>
 								<button aria-label="Favorite" aria-pressed={favAlbumIds.has(album.id)} onclick={(e) => toggleFav('album', album.id, e)}
-									class="p-0.5 flex-shrink-0 transition-colors {favAlbumIds.has(album.id) ? 'text-red-400' : 'text-[var(--text-disabled)] hover:text-red-400'}">
+									class="ib {favAlbumIds.has(album.id) ? 'text-red-400' : 'text-[var(--text-muted)] hover:text-red-400'}">
 									<Heart class="w-3.5 h-3.5" fill={favAlbumIds.has(album.id) ? 'currentColor' : 'none'} />
 								</button>
 							</div>
@@ -1321,7 +1390,7 @@
 									</div>
 								</button>
 								<button aria-label="Favorite" aria-pressed={favAlbumIds.has(album.id)} onclick={(e) => toggleFav('album', album.id, e)}
-									class="p-1 flex-shrink-0 transition-colors {favAlbumIds.has(album.id) ? 'text-red-400' : 'text-[var(--text-disabled)] hover:text-red-400'}">
+									class="ib {favAlbumIds.has(album.id) ? 'text-red-400' : 'text-[var(--text-muted)] hover:text-red-400'}">
 									<Heart class="w-3.5 h-3.5" fill={favAlbumIds.has(album.id) ? 'currentColor' : 'none'} />
 								</button>
 							</div>
@@ -1337,44 +1406,47 @@
 		{/if}
 	{/if}
 
-	<Pagination total={currentTotal} {offset} {limit} limitOptions={limitOptions} onchange={handlePageChange} />
+	{#if !selectedArtist}
+		<Pagination total={currentTotal} {offset} {limit} limitOptions={limitOptions} onchange={handlePageChange} />
+	{/if}
 </div>
 
 <!-- Track action menu -->
 {#if menuTrack}
 	<!-- svelte-ignore a11y_click_events_have_key_events -->
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
-	<div class="fixed inset-0 z-40" onclick={closeMenu}></div>
-	<div class="fixed z-50 glass rounded-lg shadow-float py-1 min-w-[160px]"
-		style="left: {Math.min(menuPos.x, window.innerWidth - 180)}px; top: {Math.min(menuPos.y, window.innerHeight - 200)}px">
-		<button class="w-full flex items-center gap-2 px-3 py-2 text-sm text-[var(--text-body)] hover:bg-[var(--surface-container-high)] transition-colors text-left"
+	<div class="fixed inset-0 z-40" onclick={() => closeMenu()}></div>
+	<div class="tmenu fixed z-50 glass rounded-lg shadow-float py-1 min-w-[180px]" role="menu" tabindex="-1" aria-label="Actions for {menuTrack.title}"
+		bind:this={menuEl} onkeydown={menuKeydown}
+		style="left: {Math.max(8, Math.min(menuPos.x, window.innerWidth - 196))}px; top: {Math.max(8, Math.min(menuPos.y, window.innerHeight - ($isMobile ? 360 : 260)))}px">
+		<button role="menuitem" class="mi w-full flex items-center gap-2 px-3 py-2 text-sm text-[var(--text-body)] hover:bg-[var(--surface-container-high)] transition-colors text-left"
 			onclick={() => { const t = menuTrack; closeMenu(); findSimilar(t, new Event('click')); }}>
 			<AudioWaveform class="w-3.5 h-3.5 text-purple-400" /> Find similar
 		</button>
-		<button class="w-full flex items-center gap-2 px-3 py-2 text-sm text-[var(--text-body)] hover:bg-[var(--surface-container-high)] transition-colors text-left"
+		<button role="menuitem" class="mi w-full flex items-center gap-2 px-3 py-2 text-sm text-[var(--text-body)] hover:bg-[var(--surface-container-high)] transition-colors text-left"
 			onclick={() => openEdit(menuTrack)}>
 			<Pencil class="w-3.5 h-3.5 text-blue-400" /> Edit info
 		</button>
-		<button class="w-full flex items-center gap-2 px-3 py-2 text-sm text-[var(--text-body)] hover:bg-[var(--surface-container-high)] transition-colors text-left"
+		<button role="menuitem" class="mi w-full flex items-center gap-2 px-3 py-2 text-sm text-[var(--text-body)] hover:bg-[var(--surface-container-high)] transition-colors text-left"
 			onclick={() => { toggleFav('track', menuTrack.id); closeMenu(); }}>
 			<Heart class="w-3.5 h-3.5 {favTrackIds.has(menuTrack.id) ? 'text-red-400' : ''}"
 				fill={favTrackIds.has(menuTrack.id) ? 'currentColor' : 'none'} />
 			{favTrackIds.has(menuTrack.id) ? 'Unfavorite' : 'Favorite'}
 		</button>
-		<button class="w-full flex items-center gap-2 px-3 py-2 text-sm text-[var(--text-body)] hover:bg-[var(--surface-container-high)] transition-colors text-left"
+		<button role="menuitem" class="mi w-full flex items-center gap-2 px-3 py-2 text-sm text-[var(--text-body)] hover:bg-[var(--surface-container-high)] transition-colors text-left"
 			onclick={() => { const t = menuTrack; closeMenu(); findRemixes(t); }}>
 			<Disc3 class="w-3.5 h-3.5 text-teal-400" /> Find remixes
 		</button>
-		<button class="w-full flex items-center gap-2 px-3 py-2 text-sm text-[var(--text-body)] hover:bg-[var(--surface-container-high)] transition-colors text-left"
+		<button role="menuitem" class="mi w-full flex items-center gap-2 px-3 py-2 text-sm text-[var(--text-body)] hover:bg-[var(--surface-container-high)] transition-colors text-left"
 			onclick={() => { openUpgradeModal(menuTrack); }}>
 			<Download class="w-3.5 h-3.5 text-green-400" /> Find upgrade
 		</button>
-		<button class="w-full flex items-center gap-2 px-3 py-2 text-sm text-[var(--text-body)] hover:bg-[var(--surface-container-high)] transition-colors text-left"
+		<button role="menuitem" class="mi w-full flex items-center gap-2 px-3 py-2 text-sm text-[var(--text-body)] hover:bg-[var(--surface-container-high)] transition-colors text-left"
 			onclick={() => blacklistArtist(menuTrack)}>
 			<ShieldBan class="w-3.5 h-3.5 text-orange-400" /> Block artist
 		</button>
-		<div class="mt-1 pt-1">
-			<button class="w-full flex items-center gap-2 px-3 py-2 text-sm text-red-400 hover:bg-[var(--surface-container-high)] transition-colors text-left"
+		<div class="mt-1 pt-1" role="none">
+			<button role="menuitem" class="mi w-full flex items-center gap-2 px-3 py-2 text-sm text-red-400 hover:bg-[var(--surface-container-high)] transition-colors text-left"
 				onclick={() => deleteTrack(menuTrack)}>
 				<Trash2 class="w-3.5 h-3.5" /> Delete track
 			</button>
@@ -1383,7 +1455,7 @@
 {/if}
 
 <!-- Edit track modal -->
-<Modal bind:open={showEdit} title="Edit track info">
+<Modal bind:open={() => showEdit, (v) => { if (!v) closeOverlay('edit'); }} title="Edit track info">
 	{#snippet children()}
 		<div class="space-y-3">
 			<div>
@@ -1457,14 +1529,14 @@
 	{/snippet}
 	{#snippet footer()}
 		<div class="flex justify-end gap-2">
-			<Button variant="secondary" size="sm" onclick={() => showEdit = false}>Cancel</Button>
+			<Button variant="secondary" size="sm" onclick={() => closeOverlay('edit')}>Cancel</Button>
 			<Button variant="primary" size="sm" loading={editSaving} onclick={saveEdit}>Save</Button>
 		</div>
 	{/snippet}
 </Modal>
 
 <!-- Similar Tracks Modal -->
-<Modal bind:open={showSimilar} title="Find similar">
+<Modal bind:open={() => showSimilar, (v) => { if (!v) closeOverlay('similar'); }} title="Find similar">
 	{#snippet children()}
 		{#if similarSource}
 			<p class="text-sm text-[var(--text-secondary)] mb-3">{similarSource.title} - {similarSource.artist}</p>
@@ -1534,7 +1606,7 @@
 </Modal>
 
 <!-- Remix Discovery Modal -->
-<Modal bind:open={showRemixes} title="Find remixes">
+<Modal bind:open={() => showRemixes, (v) => { if (!v) closeOverlay('remixes'); }} title="Find remixes">
 	{#snippet children()}
 		{#if remixSource}
 			<p class="text-xs text-[var(--text-muted)] mb-3">
@@ -1603,7 +1675,7 @@
 	{/snippet}
 </Modal>
 
-<Modal bind:open={showUpgrade} title="Find upgrade">
+<Modal bind:open={() => showUpgrade, (v) => { if (!v) closeOverlay('upgrade'); }} title="Find upgrade">
 	{#snippet children()}
 		{#if upgradeTrack}
 			<div class="flex items-center gap-3 mb-4 p-3 rounded-lg bg-[var(--surface-base)]">
@@ -1689,3 +1761,93 @@
 		</div>
 	{/snippet}
 </Modal>
+
+<style>
+	/* Toolbar inside the Library section: tabs, search, then view controls. Phone first. */
+	.tb { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+	.seg { display: flex; flex: 1 1 100%; gap: 4px; padding: 3px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--grid); }
+	.seg button {
+		flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 12px;
+		border-radius: 9px; font-size: 14px; font-weight: 600; color: var(--muted); white-space: nowrap;
+		transition: background-color 150ms, color 150ms;
+	}
+	.seg button:hover { color: var(--ink); }
+	.seg button.on { background: color-mix(in srgb, var(--src) 58%, #000); color: #fff; }
+	.srch {
+		flex: 1 1 100%; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border-radius: 10px;
+		background: var(--surface-2); border: 1px solid var(--control-edge, var(--grid)); color: var(--muted); cursor: text;
+	}
+	.srch:focus-within { border-color: var(--s1); }
+	.srch input { flex: 1; min-width: 0; background: transparent; border: 0; outline: none; font-size: 16px; color: var(--ink-2); }
+	.srch input::placeholder { color: var(--muted); }
+	.ctrls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1 1 100%; }
+	.ctl {
+		display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; min-width: 44px; padding: 0 12px;
+		border-radius: 10px; background: var(--surface-2); border: 1px solid var(--grid); color: var(--ink-2);
+		font-size: 14px; font-weight: 600; white-space: nowrap; transition: background-color 150ms, color 150ms;
+	}
+	.ctl:hover { background: var(--grid); color: var(--ink); }
+	.ctl.icon { padding: 0; }
+	.ctl.on { background: var(--grid); color: var(--ink); }
+	.ctl.crit { color: var(--crit-ink, #f0a080); border-color: color-mix(in srgb, var(--crit, #d03b3b) 50%, var(--grid)); background: color-mix(in srgb, var(--crit, #d03b3b) 16%, var(--surface-2)); }
+	.sel { font-size: 16px; font-weight: 500; padding: 0 10px; }
+	.vt { display: inline-flex; padding: 2px; gap: 2px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--grid); }
+	.vt button { width: 44px; height: 40px; display: grid; place-items: center; border-radius: 8px; color: var(--muted); transition: background-color 150ms, color 150ms; }
+	.vt button:hover { color: var(--ink); }
+	.vt button.on { background: var(--grid); color: var(--ink); }
+
+	.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+	.chip {
+		display: inline-flex; align-items: center; gap: 6px; padding-left: 10px; border-radius: 10px; font-size: 13px; font-weight: 500;
+		background: var(--surface-2); border: 1px solid var(--grid); color: var(--ink-2); max-width: 100%;
+	}
+	.chip.crit { color: var(--crit-ink, #f0a080); border-color: color-mix(in srgb, var(--crit, #d03b3b) 45%, var(--grid)); }
+	.chip button { width: 44px; height: 44px; display: grid; place-items: center; color: var(--muted); border-radius: 10px; flex: 0 0 auto; }
+	.chip button:hover { color: var(--ink); }
+
+	.selbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+
+	@media (min-width: 768px) {
+		.seg { flex: 0 0 auto; }
+		.seg button { min-height: 34px; font-size: 13px; }
+		.srch { flex: 1 1 200px; min-height: 38px; max-width: 320px; margin-left: auto; }
+		.srch input { font-size: 14px; }
+		.ctrls { flex: 0 0 auto; }
+		.ctl { min-height: 38px; min-width: 38px; font-size: 13px; }
+		.sel { font-size: 13px; }
+		.vt button { width: 34px; height: 32px; }
+		.chip button { width: 30px; height: 30px; }
+	}
+
+	/* Sortable table headers: a real button, so they work from the keyboard. */
+	.sorth {
+		display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 4px; margin: 0 -4px; border-radius: 6px;
+		color: inherit; font: inherit; white-space: nowrap;
+	}
+	.sorth:hover, .sorth.on { color: var(--ink); }
+
+	/* Small icon buttons (favorite, more): 44 px on phones, compact on desktop. */
+	.lib :global(.ib) {
+		flex: 0 0 auto; width: 44px; height: 44px; display: inline-grid; place-items: center; border-radius: 10px;
+		transition: color 150ms, background-color 150ms;
+	}
+	.lib :global(.ib:hover) { background: var(--surface-2); }
+	@media (min-width: 768px) {
+		.lib :global(.ib) { width: 30px; height: 30px; border-radius: 6px; }
+	}
+
+	/* Play hint on covers: shown on hover, on keyboard focus, and always on touch screens. */
+	.playshade { background: transparent; transition: background-color 150ms; }
+	.playhint { opacity: 0; transform: scale(0.9); transition: opacity 150ms, transform 150ms; }
+	.group:hover .playshade, .cover:focus-visible .playshade { background: rgb(0 0 0 / 0.45); }
+	.group:hover .playhint, .cover:focus-visible .playhint { opacity: 1; transform: scale(1); }
+	@media (hover: none) {
+		.playshade { background: transparent !important; }
+		.playhint { opacity: 0.92; transform: scale(0.82); }
+	}
+
+	/* Row menu items: 44 px tall on phones. */
+	@media (max-width: 767px) {
+		.tmenu .mi { min-height: 44px; font-size: 15px; }
+	}
+</style>

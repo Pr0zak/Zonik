@@ -126,7 +126,7 @@
 
 {#if bl}
 	{@const titles = bl.titles}
-	<div class="grid grid-cols-[10px_minmax(0,1fr)_224px_28px] max-md:grid-cols-[10px_minmax(0,1fr)_28px] items-center gap-x-2.5 gap-y-1 px-3 py-1.5 max-md:px-2 max-md:py-2.5 text-xs leading-4">
+	<div class="grid grid-cols-[10px_minmax(0,1fr)_224px_28px] max-md:grid-cols-[10px_minmax(0,1fr)_44px] items-center gap-x-2.5 gap-y-1 px-3 py-1.5 max-md:px-2 max-md:py-2.5 text-xs leading-4">
 		<span class="w-2 h-2 rounded-full bg-[var(--text-disabled)] max-md:self-start max-md:mt-[3px]"></span>
 		<div class="min-w-0">
 			<div class="flex items-center gap-2 min-w-0 max-md:flex-wrap max-md:gap-y-1">
@@ -148,7 +148,7 @@
 		</div>
 		<div class="flex justify-end max-md:col-start-3 max-md:row-start-1">
 			{#if titles.length}
-				<Button variant="icon" size="sm" title={showTitles ? 'Hide the next titles' : 'Show the next titles'} aria-label={showTitles ? 'Hide the next titles' : 'Show the next titles'}
+				<Button variant="icon" size="sm" class="max-md:!w-11 max-md:!h-11" title={showTitles ? 'Hide the next titles' : 'Show the next titles'} aria-label={showTitles ? 'Hide the next titles' : 'Show the next titles'}
 					aria-expanded={showTitles} onclick={() => (showTitles = !showTitles)}>
 					<ChevronDown class="w-3.5 h-3.5 transition-transform {showTitles ? 'rotate-180' : ''}" />
 				</Button>
@@ -159,7 +159,7 @@
 	<!-- role/tabindex are set only when the row opens the drawer -->
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 	<div
-		class="grid grid-cols-[10px_minmax(0,1fr)_224px_28px] max-md:grid-cols-[10px_minmax(0,1fr)_28px] items-center gap-x-2.5 gap-y-1 px-3 py-1.5 max-md:px-2 max-md:py-2.5 text-xs leading-4 rounded-lg transition-colors
+		class="grid grid-cols-[10px_minmax(0,1fr)_224px_28px] max-md:grid-cols-[10px_minmax(0,1fr)_44px] items-center gap-x-2.5 gap-y-1 px-3 py-1.5 max-md:px-2 max-md:py-2.5 text-xs leading-4 rounded-lg transition-colors
 			{onOpen ? 'cursor-pointer' : ''} {selected ? 'bg-[var(--surface-container-high)]' : 'hover:bg-[var(--surface-container-high)]'}"
 		role={onOpen ? 'button' : undefined}
 		tabindex={onOpen ? 0 : undefined}
@@ -199,7 +199,7 @@
 
 		<div class="flex justify-end max-md:col-start-3 max-md:row-start-1">
 			{#if onCancel}
-				<Button variant="icon" size="sm" class="hover:!text-rose-400" title="Cancel" aria-label="Cancel" disabled={cancelling}
+				<Button variant="icon" size="sm" class="hover:!text-rose-400 max-md:!w-11 max-md:!h-11" title="Cancel" aria-label="Cancel" disabled={cancelling}
 					onclick={(e) => { e.stopPropagation(); onCancel(job); }}>
 					<X class="w-3.5 h-3.5" />
 				</Button>

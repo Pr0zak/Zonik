@@ -1,15 +1,16 @@
 <script>
-	import { onMount, onDestroy } from 'svelte';
-	import { page } from '$app/stores';
-	import { goto } from '$app/navigation';
+	import { onMount, onDestroy, untrack, tick as svelteTick } from 'svelte';
+	import { page } from '$app/state';
+	import { replaceState } from '$app/navigation';
 	import { api } from '$lib/api.js';
-	import { addToast, activeTransfers, activeUploads, wsState } from '$lib/stores.js';
-	import { currentUser, can } from '$lib/auth.js';
+	import { addToast, activeTransfers, activeUploads, wsState, confirmAction } from '$lib/stores.js';
+	import { currentUser, can, isAdmin } from '$lib/auth.js';
 	import { onJobUpdate } from '$lib/websocket.js';
 	import { formatSize, formatSpeed, formatETA, parseUTC, soulseekState } from '$lib/utils.js';
-	import { Download, Search, Zap, ShieldBan, Trash2, ChevronLeft, ChevronRight, RotateCcw, Eraser, CircleCheck, Wifi, Upload, ListOrdered, Pause, Ban } from 'lucide-svelte';
+	import { setParams, openOverlay, closeOverlay, overlayOpen } from '$lib/urlstate.js';
+	import { Download, Search, Zap, ShieldBan, Trash2, ChevronLeft, ChevronRight, RotateCcw, Eraser, CircleCheck, Wifi, Upload, ListOrdered, Pause, Ban, Rows3 } from 'lucide-svelte';
 	import PageHeader from '../../components/ui/PageHeader.svelte';
-	import Card from '../../components/ui/Card.svelte';
+	import Section from '../../components/ui/Section.svelte';
 	import Button from '../../components/ui/Button.svelte';
 	import Badge from '../../components/ui/Badge.svelte';
 	import FilterPills from '../../components/ui/FilterPills.svelte';
@@ -19,7 +20,7 @@
 	import Modal from '../../components/ui/Modal.svelte';
 	import Skeleton from '../../components/ui/Skeleton.svelte';
 	import Pagination from '../../components/ui/Pagination.svelte';
-	import HealthStrip from '../../components/downloads/HealthStrip.svelte';
+	import SoulseekStatus from '../../components/downloads/SoulseekStatus.svelte';
 	import IncidentBanner from '../../components/downloads/IncidentBanner.svelte';
 	import GroupedList from '../../components/downloads/GroupedList.svelte';
 	import LiveRow from '../../components/downloads/LiveRow.svelte';
@@ -38,12 +39,24 @@
 	let resultUsers = $state(0);
 	let searching = $state(false);
 	let downloading = $state({});
-	let formatFilter = $state('all');
 	let searchDone = $state(false);
 	let sortCol = $state('quality');
 	let sortAsc = $state(false);
-	let resultsPage = $state(0);
 	let resultsPerPage = $state(50);
+
+	// View state in the URL (DESIGN.md rule 7): the lane, period, filters, page and the search
+	// query live in query params, so Back steps back through them and a reload keeps them.
+	//   status = done | failed (absent: live; the dashboard's active/completed still read)
+	//   scope  = week | month (absent: today)      stage = transferring | searching (Live)
+	//   reason = a failed bucket (Failed)          outcome = new | replaced | already_had | played (Done)
+	//   offset = page offset of Live or Done       q = the Soulseek search
+	//   fmt = flac | 320 | 256 (results filter)    rp = results page (from 1)
+	const sp = $derived(page.url.searchParams);
+	const FORMATS = ['all', 'flac', '320', '256'];
+	let formatFilter = $derived(FORMATS.includes(sp.get('fmt')) ? sp.get('fmt') : 'all');
+	let resultsPage = $derived(Math.max(0, (parseInt(sp.get('rp') || '1', 10) || 1) - 1));
+	function setFormatFilter(v) { setParams({ fmt: v === 'all' ? null : v, rp: null }, { push: false }); }
+	function setResultsPage(p) { setParams({ rp: p > 0 ? p + 1 : null }, { push: false }); }
 
 	// Per-result inline download status: key = username+filename → { status, jobId }
 	// status: 'queued' | 'searching' | 'downloading' | 'completed' | 'failed'
@@ -138,7 +151,7 @@
 
 	// 1 s clock: relative times, chip ages, elapsed cells.
 	let tick = $state(Date.now());
-	let scope = $state('today');
+	let scope = $derived(SCOPES.some(x => x.value === sp.get('scope')) ? sp.get('scope') : 'today');
 	let scopeInfo = $derived(SCOPES.find(x => x.value === scope) || SCOPES[0]);
 	let sinceISO = $derived.by(() => {
 		const d = new Date(tick);
@@ -147,16 +160,23 @@
 		return d.toISOString();
 	});
 
-	let jobStatusFilter = $state('live'); // 'live' | 'completed' | 'failed'
-	let stageFilter = $state(null); // Live tab narrowed from a strip tile: 'transferring' | 'searching'
+	const BUCKET_OF_CLASS = { not_found: 'not_found', no_better: 'no_better', rejected: 'rejected', peer: 'peer', cancelled: 'infra', infra: 'infra', orphan: 'infra' };
+	const LANE_OF = { live: 'live', active: 'live', done: 'completed', completed: 'completed', failed: 'failed' };
+	const LANE_PARAM = { live: null, completed: 'done', failed: 'failed' };
+	const OUTCOMES = ['new', 'replaced', 'already_had', 'played'];
+	let jobStatusFilter = $derived(LANE_OF[sp.get('status')] || 'live'); // 'live' | 'completed' | 'failed'
+	// Live narrowed from a Soulseek status row: 'transferring' | 'searching'
+	let stageFilter = $derived(jobStatusFilter === 'live' && ['transferring', 'searching'].includes(sp.get('stage')) ? sp.get('stage') : null);
+	let pageOffset = $derived(Math.max(0, parseInt(sp.get('offset') || '0', 10) || 0));
 	let liveJobs = $state([]);
-	let liveOffset = $state(0);
+	let liveOffset = $derived(jobStatusFilter === 'live' ? pageOffset : 0);
 	let doneJobs = $state([]);
 	let doneLimit = $state(25);
-	let doneOffset = $state(0);
-	let doneOutcomeFilter = $state('all');
+	let doneOffset = $derived(jobStatusFilter === 'completed' ? pageOffset : 0);
+	let doneOutcomeFilter = $derived(jobStatusFilter === 'completed' && OUTCOMES.includes(sp.get('outcome')) ? sp.get('outcome') : 'all');
 	let failedItems = $state([]); // GET /jobs/failed-tracks items reshaped as list items (one per track)
-	let failedClass = $state(null); // Failed pill: a bucket key or null (all)
+	// Failed pill: a bucket key or null (all); the dashboard links with a raw class (?reason=not_found).
+	let failedClass = $derived(jobStatusFilter === 'failed' ? (BUCKET_OF_CLASS[sp.get('reason')] || null) : null);
 	let failureGroups = $state([]); // GET /jobs/failures: [{reason, label, count}] (job rows per bucket)
 	let failedWeekCount = $state(null);
 	let loadedTabs = $state({});
@@ -244,10 +264,6 @@
 			scheduleStatus();
 		}, (stages?.live ?? 0) > 0 ? 5000 : 30000);
 	}
-
-	let subtitle = $derived(limits && limits.transfer_slots != null
-		? `Limits from settings: ${plural(limits.transfer_slots, 'transfer slot')}, ${plural(limits.search_slots, 'search slot')}, ${limits.searches_per_minute} searches a minute at least ${limits.search_min_interval_s} s apart.`
-		: 'Limits from settings');
 
 	// Tab-title badge: files moving bytes right now.
 	let transferringCount = $derived(stages?.transferring ?? $activeTransfers.filter(t => t.state === 'transferring').length);
@@ -354,15 +370,20 @@
 		return s;
 	});
 
-	let backoffOpen = $state(false);
+	// The backoff list is a sheet over the page: a history entry, so Back closes it.
+	let backoffOpen = $derived(overlayOpen('backoff'));
 	let backoffRows = $state([]);
 	let backoffLoading = $state(false);
-	async function openBackoffList() {
-		backoffOpen = true;
+	function openBackoffList() {
+		openOverlay('backoff');
+	}
+	async function loadBackoffList() {
 		backoffLoading = true;
 		try { backoffRows = (await api.getDownloadAttempts(null, 200))?.items || []; } catch { backoffRows = []; }
 		finally { backoffLoading = false; }
 	}
+	// Loads whenever the sheet opens, also when Forward reopens it.
+	$effect(() => { if (backoffOpen) untrack(loadBackoffList); });
 
 	let runningRetries = $state(false);
 	async function runRetriesNow() {
@@ -441,46 +462,99 @@
 	});
 
 	// --- Tabs, scope, strip filters -------------------------------------------------------
+	const LANE_TITLE = { live: 'Live downloads', completed: 'Finished downloads', failed: 'Failed downloads' };
+
+	// Page layout as grid areas, leaving out the sections that are not shown (no empty gaps).
+	// Phone: Soulseek, the lanes (the live list starts on the first screen), then search.
+	// Desktop: Soulseek beside search, the results full width, then the lanes.
+	let areasPhone = $derived.by(() => {
+		const a = ['status', 'lanes', 'search'];
+		if (searching || searchDone) a.push('results');
+		if (uploadRows.length || sharing) a.push('uploads');
+		if (isDlAdmin) a.push('blocked');
+		return a.map(x => `"${x}"`).join(' ');
+	});
+	let areasWide = $derived.by(() => {
+		const rows = ['"status search"'];
+		if (searching || searchDone) rows.push('"results results"');
+		rows.push('"lanes lanes"');
+		const up = !!(uploadRows.length || sharing);
+		if (up && isDlAdmin) rows.push('"uploads blocked"');
+		else if (up) rows.push('"uploads uploads"');
+		else if (isDlAdmin) rows.push('"blocked blocked"');
+		return rows.join(' ');
+	});
+
+	// Lane and period changes are history entries (push); the loads follow the URL in the
+	// effect below, so Back and a reload land on the same lists.
+	const LANE_RESET = { stage: null, reason: null, outcome: null, offset: null };
 	function setJobFilter(v) {
 		if (!STATUS_QUERY[v]) return;
-		const changed = v !== jobStatusFilter;
-		jobStatusFilter = v;
-		if (v !== 'live') stageFilter = null;
-		if (changed) selectedJobId = null;
-		if (v === 'failed') loadIncidents();
-		loadJobs(false);
+		if (v === jobStatusFilter) return;
+		setParams({ status: LANE_PARAM[v], ...LANE_RESET });
 	}
 
 	function setScope(v) {
 		if (v === scope) return;
-		scope = v;
-		doneLimit = 25;
-		doneOffset = 0;
-		runPool = null;
-		apiRuns = null;
-		openRuns = {};
-		failedWeekCount = null;
-		loadJobs();
-		loadSummary(true);
-		loadRuns(); // the quiet state's run rows follow the scope too
+		setParams({ scope: v === 'today' ? null : v, offset: null });
 	}
 
+	/** The query string with these params changed (null removes one), for links. */
+	function hrefWith(params) {
+		const url = new URL(page.url);
+		for (const [k, v] of Object.entries(params)) {
+			if (v == null || v === '') url.searchParams.delete(k);
+			else url.searchParams.set(k, String(v));
+		}
+		return url.pathname + url.search;
+	}
+
+	// The Soulseek status rows link to the lane they describe: a second tap on an active
+	// stage filter shows the whole Live list again.
 	let activeTile = $derived(
 		jobStatusFilter === 'completed' ? 'added'
 			: jobStatusFilter === 'live' ? (stageFilter || ((stages?.live ?? 0) > 0 ? 'queue' : null))
 				: null
 	);
-
-	function onTile(key) {
-		if (key === 'soulseek') { goto('/stats'); return; }
-		if (key === 'added') { setJobFilter('completed'); return; }
+	function tileHref(key) {
+		if (key === 'added') return hrefWith({ status: 'done', ...LANE_RESET });
 		if (key === 'transferring' || key === 'searching') {
-			stageFilter = jobStatusFilter === 'live' && stageFilter === key ? null : key;
-		} else {
-			stageFilter = null;
+			return hrefWith({ status: null, ...LANE_RESET, stage: stageFilter === key ? null : key });
 		}
-		if (jobStatusFilter !== 'live') setJobFilter('live');
+		return hrefWith({ status: null, ...LANE_RESET });
 	}
+
+	let lastScope = null;
+	let lastLane = null;
+	let lastOffset = null;
+	$effect(() => {
+		const sc = scope;
+		const lane = jobStatusFilter;
+		const off = pageOffset;
+		untrack(() => {
+			if (lastScope === null) { lastScope = sc; lastLane = lane; lastOffset = off; return; } // onMount loads the first view
+			const scopeChanged = sc !== lastScope;
+			const laneChanged = lane !== lastLane;
+			const offChanged = off !== lastOffset;
+			lastScope = sc; lastLane = lane; lastOffset = off;
+			if (scopeChanged) {
+				doneLimit = 25;
+				runPool = null;
+				apiRuns = null;
+				openRuns = {};
+				failedWeekCount = null;
+				if (lane === 'failed') loadIncidents();
+				loadJobs();
+				loadSummary(true);
+				loadRuns(); // the quiet state's run rows follow the scope too
+			} else if (laneChanged) {
+				if (lane === 'failed') loadIncidents();
+				loadJobs(false);
+			} else if (offChanged) {
+				loadJobs(false);
+			}
+		});
+	});
 
 	// --- Loading --------------------------------------------------------------------------
 	let loadSeq = 0;
@@ -748,15 +822,21 @@
 		loadJobs(false);
 	}
 
-	let clearCompletedConfirm = $state(false);
 	let clearingCompleted = $state(false);
+	async function askClearCompleted() {
+		const ok = await confirmAction({
+			title: `Delete the ${jobStatusCounts.completed.toLocaleString()} completed download records from ${scopeInfo.phrase} on the server?`,
+			body: 'Only the download log rows go. Files in your music library stay.',
+			confirm: 'Clear history',
+		});
+		if (ok) handleClearCompleted();
+	}
 	async function handleClearCompleted() {
 		clearingCompleted = true;
 		try {
 			const r = await api.clearDownloadHistory('completed', null, sinceISO);
 			const d = r?.deleted ?? 0;
 			addToast(d ? `Deleted ${d} completed download record${d === 1 ? '' : 's'} on the server` : 'Nothing to clear', d ? 'success' : 'info');
-			clearCompletedConfirm = false;
 			runPool = null;
 			await loadJobs();
 		} catch (e) {
@@ -767,7 +847,6 @@
 	}
 
 	// --- Failed tab -----------------------------------------------------------------------
-	const BUCKET_OF_CLASS = { not_found: 'not_found', no_better: 'no_better', rejected: 'rejected', peer: 'peer', cancelled: 'infra', infra: 'infra', orphan: 'infra' };
 	const FAILED_PILLS = [
 		{ value: 'not_found', label: 'Not found', always: true },
 		{ value: 'peer', label: 'Peer problems', always: true },
@@ -819,17 +898,29 @@
 	let stoppedIds = $state(new Set());
 	let retiredRows = $derived(failedItems.filter(j => j.next?.kind === 'retired' && !stoppedIds.has(j.id)));
 
-	let retryConfirm = $state(null); // null | { reason, label, count }
+	const RETRY_NOTE = {
+		not_found: "These weren't found last time, so most will likely fail again unless new peers have them.",
+		no_better: "These weren't found last time, so most will likely fail again unless new peers have them.",
+		infra: 'These stopped for reasons outside the track (cancelled, a restart or an outage), so a retry usually works.',
+		rejected: "These downloaded fine but weren't kept (already in the library, no better, or the wrong song), so retrying usually won't change anything.",
+	};
 	let retrying = $state(false);
-	async function retryFailed() {
-		if (!retryConfirm) return;
+	async function askRetryFailed(reason, label, count) {
+		const ok = await confirmAction({
+			title: `Re-queue ${plural(count, 'failed download')} (${label.toLowerCase()})?`,
+			body: `Each one is searched for again and gets a new entry; the failed entry it replaces is removed.${RETRY_NOTE[reason] ? ` ${RETRY_NOTE[reason]}` : ''}`,
+			confirm: 'Retry',
+			danger: false,
+		});
+		if (ok) retryFailed(reason);
+	}
+	async function retryFailed(reason) {
 		retrying = true;
 		try {
-			const r = await api.retryFailedDownloads(retryConfirm.reason, sinceISO);
+			const r = await api.retryFailedDownloads(reason, sinceISO);
 			if (r?.error) throw new Error(r.error);
 			const t = r?.tracks ?? 0;
 			addToast(t ? `Re-queued ${t} download${t === 1 ? '' : 's'}` : 'Nothing to retry in this period', t ? 'success' : 'info');
-			retryConfirm = null;
 			await loadJobs();
 		} catch (e) {
 			addToast(`Couldn't retry: ${e.message || 'no answer from the server'}`, 'error');
@@ -839,12 +930,9 @@
 	}
 
 	// Stop trying: blacklist the track, drop its retry schedule, skip pending upgrades (DC-11).
-	let stopConfirm = $state(null); // null | { id, title }
 	let stopping = $state(false);
-	async function confirmStopTrying() {
-		if (!stopConfirm) return;
+	async function confirmStopTrying(id, title) {
 		stopping = true;
-		const { id, title } = stopConfirm;
 		try {
 			const r = await api.stopTrying(id);
 			if (r?.error) {
@@ -857,7 +945,6 @@
 				addToast(`Blocked ${title}${bits.length ? `, ${bits.join(', ')}` : ''}`, 'success');
 				loadBlacklist();
 			}
-			stopConfirm = null;
 		} catch (e) {
 			addToast(`Couldn't block it: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
@@ -866,8 +953,16 @@
 	}
 
 	// Stop retrying every retired track in the scope (one blacklist row each).
-	let stopRetiredConfirm = $state(false);
 	let stoppingRetired = $state(false);
+	async function askStopRetired() {
+		const c = retiredRows.length;
+		const ok = await confirmAction({
+			title: `Block the ${plural(c, 'retired track')} that failed ${scopeInfo.phrase}?`,
+			body: 'Each is blocked and loses its retry schedule, so scheduler, bulk and playlist runs stop picking it again. You can unblock any of them under Blocked downloads below.',
+			confirm: 'Block',
+		});
+		if (ok) stopRetired();
+	}
 	async function stopRetired() {
 		stoppingRetired = true;
 		const rows = [...retiredRows];
@@ -882,7 +977,6 @@
 		stoppedIds = done;
 		addToast(ok === rows.length ? `Blocked ${plural(ok, 'retired track')}` : `Blocked ${ok} of ${plural(rows.length, 'retired track')}`, ok ? 'success' : 'warning');
 		stoppingRetired = false;
-		stopRetiredConfirm = false;
 		loadBlacklist();
 		loadJobs();
 	}
@@ -892,7 +986,15 @@
 		if (!q) return;
 		searchQuery = q;
 		searchSoulseek();
-		window.scrollTo({ top: 0, behavior: 'smooth' });
+		searchSection?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+	}
+
+	let searchSection = $state(null);
+	let searchInput = $state(null);
+	/** The header's Search button: on a phone the search sits under the lists. */
+	function jumpToSearch() {
+		searchSection?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+		searchInput?.focus({ preventScroll: true });
 	}
 
 	function searchByHandFor(job) {
@@ -906,7 +1008,7 @@
 		doneJobs = doneJobs.filter(j => j.id !== jobId);
 		failedItems = failedItems.filter(j => j.id !== jobId);
 		if (runPool) runPool = runPool.filter(j => j.id !== jobId);
-		if (selectedJobId === jobId) selectedJobId = null;
+		if (selectedJobId === jobId) closeJob();
 	}
 
 	async function retryJob(jobId) {
@@ -940,15 +1042,21 @@
 	}
 
 	// Remove = delete the row on the server, behind a confirm.
-	let removeConfirm = $state(null); // null | { id, title, status }
 	let removing = $state(false);
-	function askRemove(job) {
-		removeConfirm = { id: job.id, title: jobTitle(job), status: job.status, count: n(job.count) || 1 };
+	async function askRemove(job) {
+		const count = n(job.count) || 1;
+		const what = count > 1
+			? `This deletes its newest failed row on the server; the other ${plural(count - 1, 'failed row')} of this track in the period stay listed.`
+			: 'This deletes the row on the server.';
+		const ok = await confirmAction({
+			title: `Remove ${jobTitle(job)} from the download history?`,
+			body: `${what} Files in your library and the track's retry schedule are not touched.`,
+			confirm: 'Remove',
+		});
+		if (ok) await confirmRemove(job.id, job.status);
 	}
-	async function confirmRemove() {
-		if (!removeConfirm) return;
+	async function confirmRemove(id, wasStatus) {
 		removing = true;
-		const { id, status: wasStatus } = removeConfirm;
 		try {
 			const r = await api.deleteJob(id);
 			if (r?.error) {
@@ -959,7 +1067,6 @@
 				loadJobCounts();
 				if (wasStatus === 'failed') loadJobs(false);
 			}
-			removeConfirm = null;
 		} catch (e) {
 			addToast(`Couldn't remove it: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
@@ -967,18 +1074,48 @@
 		}
 	}
 
-	function askStop(job) {
-		stopConfirm = { id: job.id, title: jobTitle(job) };
+	async function askStop(job) {
+		const title = jobTitle(job);
+		const ok = await confirmAction({
+			title: `Block ${title}?`,
+			body: 'This also removes its retry schedule; scheduler, bulk and playlist runs skip it from now on. You can unblock it under Blocked downloads below.',
+			confirm: 'Block',
+		});
+		if (ok) await confirmStopTrying(job.id, title);
 	}
 
 	// --- Drawer (R2-E1) -------------------------------------------------------------------
-	let selectedJobId = $state(null);
+	// Opened as a shallow history entry (openOverlay), so the phone's Back closes it.
+	let selectedJobId = $derived(overlayOpen('job') ? (page.state?.jobId ?? null) : null);
 	let detailVersion = $state(0);
 	let detailBumpAt = 0;
 	let detailBumpTimer;
 
 	function openRow(id) {
-		selectedJobId = selectedJobId === id ? null : id;
+		if (selectedJobId === id) { closeJob(); return; }
+		// Another row while the column is open: swap it in place, one entry for the drawer.
+		if (selectedJobId) replaceState('', { ...page.state, overlay: 'job', jobId: id });
+		else openOverlay('job', { jobId: id });
+	}
+
+	// Close the drawer once (history.back) and resolve when the entry is gone, so a navigation
+	// that follows (a search from the drawer) never races the Back.
+	let closing = null;
+	function closeJob() {
+		if (!overlayOpen('job')) return Promise.resolve();
+		if (closing) return closing;
+		closing = new Promise((resolve) => {
+			const done = () => {
+				window.removeEventListener('popstate', done);
+				clearTimeout(timer);
+				closing = null;
+				svelteTick().then(resolve);
+			};
+			const timer = setTimeout(done, 500);
+			window.addEventListener('popstate', done);
+			closeOverlay('job');
+		});
+		return closing;
 	}
 
 	/** Refetch the drawer's detail on a job_update for it, at most every 2 s. */
@@ -1005,18 +1142,17 @@
 
 	let drawerActions = $derived({
 		cancel: (job) => cancelJob(job.id),
-		retry: async (job) => { await retryJob(job.id); selectedJobId = null; },
+		retry: async (job) => { await retryJob(job.id); closeJob(); },
 		stopTrying: isDlAdmin ? (job) => askStop(job) : undefined,
 		remove: isDlAdmin ? (job) => askRemove(job) : undefined,
 		// Same "Artist - Track" query as the row button, so the search's blacklist check applies.
-		searchByHand: (q, job) => { selectedJobId = null; if (job) searchByHandFor(job); else searchByHand(q); },
+		searchByHand: async (q, job) => { await closeJob(); if (job) searchByHandFor(job); else searchByHand(q); },
 	});
 
-	// Escape on a confirm opened from the drawer closes only the confirm: the drawer's
-	// window handler runs first and sees the modal still open.
+	// Escape on a confirm opened from the drawer closes only the confirm (the drawer skips
+	// keys while another aria-modal element is open).
 	function closeDrawer() {
-		if (removeConfirm || stopConfirm || retryConfirm || clearCompletedConfirm || stopRetiredConfirm || backoffOpen) return;
-		selectedJobId = null;
+		closeJob();
 	}
 
 	function getResultInlineStatus(r) {
@@ -1161,13 +1297,14 @@
 	}
 
 	// Soulseek Search
-	async function searchSoulseek() {
+	// keepView: a reload or Back restoring ?q= keeps its format filter and results page.
+	async function searchSoulseek({ keepView = false } = {}) {
 		if (!searchQuery.trim()) return;
 		searching = true;
 		results = [];
 		searchDone = false;
-		formatFilter = 'all';
-		resultsPage = 0;
+		// The query goes in the URL with replace: a reload repeats the search, Back leaves the page.
+		setParams(keepView ? { q: searchQuery.trim() } : { q: searchQuery.trim(), fmt: null, rp: null }, { push: false });
 		resultStatuses = {};
 		searchBlacklisted = null;
 		try {
@@ -1234,9 +1371,18 @@
 		}
 	}
 
-	function handleKeydown(e) {
-		if (e.key === 'Enter') searchSoulseek();
-	}
+	// The top bar's search sends /downloads?search=… or ?artist=…&track=… (also while this
+	// page is open): turn it into ?q= and run it.
+	$effect(() => {
+		const a = sp.get('artist');
+		const t = sp.get('track');
+		const s = sp.get('search');
+		if (!(a && t) && !s) return;
+		untrack(() => {
+			searchQuery = a && t ? `${a} - ${t}` : s;
+			setParams({ artist: null, track: null, search: null }, { push: false }).then(() => searchSoulseek());
+		});
+	});
 
 	// Uploads: files peers pulled from our shared library. Live via the WebSocket
 	// `upload_progress` message; `sharing` mirrors the share_library setting.
@@ -1346,13 +1492,8 @@
 
 	onMount(() => {
 		if (isDlAdmin) loadBlacklist();
-		// Deep links, e.g. /downloads?status=failed&reason=not_found (dashboard) or ?status=active
-		const qs = new URLSearchParams(window.location.search);
-		const wantStatus = qs.get('status') === 'active' ? 'live' : qs.get('status');
-		if (wantStatus && STATUS_QUERY[wantStatus]) {
-			jobStatusFilter = wantStatus;
-			if (wantStatus === 'failed') failedClass = BUCKET_OF_CLASS[qs.get('reason')] || null;
-		}
+		// The lane, period and filters come from the URL (deep links such as the dashboard's
+		// /downloads?status=failed&reason=not_found read the same way).
 		loadJobs();
 		loadStatus().then(scheduleStatus);
 		loadIncidents();
@@ -1373,17 +1514,11 @@
 			}
 		}, 1000);
 
-		// Handle URL params from global search bar
-		const params = $page.url.searchParams;
-		const paramArtist = params.get('artist');
-		const paramTrack = params.get('track');
-		const paramSearch = params.get('search');
-		if (paramArtist && paramTrack) {
-			searchQuery = `${paramArtist} - ${paramTrack}`;
-			searchSoulseek();
-		} else if (paramSearch) {
-			searchQuery = paramSearch;
-			searchSoulseek();
+		// A reload with ?q= repeats the search (the top bar's ?search= is handled by an effect).
+		const q = sp.get('q');
+		if (q && !sp.get('search') && !(sp.get('artist') && sp.get('track'))) {
+			searchQuery = q;
+			searchSoulseek({ keepView: true });
 		}
 	});
 
@@ -1402,58 +1537,291 @@
 	<title>{transferringCount ? `(${transferringCount}) ` : ''}Downloads · Zonik</title>
 </svelte:head>
 
-<div class="max-w-6xl">
-	<PageHeader
-		title="Downloads"
-		docTitle={false}
-		{subtitle}
-		icon={Download}
-		color="var(--color-downloads)">
+<div class="dl max-w-6xl">
+	<PageHeader title="Downloads" docTitle={false}>
 		{#snippet actions()}
-			<!-- This is the page's live feed (WebSocket), not Soulseek, whose state is in the strip's first tile. -->
+			<!-- This is the page's live feed (WebSocket), not Soulseek, whose state is in the Soulseek section. -->
 			{#if $wsState.connected}
 				<Badge variant="info">Live updates on</Badge>
 			{:else}
 				<Badge variant="warning">Live updates paused{wsAgeS != null ? `, last one ${wsAgeS} s ago` : ''}</Badge>
 			{/if}
+			<!-- On a phone the search sits under the lists, so the live list starts on the first screen. -->
+			<Button variant="secondary" size="sm" class="lg:hidden max-md:min-h-[44px]" onclick={jumpToSearch}>
+				<Search class="w-3.5 h-3.5" />Search Soulseek
+			</Button>
 		{/snippet}
 	</PageHeader>
 
-	<!-- Pipeline health first, so a search never pushes it off screen. Incident banner only while an un-dismissed restart/outage wave exists. -->
-	<IncidentBanner {incidents} onRetry={isDlAdmin ? retryIncident : null} onDismiss={isDlAdmin ? dismissIncident : null} busy={incidentBusy} now={tick} class="mb-4" />
-	<HealthStrip {status} {summary} backlog={backlogCount} {nextRun}
-		scopeLabel={scope === 'today' ? 'today' : scopeInfo.label} activeFilter={activeTile} onFilter={onTile} now={tick} class="mb-4" />
+	<!-- Incident banner only while an un-dismissed restart/outage wave exists. -->
+	<IncidentBanner {incidents} onRetry={isDlAdmin ? retryIncident : null} onDismiss={isDlAdmin ? dismissIncident : null} busy={incidentBusy} now={tick} class="mb-3.5" />
 
-	<!-- Search Bar -->
-	<div class="flex gap-2.5 mb-6">
-		<div class="flex-1 relative">
+	<!-- Phone: Soulseek, the lanes, then search. Desktop: Soulseek beside search, results, then the lanes. -->
+	<div class="dl-grid" style:--areas-phone={areasPhone} style:--areas-wide={areasWide}>
+	<div class="a-status min-w-0">
+		<SoulseekStatus {status} {summary} backlog={backlogCount} {nextRun} scopePhrase={scopeInfo.phrase}
+			active={activeTile} hrefFor={tileHref} admin={isAdmin($currentUser)} now={tick} />
+	</div>
+
+	<!-- The lanes: always mounted; pills, scope and empty states render at 0. The drawer
+	     is a sticky column beside it at >= 1280 px and a bottom sheet below. -->
+	<div class="a-lanes grid gap-4 items-start min-w-0 {drawerColumn ? 'xl:grid-cols-[minmax(0,1fr)_25rem]' : ''}">
+		<Section source="slsk" icon={Rows3} from="From Soulseek" title={LANE_TITLE[jobStatusFilter]}>
+			<div class="flex items-center justify-between flex-wrap gap-2 mb-3">
+				<FilterPills class="tap44"
+					options={[
+						{ value: 'live', label: 'Live', color: 'downloads', count: stages?.live ?? jobStatusCounts.active ?? 0 },
+						{ value: 'completed', label: 'Done', color: 'downloads', count: jobStatusCounts.completed || 0 },
+						{ value: 'failed', label: 'Failed', color: 'downloads', count: jobStatusCounts.failed || 0 },
+					]}
+					value={jobStatusFilter}
+					onchange={setJobFilter}
+				/>
+				<!-- Phones: a select keeps the period on the pills' line, so the list starts higher. -->
+				<select class="md:hidden min-h-[44px] rounded-lg px-3 text-sm font-medium bg-[var(--surface-container)] text-[var(--ink)] border border-[var(--grid)]"
+					aria-label="Period" value={scope} onchange={(e) => setScope(e.currentTarget.value)}>
+					{#each SCOPES as sc (sc.value)}<option value={sc.value}>{sc.label}</option>{/each}
+				</select>
+				<Segmented class="max-md:hidden" options={SCOPES} value={scope} onchange={setScope} label="Period" />
+			</div>
+
+			{#if !loadedTabs[jobStatusFilter]}
+				<Skeleton variant="list-item" tone="high" count={5} />
+			{:else if jobStatusFilter === 'completed'}
+				<!-- DONE: outcome pills + totals, run rows, then the feed -->
+				<div class="flex items-center justify-between flex-wrap gap-x-4 gap-y-2 mb-3">
+					<FilterPills class="tap44" variant="outline" options={donePills} value={doneOutcomeFilter} onchange={(v) => setParams({ outcome: v === 'all' ? null : v })} />
+					{#if doneTotals}
+						<p class="text-xs text-[var(--text-muted)]"><b class="font-semibold text-[var(--text-primary)]">{doneTotals.head}</b>: {doneTotals.rest}.</p>
+					{/if}
+				</div>
+
+				{#if runList.length}
+					<div class="space-y-1.5 mb-2">
+						{#each runList as run (run.id)}
+							<RunRow {run} open={!!openRuns[run.id]} ontoggle={toggleRun} now={tick}>
+								{@const rows = run.rows.filter(r => r.status === 'completed')}
+								{#if rows.length}
+									<div class="divide-y divide-[var(--border-subtle)]">
+										{#each rows as job (job.id)}
+											<DoneRow {job} now={tick} selected={selectedJobId === job.id} onRemove={isDlAdmin ? askRemove : null} onOpen={openRow} />
+										{/each}
+									</div>
+								{:else}
+									<p class="px-3 py-2 text-xs text-[var(--text-muted)]">{runPool ? 'No finished rows of this run in the period.' : 'Loading the rows…'}</p>
+								{/if}
+							</RunRow>
+						{/each}
+					</div>
+				{/if}
+
+				<GroupedList groups={doneGroupList} columns={DONE_COLUMNS} grid={DONE_GRID}>
+					{#snippet row(job)}
+						<DoneRow {job} now={tick} selected={selectedJobId === job.id} onRemove={isDlAdmin ? askRemove : null} onOpen={openRow} />
+					{/snippet}
+					{#snippet empty()}
+						<EmptyState compact title={doneOutcomeFilter === 'all' ? 'No downloads finished in this period' : 'No rows match this filter'}>
+							{#snippet icon()}<Download class="w-6 h-6" />{/snippet}
+							{#snippet action()}
+								{#if doneOutcomeFilter !== 'all'}
+									<Button variant="secondary" size="sm" onclick={() => setParams({ outcome: null })}>Show all finished</Button>
+								{:else if scope === 'today'}
+									<Button variant="secondary" size="sm" onclick={() => setScope('week')}>Show the last 7 days</Button>
+								{/if}
+							{/snippet}
+						</EmptyState>
+					{/snippet}
+					{#snippet footer()}
+						<span>Showing {doneShown.toLocaleString()} of {doneTotal.toLocaleString()}, newest first</span>
+						<span class="flex items-center gap-3 flex-wrap">
+							{#if doneTotal > doneShown && doneLimit < DONE_PAGE}
+								<button type="button" class="max-md:min-h-[44px] text-sky-400 hover:text-sky-300 font-medium transition-colors" onclick={() => showMoreDone(25)}>Show 25 more</button>
+								<button type="button" class="max-md:min-h-[44px] text-sky-400 hover:text-sky-300 font-medium transition-colors" onclick={() => showMoreDone('all')}>Show all {doneTotal.toLocaleString()}</button>
+							{/if}
+							{#if isDlAdmin}
+							<button type="button" class="inline-flex items-center gap-1 max-md:min-h-[44px] hover:text-rose-400 transition-colors disabled:text-[var(--disabled-ink)]" disabled={!jobStatusCounts.completed || clearingCompleted}
+								onclick={askClearCompleted}>
+								<Eraser class="w-3.5 h-3.5" />Clear completed history on the server
+							</button>
+							{/if}
+						</span>
+					{/snippet}
+				</GroupedList>
+				{#if doneLimit >= DONE_PAGE && jobStatusCounts.completed > DONE_PAGE}
+					<Pagination total={jobStatusCounts.completed} offset={doneOffset} limit={DONE_PAGE} limitOptions={[]}
+						onchange={(o) => setParams({ offset: o || null }, { push: false })} />
+				{/if}
+
+			{:else if jobStatusFilter === 'failed'}
+				<!-- FAILED: class pills + sized bulk actions, summary, groups by class -->
+				<div class="flex items-center justify-between flex-wrap gap-x-4 gap-y-2 mb-2">
+					<FilterPills class="tap44" variant="outline" options={failedPills} value={failedClass ?? 'all'} onchange={(v) => setParams({ reason: v === 'all' ? null : v })} />
+					<div class="flex items-center gap-2 flex-wrap">
+						{#if isDlAdmin && peerCount > 0}
+							<!-- Peer problems only: never resurrects cancelled or infra rows -->
+							<Button variant="secondary" size="sm" loading={retrying} onclick={() => askRetryFailed('peer', 'Peer problems', peerCount)}>
+								<RotateCcw class="w-3.5 h-3.5" />Retry {plural(peerCount, 'peer problem')}
+							</Button>
+						{/if}
+						{#if isDlAdmin && retiredRows.length}
+							<Button variant="ghost" size="sm" class="!text-rose-400" loading={stoppingRetired} onclick={askStopRetired}>
+								<Ban class="w-3.5 h-3.5" />Block {plural(retiredRows.length, 'retired track')}
+							</Button>
+						{/if}
+					</div>
+				</div>
+				<p class="text-xs text-[var(--text-muted)] mb-1">
+					<b class="font-semibold text-[var(--text-primary)]">{jobStatusCounts.failed.toLocaleString()} failed {scopeInfo.phrase}</b>
+					: {failedNext.retry.toLocaleString()} will retry on their own, {failedNext.retired.toLocaleString()} retired, {failedNext.none.toLocaleString()} with nothing scheduled.
+				</p>
+
+				<GroupedList groups={failedGroupList} columns={FAILED_COLUMNS} grid={FAILED_GRID}>
+					{#snippet row(job)}
+						<FailedRow {job} now={tick} selected={selectedJobId === job.id} stopped={stoppedIds.has(job.id)}
+							onSearch={searchByHandFor} onRetry={(j) => retryJob(j.id)} onStopTrying={isDlAdmin ? askStop : null} onRemove={isDlAdmin ? askRemove : null} onOpen={openRow} />
+					{/snippet}
+					{#snippet empty()}
+						<EmptyState compact title={failedClass ? 'Nothing of this kind failed in this period' : 'Nothing failed in this period'}>
+							{#snippet icon()}<CircleCheck class="w-6 h-6" />{/snippet}
+						</EmptyState>
+					{/snippet}
+					{#snippet footer()}
+						<span>
+							{jobStatusCounts.failed.toLocaleString()} failed {scopeInfo.phrase}{#if failedGroupList.length > 1}{` (${failedGroupList.map(g => g.count).join(' + ')})`}{/if}
+							{#if failedRowsListed < jobStatusCounts.failed}{` (the newest ${failedRowsListed.toLocaleString()} listed)`}{/if}
+							. Remove deletes the row on the server; Block stops it being downloaded again.
+						</span>
+						{#if scope === 'today' && failedWeekCount != null}
+							<button type="button" class="max-md:min-h-[44px] text-sky-400 hover:text-sky-300 font-medium transition-colors" onclick={() => setScope('week')}>
+								Failed in 7 days ({failedWeekCount.toLocaleString()})
+							</button>
+						{/if}
+					{/snippet}
+				</GroupedList>
+
+			{:else}
+				<!-- LIVE: batch lines, then one list grouped by stage -->
+				{#each batchLines as bl (bl.key)}
+					<BatchLine batch={bl.batch} liveCount={bl.live} sourceLabel={bl.source} lastAdded={lastAddedFor(bl.batch)}
+						cancelling={!!bl.batch && cancellingBatch === bl.batch.id} onCancel={bl.batch ? cancelBatch : null} class="mb-2" />
+				{/each}
+				{#if stageFilter}
+					<p class="text-xs text-[var(--text-muted)] px-3 py-1">
+						Showing only {STAGE_FILTER_LABEL[stageFilter]}.
+						<a href={hrefWith({ stage: null })} data-sveltekit-noscroll class="inline-flex items-center max-md:min-h-[44px] text-sky-400 hover:text-sky-300 font-medium">Show all live</a>
+					</p>
+				{/if}
+
+				{#if showQuiet}
+					{@const dueToday = attemptsSummary?.due_before || 0}
+					{@const backoffTotal = attemptsSummary?.total || 0}
+					<div class="flex items-start gap-4 flex-wrap px-3 py-4">
+						<div class="w-11 h-11 rounded-2xl bg-[var(--surface-container-high)] flex items-center justify-center flex-shrink-0 text-[var(--text-disabled)]">
+							<Pause class="w-5 h-5" />
+						</div>
+						<div class="flex-1 min-w-[14rem]">
+							<h3 class="text-sm font-semibold text-[var(--text-primary)] mb-1">Nothing is downloading</h3>
+							{#if quietText}<p class="text-xs text-[var(--text-muted)] leading-relaxed">{quietText}</p>{/if}
+						</div>
+						{#if backoffTotal || dueToday}
+							<div class="flex items-center gap-2 flex-wrap self-center">
+								{#if backoffTotal}
+									<Button variant="secondary" size="sm" onclick={openBackoffList}>
+										<ListOrdered class="w-3.5 h-3.5" />Backoff list ({backoffTotal.toLocaleString()})
+									</Button>
+								{/if}
+								{#if dueToday && isDlAdmin}
+									<Button variant="secondary" size="sm" loading={runningRetries} onclick={runRetriesNow}>
+										<RotateCcw class="w-3.5 h-3.5" />Run the {dueToday.toLocaleString()} {dueToday === 1 ? 'retry' : 'retries'} now
+									</Button>
+								{/if}
+							</div>
+						{/if}
+					</div>
+					{#if apiRuns?.length}
+						<div class="flex items-center gap-2 px-3 pt-1 pb-1.5 text-[11px] font-semibold text-[var(--text-secondary)]">
+							Runs {scopeInfo.phrase}<span class="font-mono font-medium text-[var(--text-muted)]">{apiRuns.length}</span>
+						</div>
+						<div class="space-y-1.5">
+							{#each apiRuns as run (run.id)}
+								<RunRow {run} now={tick} ontoggle={openRunInDone} />
+							{/each}
+						</div>
+					{/if}
+					{#if quietTotals}
+						<p class="px-3 pt-3 text-xs text-[var(--text-muted)]">
+							{quietTotals}. Open
+							<button type="button" class="max-md:min-h-[44px] text-sky-400 hover:text-sky-300" onclick={() => setJobFilter('completed')}>Done</button> or
+							<button type="button" class="max-md:min-h-[44px] text-sky-400 hover:text-sky-300" onclick={() => setJobFilter('failed')}>Failed</button> for the rows.
+						</p>
+					{/if}
+				{:else}
+					<GroupedList groups={liveGroupList} columns={LIVE_COLUMNS} grid={LIVE_GRID} groupLimit={GROUP_LIMIT}>
+						{#snippet row(job)}
+							<LiveRow {job} transfer={job.backlog ? null : getTransferForJob(job)} {limits} {pacer} {medianSpeed} now={tick}
+								selected={selectedJobId === job.id} cancelling={cancellingIds.has(job.id)} compact={drawerColumn}
+								onCancel={(j) => cancelJob(j.id)} onOpen={openRow} />
+						{/snippet}
+						{#snippet empty()}
+							<p class="px-3 py-4 text-xs text-[var(--text-muted)]">Nothing live in this stage right now.</p>
+						{/snippet}
+						{#snippet footer()}
+							<span>{liveRowCount.toLocaleString()} live, sorted by stage. Time is the time in the current stage (its tooltip has the age since created); amber means past 75 % of a limit. Select a row for its full story.</span>
+							<span class="flex items-center gap-4">
+								<a href="/stats" class="inline-flex items-center max-md:min-h-[44px] text-sky-400 hover:text-sky-300">Soulseek stats</a>
+								{#if isAdmin($currentUser)}<a href="/settings#soulseek" class="inline-flex items-center max-md:min-h-[44px] text-sky-400 hover:text-sky-300">Settings</a>{/if}
+							</span>
+						{/snippet}
+					</GroupedList>
+					{#if jobStatusCounts.active > LIVE_LIMIT}
+						<Pagination total={jobStatusCounts.active} offset={liveOffset} limit={LIVE_LIMIT} limitOptions={[]}
+							onchange={(o) => setParams({ offset: o || null }, { push: false })} />
+					{/if}
+				{/if}
+			{/if}
+		</Section>
+
+		{#if selectedJobId}
+			<JobDrawer jobId={selectedJobId} row={selectedRow} {limits} now={tick} version={detailVersion}
+				transfer={getTransferForJob(selectedRow)} sheet={drawerSheet}
+				onclose={closeDrawer} actions={drawerActions} />
+		{/if}
+	</div>
+
+	<!-- Search -->
+	<div class="a-search min-w-0 scroll-mt-16" bind:this={searchSection}>
+	<Section source="slsk" icon={Search} from="From Soulseek" title="Search Soulseek">
+	<form class="flex flex-wrap gap-2" role="search" onsubmit={(e) => { e.preventDefault(); searchSoulseek(); }}>
+		<div class="flex-1 relative min-w-[min(15rem,100%)]">
 			<Search class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-disabled)]" />
-			<input type="text" placeholder="Search Soulseek, for example Artist - Track" aria-label="Search Soulseek" bind:value={searchQuery} onkeydown={handleKeydown}
-				class="w-full bg-[var(--surface-base)] ghost-border rounded-lg pl-10 pr-4 py-2.5 text-sm text-[var(--text-body)]
+			<input type="text" placeholder="Search Soulseek, for example Artist - Track" aria-label="Search Soulseek" bind:value={searchQuery} bind:this={searchInput} enterkeyhint="search"
+				class="w-full bg-[var(--surface-base)] ghost-border rounded-lg pl-10 pr-4 py-2.5 min-h-[44px] text-base md:text-sm text-[var(--text-body)]
 					placeholder-[var(--text-disabled)] focus:outline-none focus:ring-1 focus:border-[color:color-mix(in_srgb,var(--color-downloads)_50%,transparent)] focus:ring-[color:color-mix(in_srgb,var(--color-downloads)_20%,transparent)]" />
 		</div>
-		<Button variant="primary" loading={searching} disabled={!searchQuery.trim()} onclick={searchSoulseek}>
+		<Button type="submit" variant="primary" class="min-h-[44px]" loading={searching} disabled={!searchQuery.trim()} aria-label="Search">
 			<Search class="w-3.5 h-3.5" />
-			Search
+			<span class="max-sm:sr-only">Search</span>
 		</Button>
-		<Button variant="default" disabled={!searchQuery.trim()} onclick={autoDownload} title="Pick the best match and download it" aria-label="Download best match">
+		<Button variant="default" class="min-h-[44px] min-w-[44px]" disabled={!searchQuery.trim()} onclick={autoDownload} title="Pick the best match and download it" aria-label="Download best match">
 			<Zap class="w-3.5 h-3.5" />
 			<span class="hidden sm:inline">Download best match</span>
 		</Button>
+	</form>
+	</Section>
 	</div>
 
-	<!-- Search Results -->
+	<!-- Search results (full width on desktop) -->
+	{#if searching || searchDone}
+	<div class="a-results min-w-0">
+	<Section source="slsk" icon={Search} from="From Soulseek" title={searching ? 'Searching Soulseek' : 'Search results'}>
 	{#if searching}
-		<Card padding="p-4" class="mb-6">
-			<div class="flex flex-col items-center gap-3">
+			<div class="flex flex-col items-center gap-3 py-4" role="status">
 				<div class="w-6 h-6 border-2 border-[var(--color-downloads)] border-t-transparent rounded-full animate-spin"></div>
 				<p class="text-sm text-[var(--text-muted)]">Searching Soulseek…</p>
 			</div>
-		</Card>
-	{:else if searchDone}
-		<Card padding="p-0" class="mb-6">
+	{:else}
 			<!-- Results header -->
-			<div class="px-4 py-3 ">
+			<div class="pb-3">
 				<div class="flex items-center justify-between flex-wrap gap-2">
 					<p class="text-xs text-[var(--text-muted)]">
 						{resultCount} results from {resultUsers} users
@@ -1462,7 +1830,7 @@
 						{/if}
 					</p>
 					<div class="flex items-center gap-3">
-						<FilterPills
+						<FilterPills class="tap44"
 							options={[
 								{ value: 'all', label: 'All', count: formatCounts.all, color: 'downloads' },
 								{ value: 'flac', label: 'FLAC', count: formatCounts.flac, color: 'downloads' },
@@ -1470,11 +1838,11 @@
 								{ value: '256', label: '256+', count: formatCounts.mid, color: 'downloads' },
 							]}
 							value={formatFilter}
-							onchange={(v) => { formatFilter = v; resultsPage = 0; }}
+							onchange={setFormatFilter}
 						/>
 						<!-- Per page selector -->
-						<select bind:value={resultsPerPage} onchange={() => resultsPage = 0} aria-label="Results per page"
-							class="bg-[var(--surface-lowest)] ghost-border rounded-md px-2 py-1 text-xs text-[var(--text-muted)]">
+						<select bind:value={resultsPerPage} onchange={() => setResultsPage(0)} aria-label="Results per page"
+							class="bg-[var(--surface-lowest)] ghost-border rounded-md px-2 py-1 max-md:min-h-[44px] text-xs text-[var(--text-muted)]">
 							{#each [25, 50, 100] as n}
 								<option value={n}>{n} per page</option>
 							{/each}
@@ -1602,7 +1970,7 @@
 							{:else if inline?.status === 'failed'}
 								<div class="flex items-center gap-1">
 									<Badge variant="error">Failed</Badge>
-									<button onclick={() => downloadFile(r)} class="p-1 text-[var(--text-muted)] hover:text-[var(--color-downloads)] transition-colors" title="Retry" aria-label="Retry download">
+									<button onclick={() => downloadFile(r)} class="p-1 max-md:w-11 max-md:h-11 inline-flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--color-downloads)] transition-colors" title="Retry" aria-label="Retry download">
 										<RotateCcw class="w-3 h-3" />
 									</button>
 								</div>
@@ -1617,7 +1985,7 @@
 									{inline.status === 'searching' ? 'Searching' : 'Queued'}
 								</Badge>
 							{:else}
-								<Button variant="success" size="sm" loading={downloading[key]} onclick={() => downloadFile(r)} aria-label="Download {fname}" title="Download">
+								<Button variant="success" size="sm" class="max-md:min-w-[44px] max-md:min-h-[44px]" loading={downloading[key]} onclick={() => downloadFile(r)} aria-label="Download {fname}" title="Download">
 									<Download class="w-3 h-3" />
 								</Button>
 							{/if}
@@ -1626,16 +1994,16 @@
 				</DataTable>
 				<!-- Results pagination -->
 				{#if totalResultPages > 1}
-					<div class="flex items-center justify-between px-4 py-2 ">
+					<div class="flex items-center justify-between pt-2">
 						<Button variant="ghost" size="sm" disabled={resultsPage === 0}
-							onclick={() => resultsPage--}>
+							onclick={() => setResultsPage(resultsPage - 1)}>
 							<ChevronLeft class="w-3.5 h-3.5" /> Previous
 						</Button>
 						<span class="text-xs text-[var(--text-muted)]">
 							Page {resultsPage + 1} of {totalResultPages}
 						</span>
 						<Button variant="ghost" size="sm" disabled={resultsPage >= totalResultPages - 1}
-							onclick={() => resultsPage++}>
+							onclick={() => setResultsPage(resultsPage + 1)}>
 							Next <ChevronRight class="w-3.5 h-3.5" />
 						</Button>
 					</div>
@@ -1650,252 +2018,22 @@
 						{#snippet icon()}<Search class="w-10 h-10" />{/snippet}
 						{#snippet action()}
 							{#if formatFilter !== 'all'}
-								<Button variant="secondary" size="sm" onclick={() => { formatFilter = 'all'; resultsPage = 0; }}>Show all formats</Button>
+								<Button variant="secondary" size="sm" onclick={() => setFormatFilter('all')}>Show all formats</Button>
 							{/if}
 						{/snippet}
 					</EmptyState>
 				{/if}
 			{/if}
-		</Card>
 	{/if}
-
-	<!-- Downloads card: always mounted; pills, scope and empty states render at 0. The drawer
-	     is a sticky column beside it at >= 1280 px and a bottom sheet below. -->
-	<div class="grid gap-4 mb-6 items-start {drawerColumn ? 'xl:grid-cols-[minmax(0,1fr)_25rem]' : ''}">
-		<Card padding="p-4" class="min-w-0">
-			<div class="flex items-center justify-between flex-wrap gap-2 mb-3">
-				<FilterPills
-					options={[
-						{ value: 'live', label: 'Live', color: 'downloads', count: stages?.live ?? jobStatusCounts.active ?? 0 },
-						{ value: 'completed', label: 'Done', color: 'downloads', count: jobStatusCounts.completed || 0 },
-						{ value: 'failed', label: 'Failed', color: 'downloads', count: jobStatusCounts.failed || 0 },
-					]}
-					value={jobStatusFilter}
-					onchange={setJobFilter}
-				/>
-				<Segmented options={SCOPES} value={scope} onchange={setScope} label="Period" />
-			</div>
-
-			{#if !loadedTabs[jobStatusFilter]}
-				<Skeleton variant="list-item" tone="high" count={5} />
-			{:else if jobStatusFilter === 'completed'}
-				<!-- DONE: outcome pills + totals, run rows, then the feed -->
-				<div class="flex items-center justify-between flex-wrap gap-x-4 gap-y-2 mb-3">
-					<FilterPills variant="outline" options={donePills} value={doneOutcomeFilter} onchange={(v) => (doneOutcomeFilter = v)} />
-					{#if doneTotals}
-						<p class="text-xs text-[var(--text-muted)]"><b class="font-semibold text-[var(--text-primary)]">{doneTotals.head}</b>: {doneTotals.rest}.</p>
-					{/if}
-				</div>
-
-				{#if runList.length}
-					<div class="space-y-1.5 mb-2">
-						{#each runList as run (run.id)}
-							<RunRow {run} open={!!openRuns[run.id]} ontoggle={toggleRun} now={tick}>
-								{@const rows = run.rows.filter(r => r.status === 'completed')}
-								{#if rows.length}
-									<div class="divide-y divide-[var(--border-subtle)]">
-										{#each rows as job (job.id)}
-											<DoneRow {job} now={tick} selected={selectedJobId === job.id} onRemove={isDlAdmin ? askRemove : null} onOpen={openRow} />
-										{/each}
-									</div>
-								{:else}
-									<p class="px-3 py-2 text-xs text-[var(--text-muted)]">{runPool ? 'No finished rows of this run in the period.' : 'Loading the rows…'}</p>
-								{/if}
-							</RunRow>
-						{/each}
-					</div>
-				{/if}
-
-				<GroupedList groups={doneGroupList} columns={DONE_COLUMNS} grid={DONE_GRID}>
-					{#snippet row(job)}
-						<DoneRow {job} now={tick} selected={selectedJobId === job.id} onRemove={isDlAdmin ? askRemove : null} onOpen={openRow} />
-					{/snippet}
-					{#snippet empty()}
-						<EmptyState compact title={doneOutcomeFilter === 'all' ? 'No downloads finished in this period' : 'No rows match this filter'}>
-							{#snippet icon()}<Download class="w-6 h-6" />{/snippet}
-							{#snippet action()}
-								{#if doneOutcomeFilter !== 'all'}
-									<Button variant="secondary" size="sm" onclick={() => (doneOutcomeFilter = 'all')}>Show all finished</Button>
-								{:else if scope === 'today'}
-									<Button variant="secondary" size="sm" onclick={() => setScope('week')}>Show the last 7 days</Button>
-								{/if}
-							{/snippet}
-						</EmptyState>
-					{/snippet}
-					{#snippet footer()}
-						<span>Showing {doneShown.toLocaleString()} of {doneTotal.toLocaleString()}, newest first</span>
-						<span class="flex items-center gap-3 flex-wrap">
-							{#if doneTotal > doneShown && doneLimit < DONE_PAGE}
-								<button type="button" class="text-sky-400 hover:text-sky-300 font-medium transition-colors" onclick={() => showMoreDone(25)}>Show 25 more</button>
-								<button type="button" class="text-sky-400 hover:text-sky-300 font-medium transition-colors" onclick={() => showMoreDone('all')}>Show all {doneTotal.toLocaleString()}</button>
-							{/if}
-							{#if isDlAdmin}
-							<button type="button" class="inline-flex items-center gap-1 hover:text-rose-400 transition-colors disabled:opacity-50" disabled={!jobStatusCounts.completed}
-								onclick={() => (clearCompletedConfirm = true)}>
-								<Eraser class="w-3.5 h-3.5" />Clear completed history on the server
-							</button>
-							{/if}
-						</span>
-					{/snippet}
-				</GroupedList>
-				{#if doneLimit >= DONE_PAGE && jobStatusCounts.completed > DONE_PAGE}
-					<Pagination total={jobStatusCounts.completed} offset={doneOffset} limit={DONE_PAGE} limitOptions={[]}
-						onchange={(o) => { doneOffset = o; loadJobs(false); }} />
-				{/if}
-
-			{:else if jobStatusFilter === 'failed'}
-				<!-- FAILED: class pills + sized bulk actions, summary, groups by class -->
-				<div class="flex items-center justify-between flex-wrap gap-x-4 gap-y-2 mb-2">
-					<FilterPills variant="outline" options={failedPills} value={failedClass ?? 'all'} onchange={(v) => (failedClass = v === 'all' ? null : v)} />
-					<div class="flex items-center gap-2 flex-wrap">
-						{#if isDlAdmin && peerCount > 0}
-							<!-- Peer problems only: never resurrects cancelled or infra rows -->
-							<Button variant="secondary" size="sm" onclick={() => (retryConfirm = { reason: 'peer', label: 'Peer problems', count: peerCount })}>
-								<RotateCcw class="w-3.5 h-3.5" />Retry {plural(peerCount, 'peer problem')}
-							</Button>
-						{/if}
-						{#if isDlAdmin && retiredRows.length}
-							<Button variant="ghost" size="sm" class="!text-rose-400" onclick={() => (stopRetiredConfirm = true)}>
-								<Ban class="w-3.5 h-3.5" />Block {plural(retiredRows.length, 'retired track')}
-							</Button>
-						{/if}
-					</div>
-				</div>
-				<p class="text-xs text-[var(--text-muted)] mb-1">
-					<b class="font-semibold text-[var(--text-primary)]">{jobStatusCounts.failed.toLocaleString()} failed {scopeInfo.phrase}</b>
-					: {failedNext.retry.toLocaleString()} will retry on their own, {failedNext.retired.toLocaleString()} retired, {failedNext.none.toLocaleString()} with nothing scheduled.
-				</p>
-
-				<GroupedList groups={failedGroupList} columns={FAILED_COLUMNS} grid={FAILED_GRID}>
-					{#snippet row(job)}
-						<FailedRow {job} now={tick} selected={selectedJobId === job.id} stopped={stoppedIds.has(job.id)}
-							onSearch={searchByHandFor} onRetry={(j) => retryJob(j.id)} onStopTrying={isDlAdmin ? askStop : null} onRemove={isDlAdmin ? askRemove : null} onOpen={openRow} />
-					{/snippet}
-					{#snippet empty()}
-						<EmptyState compact title={failedClass ? 'Nothing of this kind failed in this period' : 'Nothing failed in this period'}>
-							{#snippet icon()}<CircleCheck class="w-6 h-6" />{/snippet}
-						</EmptyState>
-					{/snippet}
-					{#snippet footer()}
-						<span>
-							{jobStatusCounts.failed.toLocaleString()} failed {scopeInfo.phrase}{#if failedGroupList.length > 1}{` (${failedGroupList.map(g => g.count).join(' + ')})`}{/if}
-							{#if failedRowsListed < jobStatusCounts.failed}{` (the newest ${failedRowsListed.toLocaleString()} listed)`}{/if}
-							. Remove deletes the row on the server; Block stops it being downloaded again.
-						</span>
-						{#if scope === 'today' && failedWeekCount != null}
-							<button type="button" class="text-sky-400 hover:text-sky-300 font-medium transition-colors" onclick={() => setScope('week')}>
-								Failed in 7 days ({failedWeekCount.toLocaleString()})
-							</button>
-						{/if}
-					{/snippet}
-				</GroupedList>
-
-			{:else}
-				<!-- LIVE: batch lines, then one list grouped by stage -->
-				{#each batchLines as bl (bl.key)}
-					<BatchLine batch={bl.batch} liveCount={bl.live} sourceLabel={bl.source} lastAdded={lastAddedFor(bl.batch)}
-						cancelling={!!bl.batch && cancellingBatch === bl.batch.id} onCancel={bl.batch ? cancelBatch : null} class="mb-2" />
-				{/each}
-				{#if stageFilter}
-					<p class="text-xs text-[var(--text-muted)] px-3 py-1">
-						Showing only {STAGE_FILTER_LABEL[stageFilter]}.
-						<button type="button" class="text-sky-400 hover:text-sky-300 font-medium" onclick={() => (stageFilter = null)}>Show all live</button>
-					</p>
-				{/if}
-
-				{#if showQuiet}
-					{@const dueToday = attemptsSummary?.due_before || 0}
-					{@const backoffTotal = attemptsSummary?.total || 0}
-					<div class="flex items-start gap-4 flex-wrap px-3 py-4">
-						<div class="w-11 h-11 rounded-2xl bg-[var(--surface-container-high)] flex items-center justify-center flex-shrink-0 text-[var(--text-disabled)]">
-							<Pause class="w-5 h-5" />
-						</div>
-						<div class="flex-1 min-w-[14rem]">
-							<h3 class="text-sm font-semibold text-[var(--text-primary)] mb-1">Nothing is downloading</h3>
-							{#if quietText}<p class="text-xs text-[var(--text-muted)] leading-relaxed">{quietText}</p>{/if}
-						</div>
-						{#if backoffTotal || dueToday}
-							<div class="flex items-center gap-2 flex-wrap self-center">
-								{#if backoffTotal}
-									<Button variant="secondary" size="sm" onclick={openBackoffList}>
-										<ListOrdered class="w-3.5 h-3.5" />Backoff list ({backoffTotal.toLocaleString()})
-									</Button>
-								{/if}
-								{#if dueToday && isDlAdmin}
-									<Button variant="secondary" size="sm" loading={runningRetries} onclick={runRetriesNow}>
-										<RotateCcw class="w-3.5 h-3.5" />Run the {dueToday.toLocaleString()} {dueToday === 1 ? 'retry' : 'retries'} now
-									</Button>
-								{/if}
-							</div>
-						{/if}
-					</div>
-					{#if apiRuns?.length}
-						<div class="flex items-center gap-2 px-3 pt-1 pb-1.5 text-[11px] font-semibold text-[var(--text-secondary)]">
-							Runs {scopeInfo.phrase}<span class="font-mono font-medium text-[var(--text-muted)]">{apiRuns.length}</span>
-						</div>
-						<div class="space-y-1.5">
-							{#each apiRuns as run (run.id)}
-								<RunRow {run} now={tick} ontoggle={openRunInDone} />
-							{/each}
-						</div>
-					{/if}
-					{#if quietTotals}
-						<p class="px-3 pt-3 text-xs text-[var(--text-muted)]">
-							{quietTotals}. Open
-							<button type="button" class="text-sky-400 hover:text-sky-300" onclick={() => setJobFilter('completed')}>Done</button> or
-							<button type="button" class="text-sky-400 hover:text-sky-300" onclick={() => setJobFilter('failed')}>Failed</button> for the rows.
-						</p>
-					{/if}
-				{:else}
-					<GroupedList groups={liveGroupList} columns={LIVE_COLUMNS} grid={LIVE_GRID} groupLimit={GROUP_LIMIT}>
-						{#snippet row(job)}
-							<LiveRow {job} transfer={job.backlog ? null : getTransferForJob(job)} {limits} {pacer} {medianSpeed} now={tick}
-								selected={selectedJobId === job.id} cancelling={cancellingIds.has(job.id)} compact={drawerColumn}
-								onCancel={(j) => cancelJob(j.id)} onOpen={openRow} />
-						{/snippet}
-						{#snippet empty()}
-							<p class="px-3 py-4 text-xs text-[var(--text-muted)]">Nothing live in this stage right now.</p>
-						{/snippet}
-						{#snippet footer()}
-							<span>{liveRowCount.toLocaleString()} live, sorted by stage. Time is the time in the current stage (its tooltip has the age since created); amber means past 75 % of a limit. Select a row for its full story.</span>
-							<span class="flex items-center gap-4">
-								<a href="/stats" class="text-sky-400 hover:text-sky-300">Soulseek stats</a>
-								<a href="/settings" class="text-sky-400 hover:text-sky-300">Settings</a>
-							</span>
-						{/snippet}
-					</GroupedList>
-					{#if jobStatusCounts.active > LIVE_LIMIT}
-						<Pagination total={jobStatusCounts.active} offset={liveOffset} limit={LIVE_LIMIT} limitOptions={[]}
-							onchange={(o) => { liveOffset = o; loadJobs(false); }} />
-					{/if}
-				{/if}
-			{/if}
-		</Card>
-
-		{#if selectedJobId}
-			<JobDrawer jobId={selectedJobId} row={selectedRow} {limits} now={tick} version={detailVersion}
-				transfer={getTransferForJob(selectedRow)} sheet={drawerSheet}
-				onclose={closeDrawer} actions={drawerActions} />
-		{/if}
+	</Section>
 	</div>
+	{/if}
 
 	<!-- Uploads: shared library files peers are pulling from us -->
 	{#if uploadRows.length || sharing}
-		<Card padding="p-4" class="mb-6">
-			<div class="flex items-center justify-between mb-3">
-				<div class="flex items-center gap-2">
-					<Upload class="w-4 h-4 text-[var(--color-discover)]" />
-					<h2 class="text-base font-semibold text-[var(--text-primary)]">Uploads</h2>
-					{#if uploadRows.length}
-						<span class="text-xs text-[var(--text-muted)] font-mono">{uploadRows.length}</span>
-					{/if}
-				</div>
-				{#if uploadSending > 0}
-					<span class="text-xs text-[var(--text-muted)] font-mono">
-						{uploadSending} sending{uploadSpeed > 0 ? ` at ${formatSpeed(uploadSpeed)}` : ''}
-					</span>
-				{/if}
-			</div>
+	<div class="a-uploads min-w-0">
+		<Section source="slsk" icon={Upload} from="From Soulseek" title="Sharing"
+			aside={uploadSending > 0 ? `${uploadSending} sending${uploadSpeed > 0 ? ` at ${formatSpeed(uploadSpeed)}` : ''}` : uploadRows.length ? plural(uploadRows.length, 'upload') : ''}>
 			{#if uploadRows.length}
 				<div class="space-y-2">
 					{#each uploadRows as up (up.username + '\u0000' + up.filename)}
@@ -1928,7 +2066,7 @@
 							</div>
 							{#if up.state === 'transferring' || up.state === 'connected'}
 								<div class="h-1 bg-[var(--border-interactive)]">
-									<div class="h-full bg-[var(--color-discover)] transition-all duration-300"
+									<div class="h-full bg-[var(--color-downloads)] transition-all duration-300"
 										style="width: {up.progress || 0}%"></div>
 								</div>
 							{/if}
@@ -1941,22 +2079,19 @@
 					{:else}Sharing is on. Nobody is downloading from you right now.{/if}
 				</p>
 			{/if}
-		</Card>
+		</Section>
+	</div>
 	{/if}
 
 	<!-- Blacklist (admins only) -->
 	{#if isDlAdmin}
-	<Card padding="p-4">
-		<div class="flex items-center justify-between mb-4">
-			<div class="flex items-center gap-2">
-				<ShieldBan class="w-4 h-4 text-red-400" />
-				<h2 class="text-base font-semibold text-[var(--text-primary)]">Blocked downloads</h2>
-			</div>
-			<button onclick={() => showBlacklist = !showBlacklist} aria-expanded={showBlacklist}
-				class="text-xs text-[var(--text-muted)] hover:text-white transition-colors font-mono">
-				{showBlacklist ? 'Hide' : 'Show'} ({blacklist.length})
-			</button>
-		</div>
+	<div class="a-blocked min-w-0">
+	<Section source="slsk" icon={ShieldBan} from="From your settings" title="Blocked downloads">
+	<button onclick={() => showBlacklist = !showBlacklist} aria-expanded={showBlacklist} class="zrow w-full text-left">
+		<span class="tx"><b>{blacklist.length ? plural(blacklist.length, 'blocked artist or track', 'blocked artists or tracks') : 'Nothing is blocked'}</b>
+			<span>Blocked artists and tracks are never downloaded, by hand or by a run.</span></span>
+		<span class="act">{showBlacklist ? 'Hide' : 'Show'}</span>
+	</button>
 
 		{#if showBlacklist}
 			<!-- Search library to blacklist -->
@@ -1987,7 +2122,7 @@
 										blSearchResults = blSearchResults.filter(a => a !== artist);
 										addToast(`Blocked ${artist}`, 'success');
 									} catch (e) { addToast(`Couldn't block ${artist}: ${e.message || 'no answer from the server'}`, 'error'); }
-								}} class="flex items-center gap-1 text-xs text-orange-400 hover:text-orange-300 transition-colors">
+								}} class="flex items-center gap-1 max-md:min-h-[44px] px-2 text-xs text-orange-400 hover:text-orange-300 transition-colors">
 									<ShieldBan class="w-3 h-3" /> Block
 								</button>
 							</div>
@@ -2035,7 +2170,7 @@
 								{/if}
 							</div>
 							<button aria-label="Unblock {entry.artist}{entry.track ? ` - ${entry.track}` : ''}" title="Unblock" onclick={() => removeBlacklistEntry(entry.id)}
-								class="text-[var(--text-disabled)] hover:text-red-400 transition-colors">
+								class="flex-shrink-0 w-9 h-9 max-md:w-11 max-md:h-11 inline-flex items-center justify-center rounded-md text-[var(--muted)] hover:text-red-400 transition-colors">
 								<Trash2 class="w-3.5 h-3.5" />
 							</button>
 						</div>
@@ -2045,112 +2180,14 @@
 				<p class="text-[var(--text-muted)] text-sm">{blFilter ? 'No matching entries.' : 'Nothing is blocked.'}</p>
 			{/if}
 		{/if}
-	</Card>
+	</Section>
+	</div>
 	{/if}
+	</div>
 </div>
 
-{#if retryConfirm}
-	<Modal title="Retry failed downloads" onclose={() => retryConfirm = null} maxWidth="max-w-md">
-		{#snippet children()}
-			<p class="text-sm text-[var(--text-primary)]">
-				Re-queue <span class="font-bold">{retryConfirm.count.toLocaleString()}</span> failed download{retryConfirm.count === 1 ? '' : 's'}
-				({retryConfirm.label.toLowerCase()})?
-			</p>
-			<p class="text-xs text-[var(--text-muted)] mt-2">
-				Each one is searched for again and gets a new entry; the failed entry it replaces is removed.
-				{#if retryConfirm.reason === 'not_found' || retryConfirm.reason === 'no_better'}These weren't found last time, so most will likely fail again unless new peers have them.{/if}
-				{#if retryConfirm.reason === 'infra'}These stopped for reasons outside the track (cancelled, a restart or an outage), so a retry usually works.{/if}
-				{#if retryConfirm.reason === 'rejected'}These downloaded fine but weren't kept (already in the library, no better, or the wrong song), so retrying usually won't change anything.{/if}
-			</p>
-		{/snippet}
-		{#snippet footer()}
-			<Button variant="secondary" size="sm" onclick={() => retryConfirm = null}>Cancel</Button>
-			<Button variant="primary" size="sm" disabled={retrying} onclick={retryFailed}>
-				<RotateCcw class="w-3.5 h-3.5 mr-1" /> {retrying ? 'Re-queuing…' : 'Retry'}
-			</Button>
-		{/snippet}
-	</Modal>
-{/if}
-
-{#if clearCompletedConfirm}
-	<Modal title="Clear completed history on the server" onclose={() => clearCompletedConfirm = false} maxWidth="max-w-md">
-		{#snippet children()}
-			<p class="text-sm text-[var(--text-primary)]">
-				Delete the <span class="font-bold">{jobStatusCounts.completed.toLocaleString()}</span> completed download records from {scopeInfo.phrase} on the server?
-			</p>
-			<p class="text-xs text-[var(--text-muted)] mt-2">
-				Only the download log rows go. Files in your music library stay.
-			</p>
-		{/snippet}
-		{#snippet footer()}
-			<Button variant="secondary" size="sm" onclick={() => clearCompletedConfirm = false}>Cancel</Button>
-			<Button variant="danger" size="sm" disabled={clearingCompleted} onclick={handleClearCompleted}>
-				<Eraser class="w-3.5 h-3.5 mr-1" /> {clearingCompleted ? 'Clearing…' : 'Clear history'}
-			</Button>
-		{/snippet}
-	</Modal>
-{/if}
-
-{#if stopRetiredConfirm}
-	<Modal title="Block retired tracks" onclose={() => (stopRetiredConfirm = false)} maxWidth="max-w-md">
-		{#snippet children()}
-			<p class="text-sm text-[var(--text-primary)]">
-				Block the <span class="font-bold">{retiredRows.length.toLocaleString()}</span> retired track{retiredRows.length === 1 ? '' : 's'} that failed {scopeInfo.phrase}?
-			</p>
-			<p class="text-xs text-[var(--text-muted)] mt-2">
-				Each is blocked and loses its retry schedule, so scheduler, bulk and playlist runs stop picking it again. You can unblock any of them under Blocked downloads below.
-			</p>
-		{/snippet}
-		{#snippet footer()}
-			<Button variant="secondary" size="sm" onclick={() => (stopRetiredConfirm = false)}>Cancel</Button>
-			<Button variant="danger" size="sm" disabled={stoppingRetired} onclick={stopRetired}>
-				<Ban class="w-3.5 h-3.5 mr-1" /> {stoppingRetired ? 'Blocking…' : 'Block'}
-			</Button>
-		{/snippet}
-	</Modal>
-{/if}
-
-{#if removeConfirm}
-	<Modal title="Remove download" onclose={() => removeConfirm = null} maxWidth="max-w-md">
-		{#snippet children()}
-			<p class="text-sm text-[var(--text-primary)]">Remove <span class="font-semibold">{removeConfirm.title}</span> from the download history?</p>
-			<p class="text-xs text-[var(--text-muted)] mt-2">
-				{#if removeConfirm.count > 1}
-					This deletes its newest failed row on the server; the other {plural(removeConfirm.count - 1, 'failed row')} of this track in the period stay listed.
-				{:else}
-					This deletes the row on the server.
-				{/if}
-				Files in your library and the track's retry schedule are not touched.
-			</p>
-		{/snippet}
-		{#snippet footer()}
-			<Button variant="secondary" size="sm" onclick={() => removeConfirm = null}>Cancel</Button>
-			<Button variant="danger" size="sm" disabled={removing} onclick={confirmRemove}>
-				<Trash2 class="w-3.5 h-3.5 mr-1" /> {removing ? 'Removing…' : 'Remove'}
-			</Button>
-		{/snippet}
-	</Modal>
-{/if}
-
-{#if stopConfirm}
-	<Modal title="Block this track" onclose={() => stopConfirm = null} maxWidth="max-w-md">
-		{#snippet children()}
-			<p class="text-sm text-[var(--text-primary)]">Block <span class="font-semibold">{stopConfirm.title}</span>?</p>
-			<p class="text-xs text-[var(--text-muted)] mt-2">
-				This also removes its retry schedule; scheduler, bulk and playlist runs skip it from now on. You can unblock it under Blocked downloads below.
-			</p>
-		{/snippet}
-		{#snippet footer()}
-			<Button variant="secondary" size="sm" onclick={() => stopConfirm = null}>Cancel</Button>
-			<Button variant="danger" size="sm" disabled={stopping} onclick={confirmStopTrying}>
-				<ShieldBan class="w-3.5 h-3.5 mr-1" /> {stopping ? 'Blocking…' : 'Block'}
-			</Button>
-		{/snippet}
-	</Modal>
-{/if}
-
 {#if backoffOpen}
-	<Modal title="Backoff list" onclose={() => backoffOpen = false} maxWidth="max-w-xl">
+	<Modal title="Backoff list" onclose={() => closeOverlay('backoff')} maxWidth="max-w-xl">
 		{#snippet children()}
 			<p class="text-xs text-[var(--text-muted)] mb-3">Tracks the automatic runs failed to find, soonest retry first. They are searched again when their backoff ends.</p>
 			{#if backoffLoading}
@@ -2177,3 +2214,25 @@
 		{/snippet}
 	</Modal>
 {/if}
+
+<style>
+	.dl-grid { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); grid-template-areas: var(--areas-phone); }
+	.a-status { grid-area: status; }
+	.a-lanes { grid-area: lanes; }
+	.a-search { grid-area: search; }
+	.a-results { grid-area: results; }
+	.a-uploads { grid-area: uploads; }
+	.a-blocked { grid-area: blocked; }
+	@media (min-width: 1024px) {
+		.dl-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: var(--areas-wide); align-items: start; }
+	}
+	/* 44 px targets on phones for the lane, period and filter pills (FilterPills/Segmented stop at 36). */
+	@media (max-width: 767px) {
+		.dl :global(.tap44 button) { min-height: 44px; }
+	}
+	/* Rows in the Blocked downloads section, on the Section look. */
+	.dl :global(.zrow .tx) { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+	.dl :global(.zrow .tx b) { font-size: 15px; font-weight: 600; color: var(--ink); }
+	.dl :global(.zrow .tx > span) { font-size: 13px; color: var(--muted); }
+	.dl :global(.zrow .act) { flex: 0 0 auto; font-size: 13px; font-weight: 600; color: var(--muted); }
+</style>

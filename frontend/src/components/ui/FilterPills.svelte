@@ -28,7 +28,7 @@
 			aria-pressed={isActive}
 			onclick={() => onchange?.(opt.value)}
 			style={isActive ? activeStyle(opt.color || 'accent') : ''}
-			class="px-3 py-1.5 rounded-lg text-xs font-medium transition-colors duration-150 whitespace-nowrap flex items-center gap-1.5 min-h-[36px] md:min-h-0 {isActive ? 'font-semibold' : ''}
+			class="px-3 py-1.5 rounded-lg text-xs font-medium transition-colors duration-150 whitespace-nowrap flex items-center gap-1.5 min-h-[44px] md:min-h-0 {isActive ? 'font-semibold' : ''}
 				{isActive ? '' : inactiveClasses[variant]}">
 			<span>{opt.label}</span>
 			{#if opt.count != null}

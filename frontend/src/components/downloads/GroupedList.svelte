@@ -66,7 +66,7 @@
 					{/each}
 				</div>
 				{#if groupLimit && g.rows.length > groupLimit}
-					<button type="button" class="ml-3 mt-1 text-[11px] text-sky-400 hover:text-sky-300 transition-colors"
+					<button type="button" class="ml-1 mt-1 px-2 max-md:min-h-[44px] text-[11px] max-md:text-xs text-sky-400 hover:text-sky-300 transition-colors"
 						onclick={() => (expanded = { ...expanded, [g.key]: !expanded[g.key] })}>
 						{expanded[g.key] ? 'Show fewer' : `Show ${g.rows.length - groupLimit} more`}
 					</button>

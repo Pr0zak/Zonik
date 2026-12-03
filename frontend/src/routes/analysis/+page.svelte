@@ -174,9 +174,9 @@
 					</div>
 					<p class="text-2xl font-bold text-[var(--text-primary)] font-mono">{stats.analyzed.toLocaleString()} <span class="text-sm text-[var(--text-muted)] font-normal">/ {(stats.analyzable ?? stats.total_tracks).toLocaleString()}</span></p>
 					<div class="mt-2.5 h-1.5 bg-[var(--border-interactive)] rounded-full overflow-hidden flex">
-						<div class="h-full bg-[var(--color-accent)] transition-all" style="width: {stats.analyzable ? (stats.analyzed / stats.analyzable * 100) : stats.analysis_pct}%"></div>
+						<div class="h-full bg-[var(--color-accent)] transition-[width]" style="width: {stats.analyzable ? (stats.analyzed / stats.analyzable * 100) : stats.analysis_pct}%"></div>
 						{#if stats.skipped > 0}
-							<div class="h-full bg-amber-600/60 transition-all" style="width: {stats.analyzable ? (stats.skipped / stats.total_tracks * 100) : 0}%"></div>
+							<div class="h-full bg-amber-600/60 transition-[width]" style="width: {stats.analyzable ? (stats.skipped / stats.total_tracks * 100) : 0}%"></div>
 						{/if}
 					</div>
 					{#if stats.skipped > 0}
@@ -193,7 +193,7 @@
 							<span class="text-xs text-[var(--text-muted)] font-mono">{ap.done}/{ap.total}</span>
 						</div>
 						<div class="h-1 bg-[var(--border-interactive)] rounded-full">
-							<div class="h-full bg-[var(--color-info)] rounded-full transition-all" style="width: {ap.pct}%"></div>
+							<div class="h-full bg-[var(--color-info)] rounded-full transition-[width]" style="width: {ap.pct}%"></div>
 						</div>
 					</div>
 				{:else}
@@ -219,13 +219,13 @@
 						{@const ep = embeddingsProgress(embeddingsJob)}
 						<p class="text-2xl font-bold text-[var(--text-primary)] font-mono">{ep.done.toLocaleString()} <span class="text-sm text-[var(--text-muted)] font-normal">/ {ep.total.toLocaleString()}</span></p>
 						<div class="mt-2.5 h-1.5 bg-[var(--border-interactive)] rounded-full">
-							<div class="h-full bg-[var(--color-analysis)] rounded-full transition-all" style="width: {ep.pct}%"></div>
+							<div class="h-full bg-[var(--color-analysis)] rounded-full transition-[width]" style="width: {ep.pct}%"></div>
 						</div>
 						<span class="text-xs text-[var(--color-analysis)] font-medium animate-pulse mt-2 block">Running...</span>
 					{:else}
 						<p class="text-2xl font-bold text-[var(--text-primary)] font-mono">{stats.with_embeddings.toLocaleString()} <span class="text-sm text-[var(--text-muted)] font-normal">/ {stats.total_tracks.toLocaleString()}</span></p>
 						<div class="mt-2.5 h-1.5 bg-[var(--border-interactive)] rounded-full">
-							<div class="h-full bg-[var(--color-analysis)] rounded-full transition-all" style="width: {stats.embedding_pct}%"></div>
+							<div class="h-full bg-[var(--color-analysis)] rounded-full transition-[width]" style="width: {stats.embedding_pct}%"></div>
 						</div>
 						<p class="text-xs text-[var(--text-muted)] mt-1.5">Sound-alike data from an audio-similarity model, used to find tracks that sound alike</p>
 					{/if}
@@ -257,7 +257,7 @@
 							<span class="text-xs text-[var(--text-muted)] font-mono">{enrichmentJob.progress}/{enrichmentJob.total}</span>
 						</div>
 						<div class="h-1 bg-[var(--border-interactive)] rounded-full">
-							<div class="h-full bg-emerald-500 rounded-full transition-all" style="width: {progressPct(enrichmentJob)}%"></div>
+							<div class="h-full bg-emerald-500 rounded-full transition-[width]" style="width: {progressPct(enrichmentJob)}%"></div>
 						</div>
 					</div>
 				{:else}

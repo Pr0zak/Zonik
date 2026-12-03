@@ -31,7 +31,7 @@
 		{#each TABS as t (t.id)}
 			{@const isActive = tab.id === t.id}
 			<button role="tab" aria-selected={isActive} onclick={() => show(t.id)}
-				class="px-3.5 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap transition-all {isActive ? 'bg-[#22d3ee] text-black shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-container-high)]'}">{t.label}</button>
+				class="px-3.5 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap transition-colors {isActive ? 'bg-[#22d3ee] text-black shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-container-high)]'}">{t.label}</button>
 		{/each}
 	</div>
 

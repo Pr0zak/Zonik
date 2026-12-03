@@ -296,7 +296,7 @@
 			{#each section.items as e (e.id)}
 				{@const st = stats?.effects[e.id]}
 				{@const isOn = !off.has(e.id)}
-				<div class="bg-[var(--surface-container)] rounded-xl overflow-hidden ghost-border transition-all {isOn ? 'hover:bg-[var(--surface-container-high)]' : 'opacity-45'}">
+				<div class="bg-[var(--surface-container)] rounded-xl overflow-hidden ghost-border transition-colors {isOn ? 'hover:bg-[var(--surface-container-high)]' : 'opacity-45'}">
 					<button class="block w-full aspect-video bg-black relative group" onclick={() => (enlarged = e)} title="Show larger" aria-label="Show {e.label} larger">
 						<canvas width="320" height="180" class="w-full h-full block" use:preview={e.id}></canvas>
 						{#if st?.fps != null}

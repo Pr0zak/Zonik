@@ -350,7 +350,7 @@ select:focus-visible {
 
 /* Small controls keep their drawn size but get a 44 px hit area on phones. */
 @media (max-width: 767px) {
-	.zbtn-hit { position: relative; }
+	.zbtn-hit:not(.absolute):not(.fixed):not(.sticky) { position: relative; }
 	.zbtn-hit::before { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); }
 }
 

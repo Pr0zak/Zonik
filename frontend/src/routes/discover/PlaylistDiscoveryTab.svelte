@@ -1,10 +1,12 @@
 <script>
 	import { addToast } from '$lib/stores.js';
 	import { api } from '$lib/api.js';
-	import { onMount, onDestroy } from 'svelte';
+	import { onMount, onDestroy, untrack, tick } from 'svelte';
+	import { page } from '$app/state';
+	import { setParams, openOverlay, closeOverlay, overlayOpen } from '$lib/urlstate.js';
 	import { trackKey as _trackKey, pollJob as _pollJob } from '$lib/download.js';
-	import { Loader2, RefreshCw, ListMusic, ExternalLink, Download, Check, X, ChevronLeft, Music, Play, Pause, Search, Shuffle } from 'lucide-svelte';
-	import Card from '../../components/ui/Card.svelte';
+	import { Loader2, RefreshCw, ListMusic, ExternalLink, Download, ChevronLeft, Music, Play, Pause, Search, Shuffle, TrendingUp, Sparkles } from 'lucide-svelte';
+	import Section from '../../components/ui/Section.svelte';
 	import Button from '../../components/ui/Button.svelte';
 	import Skeleton from '../../components/ui/Skeleton.svelte';
 	import EmptyState from '../../components/ui/EmptyState.svelte';
@@ -18,7 +20,10 @@
 	let queries = $state([]);
 
 	// --- Keyword search ---
-	let searchQuery = $state('');
+	let searchQuery = $state(page.url.searchParams.get('pq') || '');
+	// The playlist search follows ?pq= (replaced, not pushed), so a reload or Back shows the same results.
+	let urlQuery = $derived(page.url.searchParams.get('pq') || '');
+	let searchedQuery = '';
 	let searchResults = $state([]);
 	let searchLoading = $state(false);
 
@@ -31,7 +36,10 @@
 	let randomLoading = $state(false);
 
 	// --- Track detail view ---
-	let selectedPlaylist = $state(null);
+	// The open playlist is a shallow history entry (openOverlay), so the phone's Back closes it.
+	let selectedPlaylist = $derived(overlayOpen('playlist') ? page.state.playlist : null);
+	let loadedFor = null;
+	let detailHeading = $state(null);
 	let playlistTracks = $state([]);
 	let tracksLoading = $state(false);
 	let trackStatus = $state({});
@@ -57,12 +65,28 @@
 	}
 
 	// --- Search ---
-	async function searchPlaylists() {
-		if (!searchQuery.trim()) return;
+	function searchPlaylists() {
+		const q = searchQuery.trim();
+		if (!q) return;
+		if (q === urlQuery) runSearch(q);
+		else setParams({ pq: q }, { push: false });
+	}
+
+	$effect(() => {
+		const q = urlQuery;
+		untrack(() => {
+			if (!q || q === searchedQuery) return;
+			searchQuery = q;
+			runSearch(q);
+		});
+	});
+
+	async function runSearch(q) {
+		searchedQuery = q;
 		searchLoading = true;
 		searchResults = [];
 		try {
-			const data = await api.searchExternalPlaylists(searchQuery.trim(), null, 20);
+			const data = await api.searchExternalPlaylists(q, null, 20);
 			searchResults = data.results || [];
 		} catch (e) {
 			addToast(`Couldn't search playlists: ${e.message || 'no answer from the server'}`, 'error');
@@ -71,9 +95,6 @@
 		}
 	}
 
-	function handleSearchKeydown(e) {
-		if (e.key === 'Enter') searchPlaylists();
-	}
 
 	// --- Popular ---
 	async function loadPopularPlaylists() {
@@ -147,29 +168,48 @@
 	}
 
 	// --- Open playlist detail ---
-	async function openPlaylist(pl) {
-		selectedPlaylist = pl;
+	function openPlaylist(pl) {
+		openOverlay('playlist', { playlist: $state.snapshot(pl) });
+	}
+
+	const sourceName = (src = '') => src.replace('_', ' ').replace(/^./, (c) => c.toUpperCase());
+
+	function plKey(pl) { return pl ? `${pl.source}:${pl.id}` : null; }
+
+	// Fetch the tracks whenever the open playlist changes (also after Forward), and move focus to its title.
+	$effect(() => {
+		const pl = selectedPlaylist;
+		untrack(() => {
+			if (!pl) { loadedFor = null; return; }
+			if (loadedFor === plKey(pl)) return;
+			loadedFor = plKey(pl);
+			fetchTracks(pl);
+			tick().then(() => detailHeading?.focus());
+		});
+	});
+
+	async function fetchTracks(pl) {
 		tracksLoading = true;
 		playlistTracks = [];
 		try {
 			const data = await api.fetchExternalPlaylist(pl.id, pl.source);
+			if (loadedFor !== plKey(pl)) return;
 			if (data.error) {
 				addToast(`Couldn't load the playlist: ${data.error}`, 'error');
-				selectedPlaylist = null;
+				closeOverlay('playlist');
 				return;
 			}
 			playlistTracks = data.tracks || [];
 		} catch (e) {
 			addToast(`Couldn't load the playlist: ${e.message || 'no answer from the server'}`, 'error');
-			selectedPlaylist = null;
+			closeOverlay('playlist');
 		} finally {
 			tracksLoading = false;
 		}
 	}
 
 	function goBack() {
-		selectedPlaylist = null;
-		playlistTracks = [];
+		closeOverlay('playlist');
 	}
 
 	// --- Downloads ---
@@ -224,156 +264,119 @@
 </script>
 
 {#snippet playlistCard(pl)}
-	<button onclick={() => openPlaylist(pl)} class="block w-full text-left">
-		<Card hover padding="p-3">
-			<div class="flex items-center gap-3">
-				{#if pl.image_url}
-					<img src={pl.image_url} alt="" class="w-12 h-12 rounded-lg object-cover flex-shrink-0" />
-				{:else}
-					<div class="w-12 h-12 rounded-lg bg-[var(--surface-base)] flex items-center justify-center flex-shrink-0">
-						<ListMusic class="w-5 h-5 text-[var(--text-disabled)]" />
-					</div>
+	<button onclick={() => openPlaylist(pl)} class="zrow plcard">
+		<span class="cover pl-cover">
+			<ListMusic class="w-5 h-5" aria-hidden="true" />
+			{#if pl.image_url}<img src={pl.image_url} alt="" loading="lazy" />{/if}
+		</span>
+		<span class="flex-1 min-w-0 text-left">
+			<span class="rt truncate block">{pl.name}</span>
+			<span class="rs truncate block">{pl.owner}, {pl.track_count} tracks, on <span class="capitalize">{pl.source.replace('_', ' ')}</span>{pl.matched_query ? `, for “${pl.matched_query}”` : ''}</span>
+		</span>
+		{#if pl.ai_score}
+			<span class="flex flex-col items-end flex-shrink-0">
+				<span class="text-xs font-bold tabular-nums {pl.ai_score >= 0.7 ? 'text-[var(--good)]' : pl.ai_score >= 0.4 ? 'text-[var(--warn-ink)]' : 'text-[var(--muted)]'}">{Math.round(pl.ai_score * 100)}% match</span>
+				{#if pl.ai_reason}
+					<span class="text-[12px] text-[var(--muted)] max-w-28 truncate" title={pl.ai_reason}>{pl.ai_reason}</span>
 				{/if}
-				<div class="flex-1 min-w-0">
-					<p class="text-sm font-medium text-[var(--text-primary)] truncate">{pl.name}</p>
-					<p class="text-xs text-[var(--text-muted)] truncate">
-						{pl.owner}, {pl.track_count} tracks,
-						<span class="capitalize">{pl.source.replace('_', ' ')}</span>
-					</p>
-					{#if pl.matched_query}
-						<span class="text-xs text-[var(--text-disabled)]">{pl.matched_query}</span>
-					{/if}
-				</div>
-				{#if pl.ai_score}
-					<div class="flex flex-col items-end flex-shrink-0">
-						<span class="text-xs font-mono {pl.ai_score >= 0.7 ? 'text-emerald-400' : pl.ai_score >= 0.4 ? 'text-amber-400' : 'text-[var(--text-muted)]'}">{Math.round(pl.ai_score * 100)}%</span>
-						{#if pl.ai_reason}
-							<span class="text-[11px] text-[var(--text-disabled)] max-w-28 truncate" title={pl.ai_reason}>{pl.ai_reason}</span>
-						{/if}
-					</div>
-				{:else}
-					<ExternalLink class="w-3.5 h-3.5 text-[var(--text-disabled)] flex-shrink-0" />
-				{/if}
-			</div>
-		</Card>
+			</span>
+		{:else}
+			<ExternalLink class="w-4 h-4 text-[var(--muted)] flex-shrink-0" aria-hidden="true" />
+		{/if}
 	</button>
 {/snippet}
 
-{#if selectedPlaylist}
-	<!-- Track detail view -->
-	<div class="flex items-center gap-3 mb-4">
-		<Button variant="ghost" onclick={goBack}>
-			<ChevronLeft class="w-4 h-4" />
-			Back
-		</Button>
-		<div class="flex items-center gap-3 flex-1 min-w-0">
-			{#if selectedPlaylist.image_url}
-				<img src={selectedPlaylist.image_url} alt="" class="w-10 h-10 rounded-lg object-cover flex-shrink-0" />
-			{/if}
-			<div class="min-w-0">
-				<p class="text-sm font-medium text-[var(--text-primary)] truncate">{selectedPlaylist.name}</p>
-				<p class="text-xs text-[var(--text-muted)]">
-					{selectedPlaylist.owner}, <span class="capitalize">{selectedPlaylist.source.replace('_', ' ')}</span>
-				</p>
+{#snippet cardSkeleton(n)}
+	<div class="space-y-1" aria-hidden="true">
+		{#each Array(n) as _}
+			<div class="py-2.5 flex items-center gap-3">
+				<Skeleton class="h-12 w-12 rounded-lg" />
+				<div class="flex-1 space-y-1.5">
+					<Skeleton class="h-4 w-40 max-w-full" />
+					<Skeleton class="h-3 w-28" />
+				</div>
 			</div>
-		</div>
-		{#if !tracksLoading && playlistTracks.length}
-			<span class="text-xs text-[var(--text-muted)] flex-shrink-0">
-				{inLibraryCount}/{playlistTracks.length} in library
-			</span>
-			{#if missingCount > 0}
-				<Button variant="success" size="sm" onclick={downloadAllMissing}>
-					<Download class="w-3.5 h-3.5" />
-					Download {missingCount} missing
-				</Button>
-			{/if}
-		{/if}
+		{/each}
 	</div>
+{/snippet}
 
-	{#if tracksLoading}
-		<Card padding="p-0">
-			<div class="space-y-0.5">
-				{#each Array(10) as _}
-					<div class="px-4 py-3 flex items-center gap-4">
-						<Skeleton class="h-4 w-8" />
-						<Skeleton class="h-4 w-40" />
-						<Skeleton class="h-4 w-28" />
-						<Skeleton class="h-5 w-16 rounded-full" />
-					</div>
-				{/each}
+{#if selectedPlaylist}
+	<!-- One playlist's tracks. Back (the button or the phone gesture) returns to the lists. -->
+	<Section source="fm" icon={ListMusic} from="From {sourceName(selectedPlaylist.source)}" title={selectedPlaylist.name}
+		aside={!tracksLoading && playlistTracks.length ? `${missingCount} missing` : ''}>
+		<div class="dhead">
+			<div class="dacts">
+				<Button variant="secondary" size="sm" onclick={goBack}>
+					<ChevronLeft class="w-4 h-4" />
+					Back to playlists
+				</Button>
+				{#if !tracksLoading && missingCount > 0}
+					<Button variant="success" size="sm" onclick={downloadAllMissing}>
+						<Download class="w-3.5 h-3.5" />
+						Download {missingCount} missing
+					</Button>
+				{/if}
 			</div>
-		</Card>
-	{:else if playlistTracks.length}
-		<Card padding="p-0">
-			<div class="overflow-x-auto">
+			<p class="dline" tabindex="-1" bind:this={detailHeading}>
+				By {selectedPlaylist.owner}{#if !tracksLoading && playlistTracks.length}: <b>{inLibraryCount}</b> of <b>{playlistTracks.length}</b> tracks already in your library{/if}.
+			</p>
+		</div>
+
+		{#if tracksLoading}
+			{@render cardSkeleton(8)}
+		{:else if playlistTracks.length}
+			<div class="overflow-x-auto dtable">
 				<table class="w-full text-sm">
 					<thead>
-						<tr class=" text-[var(--text-muted)] text-xs">
-							<th class="px-4 py-2 text-left w-10">#</th>
-							<th class="px-4 py-2 text-left">Track</th>
-							<th class="px-4 py-2 text-left hidden sm:table-cell">Artist</th>
-							<th class="px-4 py-2 text-right w-32">Status</th>
+						<tr class="text-[var(--muted)] text-xs text-left">
+							<th class="px-3 py-2 w-10 font-medium">#</th>
+							<th class="px-3 py-2 font-medium">Track</th>
+							<th class="px-3 py-2 font-medium hidden sm:table-cell">Artist</th>
+							<th class="px-3 py-2 font-medium text-right">Status</th>
 						</tr>
 					</thead>
 					<tbody>
 						{#each playlistTracks as t, i}
-							{@const status = trackStatus[trackKey(t)]}
-							{@const art = getArtwork(t.artist, t.title)}
 							{@const tKey = trackKey(t)}
-							<tr class=" last:border-0 transition-colors {status === 'completed' ? 'bg-green-500/5' : status === 'failed' ? 'bg-red-500/5' : 'hover:bg-[var(--surface-container-high)]'}">
-								<td class="px-4 py-3 text-[var(--text-disabled)] font-mono text-xs">{i + 1}</td>
-								<td class="px-4 py-3">
+							{@const status = trackStatus[tKey]}
+							{@const art = getArtwork(t.artist, t.title)}
+							<tr class={status === 'completed' ? 'row-done' : status === 'failed' ? 'row-fail' : ''}>
+								<td class="px-3 py-2 text-[var(--muted)] tabular-nums text-xs">{i + 1}</td>
+								<td class="px-3 py-2">
 									<div class="flex items-center gap-3">
 										<button aria-label={previewKey === tKey ? 'Stop preview' : 'Play preview'} onclick={() => playPreview(art?.preview, tKey)}
-											class="relative w-8 h-8 rounded overflow-hidden flex-shrink-0 group" disabled={!art?.preview}>
-											{#if art?.image}
-												<img src={art.image} alt="" class="w-full h-full object-cover" />
-											{:else}
-												<div class="w-full h-full bg-[var(--surface-container)] flex items-center justify-center">
-													<Music class="w-3.5 h-3.5 text-[var(--text-disabled)]" />
-												</div>
-											{/if}
+											class="cover pvbtn" disabled={!art?.preview}>
+											<Music class="w-4 h-4" aria-hidden="true" />
+											{#if art?.image}<img src={art.image} alt="" />{/if}
 											{#if art?.preview}
-												<div class="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity {previewKey === tKey ? 'opacity-100' : ''}">
-													{#if previewKey === tKey}
-														<Pause class="w-3.5 h-3.5 text-white" />
-													{:else}
-														<Play class="w-3.5 h-3.5 text-white" />
-													{/if}
-												</div>
+												<span class="pv {previewKey === tKey ? 'on' : ''}" aria-hidden="true">
+													{#if previewKey === tKey}<Pause class="w-4 h-4" />{:else}<Play class="w-4 h-4" />{/if}
+												</span>
 											{/if}
 										</button>
 										<div class="min-w-0">
-											<span class="font-medium text-[var(--text-primary)] truncate block">{t.title}</span>
-											<span class="text-xs text-[var(--text-muted)] truncate block sm:hidden">{t.artist}</span>
+											<span class="rt truncate block">{t.title}</span>
+											<span class="rs truncate block sm:hidden">{t.artist}</span>
 										</div>
 									</div>
 								</td>
-								<td class="px-4 py-3 text-[var(--text-secondary)] hidden sm:table-cell">{t.artist}</td>
-								<td class="px-4 py-3 text-right">
+								<td class="px-3 py-2 text-[var(--ink-2)] hidden sm:table-cell">{t.artist}</td>
+								<td class="px-3 py-2 text-right">
 									{#if t.in_library}
 										<Badge variant="success">In library</Badge>
 									{:else if status === 'completed'}
-										<span class="inline-flex items-center gap-1 text-green-400 text-xs font-medium">
-											<Check class="w-3.5 h-3.5" /> Downloaded
-										</span>
+										<Badge variant="success">Downloaded</Badge>
 									{:else if status === 'failed'}
-										<span class="inline-flex items-center gap-2">
-											<span class="text-red-400 text-xs font-medium inline-flex items-center gap-1">
-												<X class="w-3.5 h-3.5" /> Failed
-											</span>
-											<button onclick={() => downloadTrack(t)}
-												class="text-[var(--text-muted)] hover:text-white text-xs underline">Retry</button>
+										<span class="inline-flex items-center gap-1">
+											<Badge variant="error">Failed</Badge>
+											<button onclick={() => downloadTrack(t)} class="txtbtn" aria-label="Retry download of {t.title}">Retry</button>
 										</span>
 									{:else if status === 'downloading' || status === 'queued'}
-										<span class="inline-flex items-center gap-1.5 text-blue-400 text-xs font-medium">
-											<Loader2 class="w-3.5 h-3.5 animate-spin" />
-											{status === 'queued' ? 'Queued' : 'Downloading'}
-										</span>
+										<span class="busy"><Loader2 class="w-3.5 h-3.5 animate-spin" aria-hidden="true" />{status === 'queued' ? 'Queued' : 'Downloading'}</span>
 									{:else}
-										<Button variant="success" size="sm" onclick={() => downloadTrack(t)} aria-label="Download {t.name}" title="Download">
-											<Download class="w-3 h-3" />
-										</Button>
+										<button onclick={() => downloadTrack(t)} class="ibtn dl" title="Download" aria-label="Download {t.title}">
+											<Download class="w-4 h-4" aria-hidden="true" />
+										</button>
 									{/if}
 								</td>
 							</tr>
@@ -381,130 +384,114 @@
 					</tbody>
 				</table>
 			</div>
-		</Card>
-	{:else}
-		<Card>
-			<EmptyState title="No tracks found" description="This playlist appears to be empty." />
-		</Card>
-	{/if}
+		{:else}
+			<EmptyState compact title="No tracks found" description="This playlist appears to be empty.">
+				{#snippet action()}<Button variant="secondary" size="sm" onclick={goBack}>Back to playlists</Button>{/snippet}
+			</EmptyState>
+		{/if}
+	</Section>
 
 {:else}
-	<!-- Search bar -->
-	<div class="flex items-center gap-2 mb-5">
-		<div class="relative flex-1">
-			<Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-disabled)]" />
-			<input
-				type="text"
-				bind:value={searchQuery}
-				onkeydown={handleSearchKeydown}
-				placeholder="Search playlists on Spotify and Deezer…"
-				aria-label="Search playlists on Spotify and Deezer"
-				class="w-full pl-9 pr-3 py-2 text-sm bg-[var(--surface-base)] ghost-border rounded-lg text-[var(--text-primary)] placeholder:text-[var(--text-disabled)] focus:outline-none focus:border-[var(--border-interactive)]"
-			/>
-		</div>
-		<Button variant="ghost" onclick={searchPlaylists} disabled={searchLoading || !searchQuery.trim()}>
-			{#if searchLoading}<Loader2 class="w-4 h-4 animate-spin" />{:else}<Search class="w-4 h-4" />{/if}
-			Search
-		</Button>
-	</div>
+	<div class="pl-cols">
+		<!-- Search -->
+		<Section source="fm" icon={Search} from="From Spotify and Deezer" title="Search playlists" class="pl-wide"
+			aside={searchResults.length ? `${searchResults.length} found` : ''}>
+			<form class="flex gap-2" role="search" onsubmit={(e) => { e.preventDefault(); searchPlaylists(); }}>
+				<div class="relative flex-1 min-w-0">
+					<Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--muted)]" aria-hidden="true" />
+					<input type="search" bind:value={searchQuery} enterkeyhint="search"
+						placeholder="Search playlists on Spotify and Deezer…" aria-label="Search playlists on Spotify and Deezer"
+						class="dsearch" />
+				</div>
+				<Button type="submit" variant="primary" loading={searchLoading} disabled={!searchQuery.trim()}>
+					{#if !searchLoading}<Search class="w-4 h-4" />{/if}
+					Search
+				</Button>
+			</form>
+			{#if searchLoading}
+				<div class="mt-2">{@render cardSkeleton(4)}</div>
+			{:else if searchResults.length}
+				<div class="pl-list mt-2">
+					{#each searchResults as pl}
+						{@render playlistCard(pl)}
+					{/each}
+				</div>
+			{/if}
+		</Section>
 
-	<!-- Search results -->
-	{#if searchLoading}
-		<div class="grid grid-cols-1 md:grid-cols-2 gap-3 mb-6">
-			{#each Array(6) as _}
-				<Skeleton class="h-20 rounded-lg" />
-			{/each}
-		</div>
-	{:else if searchResults.length}
-		<div class="mb-6">
-			<span class="text-xs font-medium text-[var(--text-muted)] mb-3 block">
-				Search results ({searchResults.length})
-			</span>
-			<div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-				{#each searchResults as pl}
-					{@render playlistCard(pl)}
-				{/each}
-			</div>
-		</div>
-	{/if}
-
-	<!-- Popular playlists -->
-	{#if popularLoading && !popularPlaylists.length}
-		<div class="mb-6">
-			<span class="text-xs font-medium text-[var(--text-muted)] mb-3 block">Popular</span>
-			<div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-				{#each Array(4) as _}
-					<Skeleton class="h-20 rounded-lg" />
-				{/each}
-			</div>
-		</div>
-	{:else if popularPlaylists.length}
-		<div class="mb-6">
-			<span class="text-xs font-medium text-[var(--text-muted)] mb-3 block">Popular</span>
-			<div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+		<!-- Popular -->
+		<Section source="fm" icon={TrendingUp} from="From Spotify and Deezer" title="Popular">
+			{#if popularLoading && !popularPlaylists.length}
+				{@render cardSkeleton(4)}
+			{:else if popularPlaylists.length}
 				{#each popularPlaylists as pl}
 					{@render playlistCard(pl)}
 				{/each}
+			{:else}
+				<EmptyState compact title="No popular playlists" description="Spotify and Deezer didn't answer. Check their credentials in Settings.">
+					{#snippet action()}<Button variant="secondary" size="sm" onclick={loadPopularPlaylists} loading={popularLoading}>Try again</Button>{/snippet}
+				</EmptyState>
+			{/if}
+		</Section>
+
+		<!-- Taste-based -->
+		<Section source="fm" icon={Sparkles} from="From your taste" title="For you">
+			<div class="dhead">
+				{#if queries.length}
+					<p class="dline">Based on: {queries.join(', ')}.</p>
+				{:else}
+					<p class="dline">Playlists that match what you play, ranked by AI when it is set up.</p>
+				{/if}
+				<div class="dacts">
+					<Button variant="default" size="sm" onclick={loadPlaylists} loading={loading}>
+						{#if !loading}<RefreshCw class="w-3.5 h-3.5" />{/if}
+						{playlists.length ? 'Find again' : 'Find playlists for you'}
+					</Button>
+				</div>
 			</div>
-		</div>
-	{/if}
-
-	<!-- Taste-based discover -->
-	<div class="flex items-center gap-3 mb-3">
-		<Button variant="ghost" onclick={loadPlaylists} disabled={loading}>
-			{#if loading}<Loader2 class="w-4 h-4 animate-spin" />{:else}<RefreshCw class="w-4 h-4" />{/if}
-			For you
-		</Button>
-		{#if queries.length}
-			<span class="text-xs text-[var(--text-muted)]">Based on: {queries.join(', ')}</span>
-		{/if}
-	</div>
-
-	{#if loading}
-		<div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-			{#each Array(6) as _}
-				<Skeleton class="h-20 rounded-lg" />
-			{/each}
-		</div>
-	{:else if playlists.length}
-		<div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-			{#each playlists as pl}
-				{@render playlistCard(pl)}
-			{/each}
-		</div>
-	{/if}
-
-	<!-- Random / Explore -->
-	<div class="mt-6">
-		<div class="flex items-center justify-between mb-3">
-			<span class="text-xs font-medium text-[var(--text-muted)]">Explore</span>
-			<button onclick={loadRandomPlaylists} disabled={randomLoading}
-				class="text-xs text-[var(--text-muted)] hover:text-[var(--text-secondary)] transition-colors flex items-center gap-1">
-				{#if randomLoading}<Loader2 class="w-3 h-3 animate-spin" />{:else}<Shuffle class="w-3 h-3" />{/if}
-				Shuffle
-			</button>
-		</div>
-		{#if randomLoading && !randomPlaylists.length}
-			<div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-				{#each Array(6) as _}
-					<Skeleton class="h-20 rounded-lg" />
+			{#if loading}
+				{@render cardSkeleton(4)}
+			{:else if playlists.length}
+				{#each playlists as pl}
+					{@render playlistCard(pl)}
 				{/each}
+			{/if}
+		</Section>
+
+		<!-- Random -->
+		<Section source="fm" icon={Shuffle} from="From Spotify and Deezer" title="Explore">
+			<div class="dacts mb-2">
+				<Button variant="default" size="sm" onclick={loadRandomPlaylists} loading={randomLoading}>
+					{#if !randomLoading}<Shuffle class="w-3.5 h-3.5" />{/if}
+					Shuffle
+				</Button>
 			</div>
-		{:else if randomPlaylists.length}
-			<div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+			{#if randomLoading && !randomPlaylists.length}
+				{@render cardSkeleton(6)}
+			{:else if randomPlaylists.length}
 				{#each randomPlaylists as pl}
 					{@render playlistCard(pl)}
 				{/each}
-			</div>
-		{:else}
-			<Card>
-				<EmptyState title="No playlists" description="Couldn't load playlists. Check your Spotify and Deezer credentials in Settings.">
+			{:else}
+				<EmptyState compact title="No playlists" description="Couldn't load playlists. Check your Spotify and Deezer credentials in Settings.">
 					{#snippet icon()}<ListMusic class="w-12 h-12" />{/snippet}
 					{#snippet action()}
 						<Button variant="secondary" size="sm" onclick={loadRandomPlaylists} loading={randomLoading}>Try again</Button>
 					{/snippet}
 				</EmptyState>
-			</Card>
-		{/if}
+			{/if}
+		</Section>
 	</div>
 {/if}
+
+<style>
+	.pl-cols { display: grid; gap: 14px; }
+	@media (min-width: 1024px) {
+		.pl-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+		.pl-cols :global(.pl-wide) { grid-column: 1 / -1; }
+		.pl-list { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 24px; }
+	}
+	.plcard { width: 100%; min-height: 64px; color: inherit; border-radius: 0; }
+	.plcard:hover :global(.rt) { text-decoration: underline; text-underline-offset: 3px; }
+	:global(.disc) .plcard :global(.pl-cover) { width: 48px; height: 48px; }
+</style>

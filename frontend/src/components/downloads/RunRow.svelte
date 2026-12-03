@@ -79,7 +79,7 @@
 
 <div class={className}>
 	<button type="button" aria-expanded={open} onclick={() => ontoggle?.(run)}
-		class="w-full flex items-center flex-wrap gap-x-2.5 gap-y-1.5 rounded-lg bg-[var(--surface-container-high)] hover:bg-[var(--surface-container-highest)] transition-colors px-3 py-2 text-xs leading-4 text-left">
+		class="w-full flex items-center flex-wrap gap-x-2.5 gap-y-1.5 rounded-lg bg-[var(--surface-container-high)] hover:bg-[var(--surface-container-highest)] transition-colors px-3 py-2 max-md:min-h-[44px] text-xs leading-4 text-left">
 		<Icon class="w-3.5 h-3.5 flex-shrink-0" style="color: {ic.color}" />
 		{#if time}<span class="font-mono text-[11px] text-[var(--text-muted)] flex-shrink-0">{time}</span>{/if}
 		<b class="font-semibold text-[var(--text-primary)] min-w-0 truncate max-md:whitespace-normal">{label}</b>

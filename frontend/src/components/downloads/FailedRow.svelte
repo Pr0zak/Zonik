@@ -145,23 +145,23 @@
 
 	<div class="flex items-center justify-end gap-0.5 max-md:col-start-2 max-md:row-start-4 max-md:justify-start max-md:-ml-1.5">
 		{#if canSearch}
-			<Button variant="icon" size="sm" class="hover:!text-sky-400" title="Search Soulseek by hand" aria-label="Search Soulseek by hand" onclick={act(onSearch)}>
+			<Button variant="icon" size="sm" class="hover:!text-sky-400 max-md:!w-11 max-md:!h-11" title="Search Soulseek by hand" aria-label="Search Soulseek by hand" onclick={act(onSearch)}>
 				<Search class="w-3.5 h-3.5" />
 			</Button>
 		{/if}
 		{#if onRetry}
-			<Button variant="icon" size="sm" class="hover:!text-emerald-400" title="Retry now (replaces this row)" aria-label="Retry now" onclick={act(onRetry)}>
+			<Button variant="icon" size="sm" class="hover:!text-emerald-400 max-md:!w-11 max-md:!h-11" title="Retry now (replaces this row)" aria-label="Retry now" onclick={act(onRetry)}>
 				<RotateCcw class="w-3.5 h-3.5" />
 			</Button>
 		{/if}
 		{#if canStop}
-			<Button variant="icon" size="sm" class="hover:!text-rose-400" title="Block: stop downloading this track" aria-label="Block this track"
+			<Button variant="icon" size="sm" class="hover:!text-rose-400 max-md:!w-11 max-md:!h-11" title="Block: stop downloading this track" aria-label="Block this track"
 				disabled={stopped} onclick={act(onStopTrying)}>
 				<Ban class="w-3.5 h-3.5" />
 			</Button>
 		{/if}
 		{#if onRemove}
-			<Button variant="icon" size="sm" class="hover:!text-rose-400" title="Remove: deletes the row on the server" aria-label="Remove" onclick={act(onRemove)}>
+			<Button variant="icon" size="sm" class="hover:!text-rose-400 max-md:!w-11 max-md:!h-11" title="Remove: deletes the row on the server" aria-label="Remove" onclick={act(onRemove)}>
 				<X class="w-3.5 h-3.5" />
 			</Button>
 		{/if}

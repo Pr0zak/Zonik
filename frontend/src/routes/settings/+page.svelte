@@ -3,15 +3,18 @@
 	import ScheduleLink from '../../components/ui/ScheduleLink.svelte';
 	import { onMount } from 'svelte';
 	import { beforeNavigate, goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import { tick } from 'svelte';
+	import { setParams } from '$lib/urlstate.js';
 	import { api } from '$lib/api.js';
 	import { confirmAction, addToast } from '$lib/stores.js';
 	import { realVersion, inputClass, formatDateTime, formatRelativeTime, healthStatusLabel, soulseekState } from '$lib/utils.js';
 	import { currentUser } from '$lib/auth.js';
 	import InvitesPanel from '../../components/InvitesPanel.svelte';
 	import UserDevices from '../../components/UserDevices.svelte';
-	import { Settings, Shuffle, Eye, EyeOff, Wifi, RefreshCw, Users, Plus, Trash2, Key, Database, RotateCcw, Clock, Copy, Shield, ExternalLink, LogIn, Music, Download, Radio, HardDrive, Server, Info, Sparkles, AudioWaveform, Tv, Smartphone, MonitorSmartphone } from 'lucide-svelte';
+	import { Settings, Shuffle, Eye, EyeOff, Wifi, RefreshCw, Users, Plus, Trash2, Key, Database, RotateCcw, Clock, Copy, Shield, ExternalLink, LogIn, Music, Download, Radio, HardDrive, Server, Info, Sparkles, AudioWaveform, Tv, Smartphone, MonitorSmartphone, ChevronRight, ChevronLeft } from 'lucide-svelte';
 	import PageHeader from '../../components/ui/PageHeader.svelte';
-	import Card from '../../components/ui/Card.svelte';
+	import Section from '../../components/ui/Section.svelte';
 	import Button from '../../components/ui/Button.svelte';
 	import Badge from '../../components/ui/Badge.svelte';
 
@@ -105,37 +108,71 @@
 		if (dirty) { e.preventDefault(); e.returnValue = ''; }
 	}
 
-	// --- Section navigation (one section at a time, deep-linkable as #key) ---
+	// --- Section navigation ---
+	// One section at a time. The open section lives in the URL (?section=soulseek) as its own history
+	// entry, so reload and Back restore it; old /settings#soulseek links still open it. On a phone
+	// /settings with no section is the index of all sections; on desktop it shows the first one.
 	const SECTION_GROUPS = ['Library', 'Sources', 'Server'];
 	const SECTIONS = [
-		{ key: 'library', label: 'Library & storage', group: 'Library' },
-		{ key: 'analysis', label: 'Audio analysis', group: 'Library' },
-		{ key: 'shuffle', label: 'Shuffle Mix', group: 'Library' },
-		{ key: 'soulseek', label: 'Soulseek', group: 'Sources' },
-		{ key: 'lastfm', label: 'Last.fm', group: 'Sources' },
-		{ key: 'spotify', label: 'Spotify', group: 'Sources' },
-		{ key: 'lidarr', label: 'Lidarr', group: 'Sources' },
-		{ key: 'apple', label: 'Apple Music', group: 'Sources' },
-		{ key: 'subsonic', label: 'Subsonic & clients', group: 'Server' },
-		{ key: 'users', label: 'Users & access', group: 'Server' },
-		{ key: 'ai', label: 'AI assistant', group: 'Server' },
-		{ key: 'database', label: 'Database', group: 'Server' },
-		{ key: 'about', label: 'About & updates', group: 'Server' },
+		{ key: 'library', label: 'Library & storage', group: 'Library', source: 'lib' },
+		{ key: 'analysis', label: 'Audio analysis', group: 'Library', source: 'an' },
+		{ key: 'shuffle', label: 'Shuffle Mix', group: 'Library', source: 'lib' },
+		{ key: 'soulseek', label: 'Soulseek', group: 'Sources', source: 'slsk' },
+		{ key: 'lastfm', label: 'Last.fm', group: 'Sources', source: 'fm' },
+		{ key: 'spotify', label: 'Spotify', group: 'Sources', source: 'fm' },
+		{ key: 'lidarr', label: 'Lidarr', group: 'Sources', source: 'fm' },
+		{ key: 'apple', label: 'Apple Music', group: 'Sources', source: 'fm' },
+		{ key: 'subsonic', label: 'Subsonic & clients', group: 'Server', source: 'sys' },
+		{ key: 'users', label: 'Users & access', group: 'Server', source: 'sys' },
+		{ key: 'ai', label: 'AI assistant', group: 'Server', source: 'sys' },
+		{ key: 'database', label: 'Database', group: 'Server', source: 'sys' },
+		{ key: 'about', label: 'About & updates', group: 'Server', source: 'sys' },
 	];
-	const STATUS_DOT = {
-		ok: 'bg-emerald-400',
-		warn: 'bg-amber-400',
-		bad: 'bg-red-400',
-		off: 'bg-[var(--text-disabled)]',
-	};
-	let activeSection = $state('library');
+	const isSection = (k) => SECTIONS.some(x => x.key === k);
+	const srcOf = (k) => SECTIONS.find(x => x.key === k)?.source || 'sys';
+	// The section named in the URL, or '' for the index.
+	const openKey = $derived.by(() => {
+		const q = page.url.searchParams.get('section');
+		if (isSection(q)) return q;
+		const h = page.url.hash.slice(1);
+		return isSection(h) ? h : '';
+	});
+	// What the panel shows (desktop has no index, so it falls back to the first section).
+	const activeSection = $derived(openKey || 'library');
+	// Status words in the list: a state gets its icon and colour, plain facts are a grey word.
+	const STATUS_BADGE = { ok: 'success', warn: 'warning', bad: 'error', off: 'default', note: 'default' };
 	let slskBlock = $state(null);
+	let panelEl = $state(null);
+	// True when the open section was opened from the phone index in this visit, so the
+	// "All settings" link steps back instead of stacking another entry.
+	let openedFromIndex = false;
+	const phone = () => typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches;
 
-	function showSection(key) {
-		if (!SECTIONS.some(x => x.key === key)) return;
-		activeSection = key;
-		history.replaceState(history.state, '', `#${key}`);
+	async function showSection(key) {
+		if (!isSection(key) || key === openKey) return;
+		openedFromIndex = !openKey && phone();
+		await setParams({ section: key });
+		await tick();
+		if (phone() && panelEl) {
+			// The index filled the screen: start the section at its top, with focus in it.
+			panelEl.scrollIntoView({ block: 'start' });
+			panelEl.focus({ preventScroll: true });
+		}
 	}
+
+	function backToIndex(e) {
+		e.preventDefault();
+		if (openedFromIndex) { openedFromIndex = false; history.back(); }
+		else setParams({ section: null });
+	}
+
+	// An old #key link (also from other pages) becomes ?section=key, without the hash.
+	$effect(() => {
+		const h = page.url.hash.slice(1);
+		if (isSection(h) && !page.url.searchParams.get('section')) {
+			goto(`/settings?section=${h}`, { replaceState: true, noScroll: true, keepFocus: true });
+		}
+	});
 
 	/** Status shown beside each section in the list — from settings already loaded. */
 	function sectionStatus(key) {
@@ -143,7 +180,7 @@
 		switch (key) {
 			case 'soulseek':
 				if (!sv.slsk_username) return { tone: 'off', text: 'Not set up' };
-				if (!slskBlock) return { tone: 'ok', text: '' };
+				if (!slskBlock) return { tone: 'note', text: 'Set up' };
 				{
 					const word = soulseekState(slskBlock);
 					return { tone: word === 'Connected' ? 'ok' : word === 'Connecting' ? 'warn' : word === 'Not set up' ? 'off' : 'bad', text: word };
@@ -160,12 +197,18 @@
 			case 'ai':
 				return sv.has_claude_api_key ? { tone: 'ok', text: 'On' } : { tone: 'off', text: 'No key' };
 			case 'users':
-				return { tone: 'ok', text: users.length ? `${users.length}` : '' };
+				return { tone: 'note', text: users.length ? `${users.length} ${users.length === 1 ? 'user' : 'users'}` : '' };
 			case 'about':
 				if (updateInfo?.update_available) return { tone: 'warn', text: 'Update available' };
-				return { tone: 'ok', text: realVersion(versionInfo?.version) ? `v${versionInfo.version}` : '' };
+				return { tone: 'note', text: realVersion(versionInfo?.version) ? `v${versionInfo.version}` : '' };
+			case 'library':
+				return { tone: 'note', text: stats?.tracks != null ? `${stats.tracks.toLocaleString()} tracks` : '' };
+			case 'analysis':
+				return { tone: 'note', text: analysisStats?.total_tracks ? `${Math.round((analysisStats.analyzed / analysisStats.total_tracks) * 100)}% analyzed` : '' };
+			case 'database':
+				return backups.length ? { tone: 'note', text: `${backups.length} ${backups.length === 1 ? 'backup' : 'backups'}` } : { tone: 'warn', text: 'No backups' };
 			default:
-				return { tone: 'ok', text: '' };
+				return { tone: 'note', text: '' };
 		}
 	}
 
@@ -208,13 +251,6 @@
 	}
 
 	onMount(() => {
-		const fromHash = window.location.hash.slice(1);
-		if (SECTIONS.some(x => x.key === fromHash)) activeSection = fromHash;
-		const onHash = () => {
-			const k = window.location.hash.slice(1);
-			if (SECTIONS.some(x => x.key === k)) activeSection = k;
-		};
-		window.addEventListener('hashchange', onHash);
 		fetch('/api/download/status').then(r => r.json()).then(d => slskBlock = d.soulseek || { connected: !!d.logged_in }).catch(() => {});
 
 		// Load each section independently so one failure doesn't block the page
@@ -228,17 +264,15 @@
 		loadAnalysisStats();
 
 		// Handle Last.fm OAuth redirect
-		const params = new URLSearchParams(window.location.search);
+		const params = page.url.searchParams;
 		if (params.get('lastfm_auth') === 'ok') {
-			activeSection = 'lastfm';
 			addToast('Last.fm is linked', 'success');
-			window.history.replaceState({}, '', '/settings');
+			goto('/settings?section=lastfm', { replaceState: true, noScroll: true });
 			api.getServices().then(applyServices).catch(() => {});
 		} else if (params.get('lastfm_auth') === 'failed') {
 			addToast("Couldn't link Last.fm: it did not accept the sign-in", 'error');
-			window.history.replaceState({}, '', '/settings');
+			goto('/settings?section=lastfm', { replaceState: true, noScroll: true });
 		}
-		return () => window.removeEventListener('hashchange', onHash);
 	});
 
 	async function checkForUpdates() {
@@ -374,21 +408,6 @@
 		if (r.status === 'testing') return 'warning';
 		if (r.status === 'ok') return 'success';
 		return 'error';
-	}
-
-	function testBtnLabel(service, fallback) {
-		const r = testResults[service];
-		if (!r) return fallback;
-		return r.message;
-	}
-
-	function testDotColor(service) {
-		const r = testResults[service];
-		if (!r) return '';
-		if (r.status === 'ok') return 'bg-emerald-400';
-		if (r.status === 'error') return 'bg-red-400';
-		if (r.status === 'testing') return 'bg-amber-400 animate-pulse';
-		return '';
 	}
 
 	function toggleField(field) {
@@ -539,84 +558,82 @@
 	}
 </script>
 
+<!-- Test button with its result as a word beside it. -->
+{#snippet testRow(svc)}
+	<div class="flex items-center gap-3 flex-wrap mb-4">
+		<Button variant="secondary" size="sm" loading={testResults[svc]?.status === 'testing'} onclick={() => testConnection(svc)}>Test connection</Button>
+		{#if testResults[svc]}
+			<Badge variant={testBadgeVariant(svc)} class="min-w-0">{testResults[svc].message}</Badge>
+		{/if}
+	</div>
+{/snippet}
+
 <div class="max-w-6xl">
 	<PageHeader title="Settings" icon={Settings} color="var(--color-settings)"
-		subtitle={SECTIONS.find(x => x.key === activeSection)?.label} />
+		subtitle={openKey ? SECTIONS.find(x => x.key === openKey)?.label : ''} />
 
-	<!-- One section at a time, picked from a grouped list with live status. The page used
-	     to be a single ~3,900px form; sections are deep-linkable as /settings#soulseek. -->
-	<div class="grid grid-cols-1 md:grid-cols-[220px_minmax(0,1fr)] gap-6 items-start">
+	<!-- Phone: /settings is an index of every section with its status; a section opens on its own
+	     screen with a way back. Desktop: the same list down the side, one section beside it. -->
+	<div class="grid grid-cols-1 md:grid-cols-[264px_minmax(0,1fr)] gap-6 items-start">
 		<nav aria-label="Settings sections"
-			class="md:sticky md:top-0 flex md:flex-col gap-1 overflow-x-auto md:overflow-visible bg-[var(--surface-container-low)] p-2 rounded-xl ghost-border">
+			class="{openKey ? 'hidden md:block' : 'block'} md:sticky md:top-0 bg-[var(--surface-container-low)] p-2 rounded-xl ghost-border">
 			{#each SECTION_GROUPS as group}
-				<p class="hidden md:block px-2.5 pt-2.5 pb-1 first:pt-1 text-[11px] font-mono font-semibold text-[var(--text-muted)]/80">{group}</p>
-				{#each SECTIONS.filter(x => x.group === group) as sec (sec.key)}
-					{@const st = sectionStatus(sec.key)}
-					{@const isActive = activeSection === sec.key}
-					<a href="#{sec.key}" onclick={(e) => { e.preventDefault(); showSection(sec.key); }}
-						aria-current={isActive ? 'page' : undefined}
-						class="relative flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all
-							{isActive
-								? 'bg-[var(--surface-container-high)] text-[var(--text-primary)] shadow-sm'
-								: 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-container)]'}">
-						{#if isActive}
-							<span class="hidden md:block absolute left-0 top-1/2 -translate-y-1/2 w-[2.5px] h-4 rounded-r bg-[var(--color-accent)]"></span>
-						{/if}
-						<span class="w-2 h-2 rounded-full flex-shrink-0 {STATUS_DOT[st.tone]}" aria-hidden="true"></span>
-						<span class="flex-1">{sec.label}</span>
-						{#if st.text}
-							<span class="hidden md:inline text-[11px] font-mono text-[var(--text-muted)]">{st.text}</span>
-						{/if}
-					</a>
-				{/each}
+				<p id="set-group-{group}" class="px-3 pt-3 pb-1 first:pt-1 text-xs font-semibold text-[var(--text-muted)]">{group}</p>
+				<ul aria-labelledby="set-group-{group}">
+					{#each SECTIONS.filter(x => x.group === group) as sec (sec.key)}
+						{@const st = sectionStatus(sec.key)}
+						{@const isActive = activeSection === sec.key}
+						<li>
+							<a href="/settings?section={sec.key}" onclick={(e) => { e.preventDefault(); showSection(sec.key); }}
+								aria-current={isActive ? 'page' : undefined}
+								class="relative flex items-center gap-3 min-h-[48px] md:min-h-[38px] px-3 rounded-lg text-[15px] md:text-sm font-medium transition-colors
+									{isActive
+										? 'md:bg-[var(--surface-container-high)] text-[var(--text-primary)]'
+										: 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-container)]'}"
+								style="--src: var(--src-{sec.source})">
+								{#if isActive}
+									<span class="hidden md:block absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-5 rounded-r" style="background: var(--src)"></span>
+								{/if}
+								<span class="flex-1 min-w-0 truncate">{sec.label}</span>
+								{#if st.text}
+									<Badge variant={STATUS_BADGE[st.tone]} size="sm" class="flex-shrink-0">{st.text}</Badge>
+								{/if}
+								<ChevronRight class="md:hidden w-4 h-4 flex-shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+							</a>
+						</li>
+					{/each}
+				</ul>
 			{/each}
 		</nav>
 
-		<div class="min-w-0">
+		<div bind:this={panelEl} tabindex="-1" role="region" class="min-w-0 outline-none {openKey ? 'block' : 'hidden md:block'}" aria-label={SECTIONS.find(x => x.key === activeSection)?.label}>
+		<a href="/settings" onclick={backToIndex}
+			class="md:hidden inline-flex items-center gap-1 min-h-[44px] -ml-1 pr-3 mb-2 text-sm font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+			<ChevronLeft class="w-5 h-5" aria-hidden="true" /> All settings
+		</a>
 		<div id="sec-library" class={activeSection === 'library' ? 'space-y-6' : 'hidden'}>
 		<!-- 1. Library & storage -->
-		<Card padding="p-5">
-			<div class="flex items-center justify-between mb-4">
-				<div class="flex items-center gap-3">
-					<div class="w-9 h-9 rounded-xl flex items-center justify-center" style="background: color-mix(in srgb, var(--color-library) 15%, transparent)">
-						<Music class="w-4 h-4" style="color: var(--color-library)" />
-					</div>
-					<div>
-						<h2 class="text-base font-semibold text-[var(--text-primary)]">Library &amp; storage</h2>
-						<p class="text-xs text-[var(--text-muted)]">Folders, file naming and sharing on Soulseek</p>
-					</div>
-				</div>
-				<span class="hidden sm:inline-flex items-center px-2.5 py-1 rounded-md text-xs font-mono bg-[var(--surface-container-high)] text-[var(--text-muted)]">
-					Set in zonik.toml
-				</span>
-			</div>
-
-			{#if stats}
-				<div class="grid grid-cols-3 gap-3 mb-5">
-					{#each [['Tracks', stats.tracks, 'var(--color-library)'], ['Artists', stats.artists, 'var(--color-discover)'], ['Albums', stats.albums, 'var(--color-playlists)']] as [label, val, accent]}
-						<div class="rounded-xl bg-[var(--surface-container-high)]/70 p-3 ghost-border">
-							<p class="text-[11px] font-mono text-[var(--text-muted)]">{label}</p>
-							<p class="text-lg font-bold font-mono text-[var(--text-primary)] mt-0.5" style="color: {accent}">{val?.toLocaleString()}</p>
-						</div>
-					{/each}
-				</div>
-			{/if}
+		<Section source={srcOf('library')} title="Library &amp; storage" aside="Set in zonik.toml">
+			<p class="text-sm text-[var(--text-secondary)] mb-4">
+				Folders, file naming and sharing on Soulseek.
+				{#if stats}Your library has {stats.tracks?.toLocaleString()} tracks by {stats.artists?.toLocaleString()} artists on {stats.albums?.toLocaleString()} albums.{/if}
+			</p>
 
 			<div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
 				<div>
-					<label for="set-download-directory" class="block text-xs text-[var(--text-muted)] mb-1.5 font-mono">Download folder</label>
+					<label for="set-download-directory" class="block text-xs text-[var(--text-muted)] mb-1.5">Download folder</label>
 					<input id="set-download-directory" type="text" bind:value={services.download_dir} oninput={markDirty}
 						placeholder="/music/Downloads" class={inputClass} />
 				</div>
 				<div>
-					<label for="set-cover-art-cache" class="block text-xs text-[var(--text-muted)] mb-1.5 font-mono">Cover art cache</label>
+					<label for="set-cover-art-cache" class="block text-xs text-[var(--text-muted)] mb-1.5">Cover art cache</label>
 					<input id="set-cover-art-cache" type="text" bind:value={services.cover_cache_dir} oninput={markDirty}
 						placeholder="/opt/zonik/cache/covers" class={inputClass} />
 				</div>
 			</div>
 
 			<div class="mt-3.5">
-				<label for="set-file-naming-scheme" class="block text-xs text-[var(--text-muted)] mb-1.5 font-mono">File naming scheme</label>
+				<label for="set-file-naming-scheme" class="block text-xs text-[var(--text-muted)] mb-1.5">File naming scheme</label>
 				<input id="set-file-naming-scheme" type="text" bind:value={services.naming_scheme} oninput={markDirty}
 					placeholder={'{artist}/{album}/{track_number} - {title}'} class={inputClass} />
 				<p class="mt-1.5 text-xs text-[var(--text-disabled)]">
@@ -637,27 +654,14 @@
 				/>
 			</div>
 
-		</Card>
+		</Section>
 
 		</div>
 
 		<div id="sec-soulseek" class={activeSection === 'soulseek' ? 'space-y-6' : 'hidden'}>
 		<!-- 2. Soulseek -->
-		<Card padding="p-4">
-			<div class="flex items-center justify-between mb-4">
-				<div class="flex items-center gap-3">
-					<div class="w-8 h-8 rounded-lg flex items-center justify-center" style="background: color-mix(in srgb, var(--color-downloads) 15%, transparent)">
-						<Download class="w-4 h-4" style="color: var(--color-downloads)" />
-					</div>
-					<h2 class="text-base font-semibold text-[var(--text-primary)]">Soulseek</h2>
-					{#if testDotColor('soulseek')}
-						<span class="w-2 h-2 rounded-full {testDotColor('soulseek')}"></span>
-					{/if}
-				</div>
-				<Button variant="secondary" size="sm" onclick={() => testConnection('soulseek')}>
-					{testBtnLabel('soulseek', 'Test connection')}
-				</Button>
-			</div>
+		<Section source={srcOf('soulseek')} title="Soulseek">
+			{@render testRow('soulseek')}
 
 			<div class="grid grid-cols-1 md:grid-cols-3 gap-3">
 				<div>
@@ -669,9 +673,9 @@
 					<label for="set-password" class="block text-xs text-[var(--text-muted)] mb-1">Password</label>
 					<div class="relative">
 						<input id="set-password" type={showField.slsk_pass ? 'text' : 'password'} bind:value={services.slsk_password} oninput={markDirty}
-							placeholder={services.has_slsk_password ? SECRET_SET : 'Soulseek password'} class="{inputClass} pr-8" />
+							placeholder={services.has_slsk_password ? SECRET_SET : 'Soulseek password'} class="{inputClass} pr-11 md:pr-9" />
 						<button aria-label="Show value" aria-pressed={!!showField.slsk_pass} type="button" onclick={() => toggleField('slsk_pass')}
-							class="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-disabled)] hover:text-[var(--text-secondary)] transition-colors">
+							class="absolute right-0 top-1/2 -translate-y-1/2 w-11 h-11 md:w-9 md:h-9 grid place-items-center text-[var(--text-disabled)] hover:text-[var(--text-secondary)] transition-colors">
 							{#if showField.slsk_pass}
 								<EyeOff class="w-4 h-4" />
 							{:else}
@@ -687,7 +691,7 @@
 				</div>
 			</div>
 
-			<div class="text-xs text-[var(--text-muted)] font-mono mt-4 mb-2">Download settings</div>
+			<div class="text-xs font-semibold text-[var(--text-muted)] mt-4 mb-2">Download settings</div>
 
 			<div class="grid grid-cols-1 md:grid-cols-3 gap-3">
 				<div>
@@ -720,27 +724,14 @@
 					</select>
 				</div>
 			</div>
-		</Card>
+		</Section>
 
 		</div>
 
 		<div id="sec-lastfm" class={activeSection === 'lastfm' ? 'space-y-6' : 'hidden'}>
 		<!-- 3. Last.fm -->
-		<Card padding="p-4">
-			<div class="flex items-center justify-between mb-4">
-				<div class="flex items-center gap-3">
-					<div class="w-8 h-8 rounded-lg flex items-center justify-center" style="background: color-mix(in srgb, #d51007 15%, transparent)">
-						<Radio class="w-4 h-4" style="color: #d51007" />
-					</div>
-					<h2 class="text-base font-semibold text-[var(--text-primary)]">Last.fm</h2>
-					{#if testDotColor('lastfm')}
-						<span class="w-2 h-2 rounded-full {testDotColor('lastfm')}"></span>
-					{/if}
-				</div>
-				<Button variant="secondary" size="sm" onclick={() => testConnection('lastfm')}>
-					{testBtnLabel('lastfm', 'Test connection')}
-				</Button>
-			</div>
+		<Section source={srcOf('lastfm')} title="Last.fm">
+			{@render testRow('lastfm')}
 
 			<div class="grid grid-cols-1 md:grid-cols-3 gap-3">
 				{#each [
@@ -752,9 +743,9 @@
 						<label for="set-{field.key}" class="block text-xs text-[var(--text-muted)] mb-1">{field.label}</label>
 						<div class="relative">
 							<input id="set-{field.key}" type={showField[field.key] ? 'text' : 'password'} bind:value={services[field.bind]} oninput={markDirty}
-								placeholder={services['has_' + field.bind] ? SECRET_SET : field.placeholder} class="{inputClass} pr-8" />
+								placeholder={services['has_' + field.bind] ? SECRET_SET : field.placeholder} class="{inputClass} pr-11 md:pr-9" />
 							<button aria-label="Show value" aria-pressed={!!showField[field.key]} type="button" onclick={() => toggleField(field.key)}
-								class="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-disabled)] hover:text-[var(--text-secondary)] transition-colors">
+								class="absolute right-0 top-1/2 -translate-y-1/2 w-11 h-11 md:w-9 md:h-9 grid place-items-center text-[var(--text-disabled)] hover:text-[var(--text-secondary)] transition-colors">
 								{#if showField[field.key]}
 									<EyeOff class="w-4 h-4" />
 								{:else}
@@ -767,7 +758,7 @@
 			</div>
 
 			<!-- Authentication -->
-			<div class="text-xs text-[var(--text-muted)] font-mono mt-4 mb-2">Authentication</div>
+			<div class="text-xs font-semibold text-[var(--text-muted)] mt-4 mb-2">Authentication</div>
 			<div class="flex items-center gap-3 flex-wrap">
 				{#if lastfmSession.authenticated}
 					<Badge variant="success">Linked as {lastfmSession.username}</Badge>
@@ -775,7 +766,7 @@
 					<Badge variant="default">Not linked, so scrobbling and favorites sync are off</Badge>
 				{/if}
 				<button onclick={startLastfmAuth} disabled={lastfmAuthLoading}
-					class="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-md bg-[var(--surface-container)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-container-high)] transition-colors">
+					class="flex items-center gap-1.5 px-3 min-h-[44px] md:min-h-[32px] text-xs rounded-md bg-[var(--surface-container)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-container-high)] transition-colors">
 					<ExternalLink class="w-3 h-3" />
 					{lastfmSession.authenticated ? 'Link again' : 'Link Last.fm'}
 				</button>
@@ -785,7 +776,7 @@
 					<input type="text" bind:value={lastfmToken} aria-label="Last.fm token" placeholder="Paste the token from the Last.fm redirect address"
 						class="{inputClass} flex-1 text-xs" />
 					<button onclick={submitLastfmToken} disabled={!lastfmToken.trim()}
-						class="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-md bg-green-600/20 text-green-400 hover:bg-green-600/30 transition-colors disabled:opacity-50">
+						class="flex items-center gap-1.5 px-3 min-h-[44px] md:min-h-[32px] text-xs rounded-md bg-green-600/20 text-green-400 hover:bg-green-600/30 transition-colors disabled:cursor-not-allowed disabled:!bg-[var(--disabled-fill)] disabled:!text-[var(--disabled-ink)]">
 						<LogIn class="w-3 h-3" />
 						Submit token
 					</button>
@@ -794,35 +785,25 @@
 			{/if}
 
 			<ScheduleLink tasks={['lastfm_sync']} anchor="lastfm" class="mt-4" />
-		</Card>
+		</Section>
 
 		</div>
 
 		<div id="sec-lidarr" class={activeSection === 'lidarr' ? 'space-y-6' : 'hidden'}>
 		<!-- 4. Lidarr -->
-		<Card padding="p-4">
-			<div class="flex items-center justify-between mb-4">
-				<div class="flex items-center gap-3">
-					<div class="w-8 h-8 rounded-lg flex items-center justify-center" style="background: color-mix(in srgb, var(--color-discover) 15%, transparent)">
-						<HardDrive class="w-4 h-4" style="color: var(--color-discover)" />
-					</div>
-					<h2 class="text-base font-semibold text-[var(--text-primary)]">Lidarr</h2>
-					<Toggle
-						checked={services.lidarr_enabled}
-						ariaLabel="Use Lidarr"
-						onchange={(v) => { services.lidarr_enabled = v; markDirty(); }}
-						color="var(--color-accent)"
-					/>
-					{#if testDotColor('lidarr')}
-						<span class="w-2 h-2 rounded-full {testDotColor('lidarr')}"></span>
-					{/if}
-				</div>
-				{#if services.lidarr_enabled}
-					<Button variant="secondary" size="sm" onclick={() => testConnection('lidarr')}>
-						{testBtnLabel('lidarr', 'Test connection')}
-					</Button>
-				{/if}
+		<Section source={srcOf('lidarr')} title="Lidarr">
+			<div class="flex items-center justify-between gap-3 mb-3">
+				<span class="text-sm text-[var(--text-secondary)]">Use Lidarr</span>
+				<Toggle
+					checked={services.lidarr_enabled}
+					ariaLabel="Use Lidarr"
+					onchange={(v) => { services.lidarr_enabled = v; markDirty(); }}
+					color="var(--color-accent)"
+				/>
 			</div>
+			{#if services.lidarr_enabled}
+				{@render testRow('lidarr')}
+			{/if}
 
 			{#if services.lidarr_enabled}
 				<div class="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -835,9 +816,9 @@
 						<label for="set-api-key" class="block text-xs text-[var(--text-muted)] mb-1">API key</label>
 						<div class="relative">
 							<input id="set-api-key" type={showField.lidarr ? 'text' : 'password'} bind:value={services.lidarr_api_key} oninput={markDirty}
-								placeholder={services.has_lidarr_api_key ? SECRET_SET : 'Lidarr API key'} class="{inputClass} pr-8" />
+								placeholder={services.has_lidarr_api_key ? SECRET_SET : 'Lidarr API key'} class="{inputClass} pr-11 md:pr-9" />
 							<button aria-label="Show value" aria-pressed={!!showField.lidarr} type="button" onclick={() => toggleField('lidarr')}
-								class="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-disabled)] hover:text-[var(--text-secondary)] transition-colors">
+								class="absolute right-0 top-1/2 -translate-y-1/2 w-11 h-11 md:w-9 md:h-9 grid place-items-center text-[var(--text-disabled)] hover:text-[var(--text-secondary)] transition-colors">
 								{#if showField.lidarr}
 									<EyeOff class="w-4 h-4" />
 								{:else}
@@ -850,20 +831,14 @@
 			{:else}
 				<p class="text-sm text-[var(--text-disabled)]">A second download source. Turn it on to set it up.</p>
 			{/if}
-		</Card>
+		</Section>
 
 		</div>
 
 		<div id="sec-spotify" class={activeSection === 'spotify' ? 'space-y-6' : 'hidden'}>
 		<!-- 5. Spotify -->
-		<Card padding="p-4">
-			<div class="flex items-center gap-3 mb-4">
-				<div class="w-8 h-8 rounded-lg flex items-center justify-center bg-green-500/15">
-					<Music class="w-4 h-4 text-green-400" />
-				</div>
-				<h2 class="text-base font-semibold text-[var(--text-primary)]">Spotify</h2>
-			</div>
-			<p class="text-xs text-[var(--text-muted)] mb-3">For importing Spotify playlists. Get the ID and secret from the <a href="https://developer.spotify.com/dashboard" target="_blank" class="text-green-400 hover:underline">Spotify developer dashboard</a>.</p>
+		<Section source={srcOf('spotify')} title="Spotify">
+			<p class="text-sm text-[var(--text-secondary)] mb-3">For importing Spotify playlists. Get the ID and secret from the <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener" class="zsrc-ink underline">Spotify developer dashboard</a>.</p>
 			<div class="grid grid-cols-1 md:grid-cols-2 gap-3">
 				<div>
 					<label for="set-client-id" class="block text-xs text-[var(--text-muted)] mb-1.5">Client ID</label>
@@ -872,59 +847,40 @@
 				<div>
 					<label for="set-client-secret" class="block text-xs text-[var(--text-muted)] mb-1.5">Client secret</label>
 					<div class="relative">
-						<input id="set-client-secret" type={showField.spotify ? 'text' : 'password'} bind:value={services.spotify_client_secret} oninput={markDirty} placeholder={services.has_spotify_client_secret ? SECRET_SET : 'Spotify client secret'} class="{inputClass} pr-8" />
+						<input id="set-client-secret" type={showField.spotify ? 'text' : 'password'} bind:value={services.spotify_client_secret} oninput={markDirty} placeholder={services.has_spotify_client_secret ? SECRET_SET : 'Spotify client secret'} class="{inputClass} pr-11 md:pr-9" />
 						<button aria-label="Show value" aria-pressed={!!showField.spotify} type="button" onclick={() => toggleField('spotify')}
-							class="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-disabled)] hover:text-[var(--text-secondary)] transition-colors">
+							class="absolute right-0 top-1/2 -translate-y-1/2 w-11 h-11 md:w-9 md:h-9 grid place-items-center text-[var(--text-disabled)] hover:text-[var(--text-secondary)] transition-colors">
 							{#if showField.spotify}<EyeOff class="w-4 h-4" />{:else}<Eye class="w-4 h-4" />{/if}
 						</button>
 					</div>
 				</div>
 			</div>
-		</Card>
+		</Section>
 
 		</div>
 
 		<div id="sec-apple" class={activeSection === 'apple' ? 'space-y-6' : 'hidden'}>
 		<!-- 6. Apple Music -->
-		<Card padding="p-4">
-			<div class="flex items-center gap-3 mb-4">
-				<div class="w-8 h-8 rounded-lg flex items-center justify-center bg-pink-500/15">
-					<Music class="w-4 h-4 text-pink-400" />
-				</div>
-				<h2 class="text-base font-semibold text-[var(--text-primary)]">Apple Music</h2>
-			</div>
-			<p class="text-xs text-[var(--text-muted)] mb-3">For importing Apple Music playlists. Requires a developer token from Apple.</p>
+		<Section source={srcOf('apple')} title="Apple Music">
+			<p class="text-sm text-[var(--text-secondary)] mb-3">For importing Apple Music playlists. Requires a developer token from Apple.</p>
 			<div>
 				<label for="set-developer-token" class="block text-xs text-[var(--text-muted)] mb-1.5">Developer token</label>
 				<div class="relative">
-					<input id="set-developer-token" type={showField.apple ? 'text' : 'password'} bind:value={services.apple_music_developer_token} oninput={markDirty} placeholder="Apple Music developer JWT" class="{inputClass} pr-8" />
+					<input id="set-developer-token" type={showField.apple ? 'text' : 'password'} bind:value={services.apple_music_developer_token} oninput={markDirty} placeholder="Apple Music developer JWT" class="{inputClass} pr-11 md:pr-9" />
 					<button aria-label="Show value" aria-pressed={!!showField.apple} type="button" onclick={() => toggleField('apple')}
-						class="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-disabled)] hover:text-[var(--text-secondary)] transition-colors">
+						class="absolute right-0 top-1/2 -translate-y-1/2 w-11 h-11 md:w-9 md:h-9 grid place-items-center text-[var(--text-disabled)] hover:text-[var(--text-secondary)] transition-colors">
 						{#if showField.apple}<EyeOff class="w-4 h-4" />{:else}<Eye class="w-4 h-4" />{/if}
 					</button>
 				</div>
 			</div>
-		</Card>
+		</Section>
 
 		</div>
 
 		<div id="sec-subsonic" class={activeSection === 'subsonic' ? 'space-y-6' : 'hidden'}>
 		<!-- 7. Subsonic -->
-		<div class="bg-[var(--bg-primary)] ghost-border rounded-xl p-4">
-			<div class="flex items-center justify-between mb-4">
-				<div class="flex items-center gap-3">
-					<div class="w-8 h-8 rounded-lg flex items-center justify-center" style="background: color-mix(in srgb, var(--color-settings) 15%, transparent)">
-						<Server class="w-4 h-4" style="color: var(--color-settings)" />
-					</div>
-					<h2 class="text-base font-semibold text-[var(--text-primary)]">Subsonic</h2>
-					{#if testDotColor('subsonic')}
-						<span class="w-2 h-2 rounded-full {testDotColor('subsonic')}"></span>
-					{/if}
-				</div>
-				<Button variant="secondary" size="sm" onclick={() => testConnection('subsonic')}>
-					{testBtnLabel('subsonic', 'Test connection')}
-				</Button>
-			</div>
+		<Section source={srcOf('subsonic')} title="Subsonic">
+			{@render testRow('subsonic')}
 			<div class="space-y-3 text-sm">
 				{#each [
 					['Server name', 'Zonik'],
@@ -937,21 +893,13 @@
 					</div>
 				{/each}
 			</div>
-		</div>
+		</Section>
 
 		</div>
 
 		<div id="sec-users" class={activeSection === 'users' ? 'space-y-6' : 'hidden'}>
 		<!-- 6. Users & access -->
-		<Card padding="p-4">
-			<div class="flex items-center justify-between mb-4">
-				<div class="flex items-center gap-3">
-					<div class="w-8 h-8 rounded-lg flex items-center justify-center" style="background: color-mix(in srgb, var(--color-playlists) 15%, transparent)">
-						<Users class="w-4 h-4" style="color: var(--color-playlists)" />
-					</div>
-					<h2 class="text-base font-semibold text-[var(--text-primary)]">Users &amp; access</h2>
-				</div>
-			</div>
+		<Section source={srcOf('users')} title="Users &amp; access">
 
 			<InvitesPanel />
 
@@ -983,7 +931,7 @@
 									<option value="admin">Admin</option>
 									<option value="user">User</option>
 								</select>
-								<label class="flex items-center gap-1.5 text-xs text-[var(--text-muted)]" title={isSelf ? 'You cannot disable yourself' : 'Disabled users cannot sign in'}>
+								<label class="flex items-center gap-1.5 min-h-[44px] md:min-h-0 text-xs text-[var(--text-muted)]" title={isSelf ? 'You cannot disable yourself' : 'Disabled users cannot sign in'}>
 									<input type="checkbox" checked={!!user.disabled} disabled={isSelf}
 										onchange={(e) => patchUser(user, { disabled: e.currentTarget.checked })} /> Disabled
 								</label>
@@ -1020,7 +968,7 @@
 								<code class="text-xs font-code text-[var(--text-muted)] bg-[var(--bg-primary)] px-2 py-0.5 rounded">
 									{showField['apikey_' + user.id] ? user.subsonic_api_key : '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022'}
 								</code>
-								<button aria-label="Show API key" aria-pressed={!!showField['apikey_' + user.id]} class="text-[var(--text-disabled)] hover:text-[var(--text-muted)]" onclick={() => toggleField('apikey_' + user.id)}>
+								<button aria-label="Show API key" aria-pressed={!!showField['apikey_' + user.id]} class="zbtn-hit grid place-items-center w-7 h-7 text-[var(--text-disabled)] hover:text-[var(--text-muted)]" onclick={() => toggleField('apikey_' + user.id)}>
 									{#if showField['apikey_' + user.id]}
 										<EyeOff class="w-3 h-3" />
 									{:else}
@@ -1058,27 +1006,14 @@
 					</Button>
 				</div>
 			</div>
-		</Card>
+		</Section>
 
 		</div>
 
 		<div id="sec-ai" class={activeSection === 'ai' ? 'space-y-6' : 'hidden'}>
 		<!-- 7. AI assistant -->
-		<Card padding="p-4">
-			<div class="flex items-center justify-between mb-4">
-				<div class="flex items-center gap-3">
-					<div class="w-8 h-8 rounded-lg flex items-center justify-center" style="background: color-mix(in srgb, var(--color-discover) 15%, transparent)">
-						<Sparkles class="w-4 h-4" style="color: var(--color-discover)" />
-					</div>
-					<h2 class="text-base font-semibold text-[var(--text-primary)]">AI assistant</h2>
-					{#if testDotColor('claude')}
-						<span class="w-2 h-2 rounded-full {testDotColor('claude')}"></span>
-					{/if}
-				</div>
-				<Button variant="secondary" size="sm" onclick={() => testConnection('claude')}>
-					{testBtnLabel('claude', 'Test connection')}
-				</Button>
-			</div>
+		<Section source={srcOf('ai')} title="AI assistant">
+			{@render testRow('claude')}
 			<div class="space-y-3">
 				<div class="grid grid-cols-1 md:grid-cols-2 gap-3">
 					<div>
@@ -1087,9 +1022,9 @@
 							<input id="set-claude-api-key" type={showField.claude_api_key ? 'text' : 'password'} bind:value={services.claude_api_key}
 								oninput={() => dirty = true}
 								placeholder={services.has_claude_api_key ? SECRET_SET : 'sk-ant-...'}
-								class="{inputClass} pr-8" />
+								class="{inputClass} pr-11 md:pr-9" />
 							<button aria-label="Show value" aria-pressed={!!showField.claude_api_key} onclick={() => showField.claude_api_key = !showField.claude_api_key}
-								class="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-disabled)] hover:text-[var(--text-secondary)] transition-colors">
+								class="absolute right-0 top-1/2 -translate-y-1/2 w-11 h-11 md:w-9 md:h-9 grid place-items-center text-[var(--text-disabled)] hover:text-[var(--text-secondary)] transition-colors">
 								{#if showField.claude_api_key}
 									<EyeOff class="w-4 h-4" />
 								{:else}
@@ -1128,7 +1063,7 @@
 				{/if}
 
 				<!-- Feature toggles -->
-				<div class="text-xs text-[var(--text-muted)] font-mono mt-4 mb-2">AI features</div>
+				<div class="text-xs font-semibold text-[var(--text-muted)] mt-4 mb-2">AI features</div>
 				<div class="grid grid-cols-1 md:grid-cols-2 gap-2">
 					{#each [
 						{ key: 'ai_reranking', label: 'AI re-ranking', desc: 'Claude re-orders recommendations' },
@@ -1160,20 +1095,13 @@
 				</div>
 				<p class="text-xs text-[var(--text-disabled)]">These need a Claude API key, except Mood tags: it runs a sound-alike audio model on this server at no API cost, and uses Claude only to refine its labels.</p>
 			</div>
-		</Card>
+		</Section>
 
 		</div>
 
 		<div id="sec-shuffle" class={activeSection === 'shuffle' ? 'space-y-6' : 'hidden'}>
-		<Card padding="p-4">
-			<div class="flex items-center gap-3 mb-1">
-				<div class="w-8 h-8 rounded-lg flex items-center justify-center" style="background: color-mix(in srgb, var(--color-library) 15%, transparent)">
-					<Shuffle class="w-4 h-4" style="color: var(--color-library)" />
-				</div>
-				<h2 class="text-base font-semibold text-[var(--text-primary)]">Shuffle Mix</h2>
-				<span class="ml-auto text-xs font-semibold text-[var(--good)]">Saves automatically</span>
-			</div>
-			<p class="text-xs text-[var(--text-disabled)] mb-4">
+		<Section source={srcOf('shuffle')} title="Shuffle Mix" aside="Saves automatically">
+			<p class="text-sm text-[var(--text-secondary)] mb-4">
 				How random mixes are picked: Shuffle Mix, genre mixes and anything else that asks for random songs, on every app.
 				Changes save straight away and are the same settings as in the phone app.
 				{#if shuffle?.library}
@@ -1209,65 +1137,42 @@
 					<Toggle checked={shuffle.shuffle_one_per_album} ariaLabel="One song per album" onchange={(v) => saveShuffle('shuffle_one_per_album', v)} />
 				</div>
 			{/if}
-		</Card>
+		</Section>
 		</div>
 
 		<div id="sec-analysis" class={activeSection === 'analysis' ? 'space-y-6' : 'hidden'}>
 		<!-- 8. Audio analysis -->
-		<Card padding="p-4">
-			<div class="flex items-center justify-between mb-4">
-				<div class="flex items-center gap-3">
-					<div class="w-8 h-8 rounded-lg flex items-center justify-center" style="background: color-mix(in srgb, var(--color-analysis) 15%, transparent)">
-						<AudioWaveform class="w-4 h-4" style="color: var(--color-analysis)" />
-					</div>
-					<h2 class="text-base font-semibold text-[var(--text-primary)]">Audio analysis</h2>
-				</div>
-			</div>
-
-			<!-- Stats -->
+		<Section source={srcOf('analysis')} title="Audio analysis">
 			{#if analysisStats}
-				<div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
-					<div class="px-3 py-2 rounded-lg bg-[var(--surface-container)]">
-						<p class="text-lg font-bold text-[var(--text-primary)]">{analysisStats.analyzed?.toLocaleString() || 0}</p>
-						<p class="text-xs text-[var(--text-muted)]">Analyzed</p>
-					</div>
-					<div class="px-3 py-2 rounded-lg bg-[var(--surface-container)]">
-						<p class="text-lg font-bold text-[var(--text-primary)]">{analysisStats.total_tracks?.toLocaleString() || 0}</p>
-						<p class="text-xs text-[var(--text-muted)]">Total tracks</p>
-					</div>
-					<div class="px-3 py-2 rounded-lg bg-[var(--surface-container)]">
-						<p class="text-lg font-bold text-[var(--text-primary)]">{analysisStats.total_tracks ? Math.round((analysisStats.analyzed / analysisStats.total_tracks) * 100) : 0}%</p>
-						<p class="text-xs text-[var(--text-muted)]">Coverage</p>
-					</div>
-					<div class="px-3 py-2 rounded-lg bg-[var(--surface-container)]">
-						<p class="text-lg font-bold text-[var(--text-primary)]">{(analysisStats.total_tracks || 0) - (analysisStats.analyzed || 0)}</p>
-						<p class="text-xs text-[var(--text-muted)]">Remaining</p>
-					</div>
-				</div>
-				{#if analysisStats.analyzed < analysisStats.total_tracks}
-					<div class="h-1.5 rounded-full bg-[var(--surface-container-highest)] mb-4 overflow-hidden">
-						<div class="h-full bg-[var(--color-analysis)] rounded-full transition-all" style="width: {(analysisStats.analyzed / analysisStats.total_tracks) * 100}%"></div>
+				{@const total = analysisStats.total_tracks || 0}
+				{@const done = analysisStats.analyzed || 0}
+				<p class="text-sm text-[var(--text-primary)] mb-2">
+					{#if !total}
+						No tracks to analyze yet.
+					{:else if done >= total}
+						All {total.toLocaleString()} tracks are analyzed.
+					{:else}
+						{done.toLocaleString()} of {total.toLocaleString()} tracks analyzed ({Math.round((done / total) * 100)}%), {(total - done).toLocaleString()} to go.
+					{/if}
+				</p>
+				{#if total && done < total}
+					<div class="h-1.5 rounded-full bg-[var(--surface-container-highest)] mb-4 overflow-hidden" role="progressbar" aria-label="Tracks analyzed" aria-valuemin="0" aria-valuemax={total} aria-valuenow={done}>
+						<div class="h-full rounded-full transition-[width]" style="background: var(--src); width: {(done / total) * 100}%"></div>
 					</div>
 				{/if}
 			{/if}
 
-			<p class="text-xs text-[var(--text-muted)] mb-4">Audio analysis (Essentia) measures each track's BPM, key, energy, danceability and loudness. Music Map, sound-alike search and AI recommendations use it.</p>
+			<p class="text-sm text-[var(--text-secondary)] mb-4">Audio analysis (Essentia) measures each track's BPM, key, energy, danceability and loudness. Music Map, sound-alike search and AI recommendations use it.</p>
 
 			<ScheduleLink tasks={['audio_analysis', 'vibe_embeddings']} anchor="analysis" />
-		</Card>
+		</Section>
 
 		</div>
 
 		<div id="sec-database" class={activeSection === 'database' ? 'space-y-6' : 'hidden'}>
 		<!-- 9. Database -->
-		<Card padding="p-4">
-			<div class="flex items-center justify-between mb-4">
-				<div class="flex items-center gap-3">
-					<div class="w-8 h-8 rounded-lg flex items-center justify-center" style="background: color-mix(in srgb, var(--color-stats) 15%, transparent)">
-						<Database class="w-4 h-4" style="color: var(--color-stats)" />
-					</div>
-					<h2 class="text-base font-semibold text-[var(--text-primary)]">Database</h2>
-				</div>
+		<Section source={srcOf('database')} title="Database">
+			<div class="flex justify-end mb-3">
 				<Button variant="secondary" size="sm" loading={creatingBackup} onclick={createBackup}>
 					<Database class="w-3.5 h-3.5" />
 					Back up now
@@ -1284,7 +1189,7 @@
 								</span>
 							</div>
 							<button onclick={() => restoreBackup(backup.filename)}
-								class="text-[var(--text-muted)] hover:text-amber-400 transition-colors" title="Restore this backup" aria-label="Restore {backup.filename}">
+								class="zbtn-hit grid place-items-center w-8 h-8 rounded-md text-[var(--text-muted)] hover:text-amber-400 transition-colors" title="Restore this backup" aria-label="Restore {backup.filename}">
 								<RotateCcw class="w-4 h-4" />
 							</button>
 						</div>
@@ -1293,22 +1198,18 @@
 			{:else}
 				<p class="text-sm text-[var(--text-muted)]">No backups yet. Back up now to keep a copy of the database.</p>
 			{/if}
-		</Card>
+		</Section>
 
 		</div>
 
 		<div id="sec-about" class={activeSection === 'about' ? 'space-y-6' : 'hidden'}>
 		<!-- 8. About & updates -->
-		<Card padding="p-4">
-			<div class="flex items-center justify-between mb-4">
+		<Section source={srcOf('about')} title="About &amp; updates">
+			<div class="flex items-center justify-between gap-3 mb-4 flex-wrap">
 				<div class="flex items-center gap-3">
-					<div class="w-8 h-8 rounded-lg flex items-center justify-center" style="background: color-mix(in srgb, var(--color-settings) 15%, transparent)">
-						<Info class="w-4 h-4" style="color: var(--color-settings)" />
-					</div>
 					<div>
-						<h2 class="text-base font-semibold text-[var(--text-primary)]">About &amp; updates</h2>
 						{#if versionInfo}
-							<p class="text-xs text-[var(--text-muted)] mt-0.5">{realVersion(versionInfo.version) ? `Zonik v${versionInfo.version}` : 'Version not recorded'}{#if realVersion(versionInfo.commit) || /^[0-9a-f]{7,}$/.test(versionInfo.commit || '')} <span class="font-code">({versionInfo.commit})</span>{/if}</p>
+							<p class="text-sm text-[var(--text-secondary)]">{realVersion(versionInfo.version) ? `Zonik v${versionInfo.version}` : 'Version not recorded'}{#if realVersion(versionInfo.commit) || /^[0-9a-f]{7,}$/.test(versionInfo.commit || '')} <span class="font-code">({versionInfo.commit})</span>{/if}</p>
 						{/if}
 					</div>
 				</div>
@@ -1408,20 +1309,20 @@
 				{/if}
 
 				<!-- Quick links -->
-				<div class="flex gap-3 pt-2">
+				<div class="flex gap-3 pt-2 flex-wrap">
 					<a href="/pair"
-						class="flex items-center gap-2 px-3 py-2 rounded-lg bg-[var(--surface-container)] hover:bg-[var(--surface-container-high)] transition-colors text-sm text-[var(--text-secondary)]">
+						class="flex items-center gap-2 px-3 min-h-[44px] md:min-h-[36px] rounded-lg bg-[var(--surface-container)] hover:bg-[var(--surface-container-high)] transition-colors text-sm text-[var(--text-secondary)]">
 						<Tv class="w-4 h-4 text-[var(--color-primary)]" />
 						Pair a device
 					</a>
 					<a href="/app" target="_blank"
-						class="flex items-center gap-2 px-3 py-2 rounded-lg bg-[var(--surface-container)] hover:bg-[var(--surface-container-high)] transition-colors text-sm text-[var(--text-secondary)]">
+						class="flex items-center gap-2 px-3 min-h-[44px] md:min-h-[36px] rounded-lg bg-[var(--surface-container)] hover:bg-[var(--surface-container-high)] transition-colors text-sm text-[var(--text-secondary)]">
 						<Smartphone class="w-4 h-4 text-[var(--color-discover)]" />
 						Download the phone app
 					</a>
 				</div>
 			</div>
-		</Card>
+		</Section>
 		</div>
 		</div>
 	</div>

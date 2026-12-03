@@ -42,7 +42,7 @@
 			</span>
 		{/each}
 		<a href="/schedule{anchor ? `#${anchor}` : ''}"
-			class="inline-flex items-center gap-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline underline-offset-2 decoration-[var(--border-interactive)] rounded">
+			class="zbtn-hit inline-flex items-center gap-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline underline-offset-2 decoration-[var(--border-interactive)] rounded">
 			Edit schedule
 		</a>
 	</div>

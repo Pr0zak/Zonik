@@ -1,13 +1,15 @@
 <script>
 	import ScheduleLink from '../../components/ui/ScheduleLink.svelte';
-	import { onMount, onDestroy } from 'svelte';
+	import { onMount, onDestroy, untrack, tick } from 'svelte';
+	import { page } from '$app/state';
+	import { setParams } from '$lib/urlstate.js';
 	import { addToast, discoverTrackStatus } from '$lib/stores.js';
 	import { parseUTC, formatRelativeTime, jobTypeLabel } from '$lib/utils.js';
-	import { Download, TrendingUp, Users, Music, Check, X, Loader2, RefreshCw, ListMusic, Search, Clock, ArrowUp, ArrowDown, Sparkles, ThumbsUp, ThumbsDown, Info, ChevronDown, ChevronUp, Play, Pause, Disc3, HelpCircle, ExternalLink } from 'lucide-svelte';
+	import { Download, TrendingUp, Users, Music, Check, Loader2, RefreshCw, ListMusic, Search, Sparkles, ThumbsUp, ThumbsDown, ChevronDown, ChevronUp, Play, Pause, Disc3, HelpCircle, Library } from 'lucide-svelte';
 	import { api } from '$lib/api.js';
 	import { createScheduleHelpers } from '$lib/schedule.js';
 	import PageHeader from '../../components/ui/PageHeader.svelte';
-	import Card from '../../components/ui/Card.svelte';
+	import Section from '../../components/ui/Section.svelte';
 	import Button from '../../components/ui/Button.svelte';
 	import Badge from '../../components/ui/Badge.svelte';
 	import Skeleton from '../../components/ui/Skeleton.svelte';
@@ -21,7 +23,9 @@
 	// AbortController for in-flight fetches — cancelled on destroy
 	let _abortCtrl = new AbortController();
 
-	let activeTab = $state('foryou');
+	// View state lives in the URL (DESIGN.md rule 7): ?tab= is pushed so Back steps through the
+	// tabs; the per-tab filters (?src, ?missing, ?rsrc, ?rtype, ?q) replace the current entry.
+	const qparam = (name) => page.url.searchParams.get(name);
 
 	// Top Tracks state
 	let topTracks = $state([]);
@@ -42,8 +46,11 @@
 	// Remixes state
 	let remixes = $state([]);
 	let remixLoading = $state(false);
-	let remixSource = $state('popular');
-	let remixTypeFilter = $state('all');
+	const remixSources = [{ key: 'popular', label: 'Popular' }, { key: 'favorites', label: 'Favorites' }, { key: 'random', label: 'Random' }];
+	let remixSource = $derived(remixSources.some((s) => s.key === qparam('rsrc')) ? qparam('rsrc') : 'popular');
+	let remixTypeFilter = $derived(qparam('rtype') || 'all');
+	let remixLoadedFor = null;
+	let remixReq = 0;
 
 
 	// For You state
@@ -56,11 +63,33 @@
 	let recTotal = $state(0);
 	let recProfileComputedAt = $state(null);
 	let expandedScoreId = $state(null);
-	let recFilter = $state('all');
+	let recFilter = $derived(qparam('src') || 'all');
+	function setRecFilter(key) { setParams({ src: key === 'all' ? null : key }, { push: false }); }
 	let previewAudio = $state(null);
 	let previewKey = $state(null);
 	let recStats = $state(null);
 	let showBulkMenu = $state(false);
+	let bulkBtnWrap = $state(null);
+	let bulkMenuEl = $state(null);
+	// The Download menu: focus moves to its first item, arrows move inside it, Escape closes it and
+	// returns focus to the button.
+	async function toggleBulkMenu() {
+		showBulkMenu = !showBulkMenu;
+		if (showBulkMenu) { await tick(); bulkMenuEl?.querySelector('button')?.focus(); }
+	}
+	function closeBulkMenu(refocus = true) {
+		showBulkMenu = false;
+		if (refocus) bulkBtnWrap?.querySelector('button')?.focus();
+	}
+	function bulkMenuKey(e) {
+		if (e.key === 'Escape') { e.preventDefault(); closeBulkMenu(); return; }
+		if (e.key === 'Tab') { closeBulkMenu(false); return; }
+		if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+		e.preventDefault();
+		const items = [...bulkMenuEl.querySelectorAll('button')];
+		const i = items.indexOf(document.activeElement);
+		items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
+	}
 	let explainId = $state(null);
 	let explainData = $state(null);
 	let explainLoading = $state(false);
@@ -128,7 +157,9 @@
 	let searchResults = $state([]);
 	let searchLoading = $state(false);
 	let searchDone = $state(false);
-	let showOnlyMissing = $state(false);
+	let showOnlyMissing = $derived(qparam('missing') === '1');
+	let urlQuery = $derived(qparam('q') || '');
+	let searchedQuery = '';
 
 	// Sort state
 	let sortColumn = $state(null);
@@ -201,12 +232,25 @@
 			{ key: 'search', label: 'Search', icon: Search },
 		] },
 	];
+	const allTabs = ['foryou', ...sections.flatMap((sec) => sec.tabs.map((t) => t.key))];
+	let activeTab = $derived(allTabs.includes(qparam('tab')) ? qparam('tab') : 'foryou');
 	const sectionOf = (tab) => sections.find((sec) => sec.key === tab || sec.tabs.some((t) => t.key === tab))?.key || 'foryou';
 	let activeSection = $derived(sectionOf(activeTab));
 	let lastTab = { releases: 'newreleases', explore: 'top' };
 	function openSection(key) {
 		if (key === activeSection) return;
 		switchTab(key === 'foryou' ? 'foryou' : lastTab[key]);
+	}
+	// Arrow keys move along a row of switcher buttons (Home/End jump to the ends).
+	function arrowNav(e) {
+		const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
+		if (!keys.includes(e.key)) return;
+		const btns = [...e.currentTarget.querySelectorAll('button')];
+		const i = btns.indexOf(document.activeElement);
+		if (i < 0) return;
+		e.preventDefault();
+		const next = e.key === 'Home' ? 0 : e.key === 'End' ? btns.length - 1 : (i + (e.key === 'ArrowRight' ? 1 : -1) + btns.length) % btns.length;
+		btns[next].focus();
 	}
 
 	let newReleasesLoaded = $state(false);
@@ -289,27 +333,56 @@
 		return sorted;
 	}
 
-	function sortIndicator(column) {
-		if (sortColumn !== column) return '';
-		return sortDir === 'asc' ? '↑' : '↓';
+	// A tab change is a history entry; the effects below load what the tab shows, so Back and a
+	// reload land on the same view.
+	function switchTab(tab) {
+		setParams({ tab: tab === 'foryou' ? null : tab });
 	}
 
-	// Clear sort when switching tabs
-	function switchTab(tab) {
-		activeTab = tab;
-		const sec = sectionOf(tab);
-		if (sec !== 'foryou') lastTab[sec] = tab;
-		sortColumn = null;
-		sortDir = null;
-		if (tab === 'foryou' && !recommendations.length && !recLoading) loadRecommendations();
-		if (tab === 'newreleases') newReleasesLoaded = true;
-		if (tab === 'weeklyradar') weeklyRadarLoaded = true;
-		if (tab === 'top' && !topTracks.length && !topLoading) scanTopTracks();
-		if (tab === 'similar' && !similarTracks.length && !similarLoading) scanSimilarTracks();
-		if (tab === 'artists' && !similarArtists.length && !artistsLoading) scanSimilarArtists();
-		if (tab === 'remixes' && !remixes.length && !remixLoading) loadRemixes();
-		if (tab === 'playlists' && !discPlaylists.length && !discPlaylistsLoading) loadDiscoverPlaylists();
-	}
+	// The schedule config sets the chart and similar-track sizes, so those scans wait for it.
+	let schedReady = $state(false);
+
+	// Clear sort when the tab changes.
+	$effect(() => {
+		activeTab;
+		untrack(() => { sortColumn = null; sortDir = null; });
+	});
+
+	$effect(() => {
+		const tab = activeTab;
+		const ready = schedReady;
+		untrack(() => {
+			const sec = sectionOf(tab);
+			if (sec !== 'foryou') lastTab[sec] = tab;
+			if (tab === 'foryou' && !recommendations.length && !recLoading) loadRecommendations();
+			if (tab === 'newreleases') newReleasesLoaded = true;
+			if (tab === 'weeklyradar') weeklyRadarLoaded = true;
+			if (ready && tab === 'top' && !topTracks.length && !topLoading) scanTopTracks();
+			if (ready && tab === 'similar' && !similarTracks.length && !similarLoading) scanSimilarTracks();
+			if (tab === 'artists' && !similarArtists.length && !artistsLoading) scanSimilarArtists();
+		});
+	});
+
+	// Remixes reload when their source (?rsrc) changes, or the first time the tab opens.
+	$effect(() => {
+		const tab = activeTab;
+		const src = remixSource;
+		untrack(() => {
+			if (tab !== 'remixes') return;
+			if (remixLoadedFor !== src || (!remixes.length && !remixLoading)) loadRemixes();
+		});
+	});
+
+	// The Last.fm search follows ?q, so Back and a reload show the same results.
+	$effect(() => {
+		const tab = activeTab;
+		const q = urlQuery;
+		untrack(() => {
+			if (tab !== 'search' || !q || q === searchedQuery) return;
+			searchQuery = q;
+			runSearch(q);
+		});
+	});
 
 	let sortedTopTracks = $derived(sortTracks(topTracks));
 	let sortedSimilarTracks = $derived(sortTracks(similarTracks));
@@ -326,13 +399,20 @@
 		return counts;
 	});
 
-	async function discoverSearch() {
-		if (!searchQuery.trim()) return;
+	function discoverSearch() {
+		const q = searchQuery.trim();
+		if (!q) return;
+		if (q === urlQuery) runSearch(q);
+		else setParams({ q }, { push: false });
+	}
+
+	async function runSearch(q) {
+		searchedQuery = q;
 		searchLoading = true;
 		searchDone = false;
 		searchResults = [];
 		try {
-			const data = await fetch(`/api/discovery/search?q=${encodeURIComponent(searchQuery.trim())}&limit=50`).then(r => r.json());
+			const data = await fetch(`/api/discovery/search?q=${encodeURIComponent(q)}&limit=50`).then(r => r.json());
 			searchResults = data.tracks || [];
 			searchDone = true;
 			await syncDownloadStatuses(searchResults);
@@ -470,10 +550,17 @@
 		addToast(`Started downloading ${missing.length} remixes`, 'success');
 	}
 
+	function setRemixSource(key) {
+		setParams({ rsrc: key === 'popular' ? null : key, rtype: null }, { push: false });
+	}
+
 	async function loadRemixes() {
+		const req = ++remixReq;
+		remixLoadedFor = remixSource;
 		remixLoading = true;
 		try {
 			const data = await api.getRemixSuggestions({ source: remixSource, tracks_to_scan: 20, limit: 50 });
+			if (req !== remixReq) return;
 			remixes = data.remixes || [];
 			// Sync download statuses
 			for (const r of remixes) {
@@ -484,26 +571,10 @@
 		} catch (e) {
 			addToast(`Couldn't load remix suggestions: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
-			remixLoading = false;
+			if (req === remixReq) remixLoading = false;
 		}
 	}
 
-	const versionTypeColors = {
-		remix: 'bg-purple-500/20 text-purple-400',
-		dub: 'bg-blue-500/20 text-blue-400',
-		extended: 'bg-green-500/20 text-green-400',
-		live: 'bg-red-500/20 text-red-400',
-		acoustic: 'bg-amber-500/20 text-amber-400',
-		instrumental: 'bg-slate-500/20 text-slate-400',
-		edit: 'bg-cyan-500/20 text-cyan-400',
-		radio: 'bg-pink-500/20 text-pink-400',
-		club: 'bg-indigo-500/20 text-indigo-400',
-		vip: 'bg-orange-500/20 text-orange-400',
-		bootleg: 'bg-rose-500/20 text-rose-400',
-		mashup: 'bg-teal-500/20 text-teal-400',
-		rework: 'bg-violet-500/20 text-violet-400',
-		remaster: 'bg-emerald-500/20 text-emerald-400',
-	};
 
 	// --- Actions ---
 
@@ -794,15 +865,9 @@
 	}
 
 	function scoreColor(score) {
-		if (score >= 0.7) return 'text-green-400';
-		if (score >= 0.4) return 'text-yellow-400';
-		return 'text-red-400';
-	}
-
-	function scoreBg(score) {
-		if (score >= 0.7) return 'bg-green-500/20 border-green-500/30';
-		if (score >= 0.4) return 'bg-yellow-500/20 border-yellow-500/30';
-		return 'bg-red-500/20 border-red-500/30';
+		if (score >= 0.7) return 'sc-good';
+		if (score >= 0.4) return 'sc-warn';
+		return 'sc-crit';
 	}
 
 	onMount(async () => {
@@ -814,9 +879,8 @@
 			if (schedTasks.lastfm_top_tracks?.count) topLimit = schedTasks.lastfm_top_tracks.count;
 			if (schedTasks.discover_similar?.count) similarLimit = schedTasks.discover_similar.count;
 		} catch {}
-
-		// Load For You tab by default
-		loadRecommendations();
+		// The tab effect loads whatever the URL's tab shows (For you by default).
+		schedReady = true;
 	});
 
 	let _destroyed = false;
@@ -830,1017 +894,686 @@
 	});
 </script>
 
-<div class="max-w-6xl">
-	<PageHeader title="Discover" icon={Compass} color="var(--color-discover)" />
+{#snippet sortTh(col, label, cls = '')}
+	<th class="px-3 py-1 font-medium text-xs whitespace-nowrap {cls}"
+		aria-sort={sortColumn === col ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined}>
+		<button class="sortbtn {sortColumn === col ? 'on' : ''}" onclick={() => toggleSort(col)}>
+			{label}
+			{#if sortColumn === col}
+				{#if sortDir === 'asc'}<ChevronUp class="w-3.5 h-3.5" aria-hidden="true" />{:else}<ChevronDown class="w-3.5 h-3.5" aria-hidden="true" />{/if}
+			{/if}
+		</button>
+	</th>
+{/snippet}
+
+{#snippet previewCover(art, key)}
+	<button onclick={() => playPreview(art?.preview, key)} aria-label={previewKey === key ? 'Stop preview' : 'Play preview'}
+		class="cover pvbtn" disabled={!art?.preview}>
+		<Music class="w-4 h-4" aria-hidden="true" />
+		{#if art?.image}
+			<img src={art.image} alt="" onerror={(e) => { e.currentTarget.style.display = 'none'; }} />
+		{/if}
+		{#if art?.preview}
+			<span class="pv {previewKey === key ? 'on' : ''}" aria-hidden="true">
+				{#if previewKey === key}<Pause class="w-4 h-4" />{:else}<Play class="w-4 h-4" />{/if}
+			</span>
+		{/if}
+	</button>
+{/snippet}
+
+{#snippet statusCell(t, status)}
+	{#if t.in_library}
+		<Badge variant="success">In library</Badge>
+	{:else if status === 'completed'}
+		<Badge variant="success">Downloaded</Badge>
+	{:else if status === 'failed'}
+		<span class="inline-flex items-center gap-1">
+			<Badge variant="error">Failed</Badge>
+			<button onclick={() => downloadTrack(t)} class="txtbtn" aria-label="Retry download of {t.name}">Retry</button>
+		</span>
+	{:else if status === 'downloading' || status === 'queued'}
+		<span class="busy"><Loader2 class="w-3.5 h-3.5 animate-spin" aria-hidden="true" />{status === 'queued' ? 'Queued' : 'Downloading'}</span>
+	{:else}
+		<button onclick={() => downloadTrack(t)} class="ibtn dl" title="Download" aria-label="Download {t.name}">
+			<Download class="w-4 h-4" aria-hidden="true" />
+		</button>
+	{/if}
+{/snippet}
+
+{#snippet tableSkeleton(n = 8)}
+	<div class="space-y-1" aria-hidden="true">
+		{#each Array(n) as _}
+			<div class="py-2.5 flex items-center gap-3">
+				<Skeleton class="h-10 w-10 rounded-lg" />
+				<div class="flex-1 space-y-1.5">
+					<Skeleton class="h-4 w-40 max-w-full" />
+					<Skeleton class="h-3 w-28" />
+				</div>
+				<Skeleton class="h-5 w-16 rounded-full" />
+			</div>
+		{/each}
+	</div>
+{/snippet}
+
+<!-- Count, last check and the bulk action for a Last.fm track list (charts, similar, search). -->
+{#snippet listActions(tracks, lastScanned, isLoading, scanFn, scanLabel)}
+	<div class="dhead">
+		{#if tracks.length}
+			<p class="dline">
+				<b>{missingCount.toLocaleString()}</b> missing and <b>{inLibraryCount.toLocaleString()}</b> in your library, out of {tracks.length.toLocaleString()}{lastScanned ? `, checked ${formatAge(lastScanned)}` : ''}.
+			</p>
+		{/if}
+		<div class="dacts">
+			{#if scanFn}
+				<Button variant="default" size="sm" onclick={scanFn} loading={isLoading}>
+					<RefreshCw class="w-3.5 h-3.5" />
+					{scanLabel}
+				</Button>
+			{/if}
+			{#if missingCount > 0}
+				<Button variant="success" size="sm" onclick={downloadAllMissing} loading={bulkDownloading}>
+					<Download class="w-3.5 h-3.5" />
+					Download {missingCount}
+				</Button>
+			{/if}
+		</div>
+	</div>
+{/snippet}
+
+<div class="disc max-w-6xl">
+	<PageHeader title="Discover" />
 
 	<ScheduleLink tasks={['recommendation_refresh', 'lastfm_top_tracks', 'discover_similar', 'discover_artists', 'remix_discovery']} anchor="discover" class="mb-4" />
 
-	<!-- Sections, then the sub-tabs of the open section -->
-	<div class="inline-flex gap-1 mb-3 bg-[var(--surface-container-low)] p-1.5 rounded-xl ghost-border max-w-full" role="tablist" aria-label="Discover">
-		{#each sections as sec}
-			{@const Icon = sec.icon}
-			{@const isActive = activeSection === sec.key}
-			<button onclick={() => openSection(sec.key)} role="tab" aria-selected={isActive}
-				class="flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap
-					{isActive
-						? 'bg-[var(--color-discover)] text-[var(--on-fill)] shadow-sm'
-						: 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-container-high)]'}">
-				<Icon class="w-3.5 h-3.5" />
-				{sec.label}
-			</button>
-		{/each}
-	</div>
-	{#each sections as sec}
-		{#if sec.key === activeSection && sec.tabs.length}
-			<div class="flex flex-wrap gap-1 mb-4" role="tablist" aria-label={sec.label}>
-				{#each sec.tabs as tab}
-					{@const Icon = tab.icon}
-					{@const isActive = activeTab === tab.key}
-					<button onclick={() => switchTab(tab.key)} role="tab" aria-selected={isActive} title={tab.title || tab.label}
-						class="flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap
-							{isActive
-								? 'bg-[var(--surface-container-high)] text-[var(--text-primary)]'
-								: 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'}">
-						<Icon class="w-3.5 h-3.5" style={isActive ? 'color: var(--color-discover)' : ''} />
-						{tab.label}
-					</button>
-				{/each}
-			</div>
-		{/if}
-	{/each}
-
-	<!-- Search tab: search bar -->
-	{#if activeTab === 'search'}
-		<div class="flex gap-3 mb-4">
-			<div class="flex-1 relative">
-				<Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-disabled)]" />
-				<input type="text" placeholder="Search Last.fm for tracks or artists…" aria-label="Search Last.fm for tracks or artists" bind:value={searchQuery}
-					onkeydown={(e) => e.key === 'Enter' && discoverSearch()}
-					class="w-full bg-[var(--surface-base)] ghost-border rounded-lg pl-10 pr-4 py-2.5 text-sm text-[var(--text-body)]
-						placeholder-[var(--text-disabled)] focus:outline-none focus:ring-1 focus:border-[var(--color-discover)]/50 focus:ring-[var(--color-discover)]/20" />
-			</div>
-			<Button variant="primary" loading={searchLoading} disabled={!searchQuery.trim()} onclick={discoverSearch}>
-				<Search class="w-3.5 h-3.5" />
-				Search
-			</Button>
+	<!-- Where to look: three places, then the views of the open one. Plain buttons with
+	     aria-current (the view is in ?tab=, so Back steps back through them); arrow keys move along a row. -->
+	<nav aria-label="Discover" class="mb-4">
+		<!-- svelte-ignore a11y_no_static_element_interactions -->
+		<div class="dtabs" onkeydown={arrowNav}>
+			{#each sections as sec}
+				{@const Icon = sec.icon}
+				{@const isActive = activeSection === sec.key}
+				<button class="dtab" onclick={() => openSection(sec.key)} aria-current={isActive ? 'true' : undefined} aria-controls="discover-view">
+					<Icon class="w-4 h-4" aria-hidden="true" />
+					{sec.label}
+				</button>
+			{/each}
 		</div>
-	{/if}
-
-	<!-- Summary bar + actions -->
-	{#if activeTab === 'top' || activeTab === 'similar' || (activeTab === 'search' && searchResults.length)}
-		{@const tracks = currentTracks()}
-		{@const lastScanned = activeTab === 'top' ? topLastScanned : activeTab === 'similar' ? similarLastScanned : null}
-		{@const isLoading = activeTab === 'top' ? topLoading : activeTab === 'similar' ? similarLoading : searchLoading}
-		{@const scanFn = activeTab === 'top' ? scanTopTracks : activeTab === 'similar' ? scanSimilarTracks : null}
-
-		{#if tracks.length || isLoading}
-			<Card padding="p-4">
-				<div class="flex flex-wrap items-center gap-3">
-					<!-- Stats -->
-					<div class="flex items-center gap-4 flex-1 min-w-0">
-						{#if tracks.length}
-							<div class="flex items-center gap-1.5">
-								<span class="text-2xl font-bold text-[var(--text-primary)]">{missingCount}</span>
-								<span class="text-xs text-[var(--text-muted)]">missing</span>
-							</div>
-							<div class="flex items-center gap-1.5">
-								<span class="text-2xl font-bold text-green-400">{inLibraryCount}</span>
-								<span class="text-xs text-[var(--text-muted)]">in library</span>
-							</div>
-							<div class="text-xs text-[var(--text-muted)] font-mono hidden sm:block">
-								{tracks.length} total
-								{#if lastScanned}
-									, checked {formatAge(lastScanned)}
-								{/if}
-							</div>
-							{#if activeTab === 'search'}
-								<label class="flex items-center gap-1.5 text-xs text-[var(--text-muted)] cursor-pointer ml-2">
-									<input type="checkbox" bind:checked={showOnlyMissing} class="rounded cursor-pointer" />
-									Only missing
-								</label>
-							{/if}
-						{/if}
-					</div>
-
-					<!-- Actions -->
-					<div class="flex items-center gap-2">
-						{#if scanFn}
-							<Button variant="default" size="sm" onclick={scanFn} loading={isLoading}>
-								<Search class="w-3.5 h-3.5" />
-								{activeTab === 'top' ? 'Check the chart' : 'Find similar tracks'}
-							</Button>
-						{/if}
-						{#if missingCount > 0}
-							<Button variant="success" size="sm" onclick={downloadAllMissing} loading={bulkDownloading}>
-								<Download class="w-3.5 h-3.5" />
-								Download {missingCount}
-							</Button>
-						{/if}
-					</div>
+		{#each sections as sec}
+			{#if sec.key === activeSection && sec.tabs.length}
+				<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+				<div class="dsubs" role="group" aria-label="{sec.label} views" onkeydown={arrowNav}>
+					{#each sec.tabs as tab}
+						{@const Icon = tab.icon}
+						{@const isActive = activeTab === tab.key}
+						<button class="dsub" onclick={() => switchTab(tab.key)} aria-current={isActive ? 'true' : undefined} aria-controls="discover-view" title={tab.title || undefined}>
+							<Icon class="w-4 h-4" aria-hidden="true" />
+							{tab.label}
+						</button>
+					{/each}
 				</div>
-			</Card>
-		{/if}
-	{/if}
+			{/if}
+		{/each}
+	</nav>
 
-	<!-- Track lists -->
-	<div class="mt-4">
+	<div id="discover-view">
 		{#if activeTab === 'foryou'}
-			<!-- Taste Profile Summary -->
-			{#if tasteProfile}
-				<Card padding="p-4" class="mb-4">
-					<button onclick={() => profileExpanded = !profileExpanded} aria-expanded={profileExpanded}
-						class="w-full flex items-center justify-between">
-						<div class="flex items-center gap-3">
-							<div class="w-7 h-7 rounded-lg flex items-center justify-center bg-[var(--color-discover)]/15">
-								<Sparkles class="w-3.5 h-3.5 text-[var(--color-discover)]" />
-							</div>
-							<span class="text-sm font-semibold text-[var(--text-primary)]">Your taste profile</span>
-							{#if recProfileComputedAt}
-								<span class="text-xs text-[var(--text-muted)] font-mono">{formatAge(recProfileComputedAt)}</span>
-							{/if}
-						</div>
-						<div class="flex items-center gap-2">
-							<span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-xs font-mono bg-[var(--surface-container-high)] text-[var(--text-secondary)]">
-								{tasteProfile.track_count.toLocaleString()} tracks, {tasteProfile.favorite_count.toLocaleString()} favorites
-							</span>
-							{#if profileExpanded}
-								<ChevronUp class="w-4 h-4 text-[var(--text-muted)]" />
-							{:else}
-								<ChevronDown class="w-4 h-4 text-[var(--text-muted)]" />
-							{/if}
-						</div>
-					</button>
-					{#if profileExpanded}
-						<div class="mt-3 pt-3  grid grid-cols-1 md:grid-cols-3 gap-4">
-							<!-- Genres -->
-							<div>
-								<span class="text-xs text-[var(--text-muted)] font-medium">Top genres</span>
-								<div class="mt-2 space-y-1">
-									{#each Object.entries(tasteProfile.genre_distribution || {}).slice(0, 8) as [genre, pct]}
-										<div class="flex items-center gap-2">
-											<div class="flex-1 h-1.5 bg-[var(--surface-container-high)] rounded-full overflow-hidden">
-												<div class="h-full bg-[var(--color-discover)] rounded-full" style="width: {Math.round(pct * 100)}%"></div>
+			<div class="foryou">
+				<!-- Taste profile: what the recommendations are built from -->
+				{#if tasteProfile}
+					<Section source="lib" icon={Library} from="From your library" title="Your taste profile" class="fy-side"
+						aside={recProfileComputedAt ? `Built ${formatAge(recProfileComputedAt)}` : ''}>
+						<p class="dline">
+							Built from <b>{tasteProfile.track_count.toLocaleString()}</b> tracks and <b>{tasteProfile.favorite_count.toLocaleString()}</b> favorites.
+						</p>
+						<button onclick={() => profileExpanded = !profileExpanded} aria-expanded={profileExpanded} aria-controls="taste-detail" class="zlink w-full">
+							{profileExpanded ? 'Hide the details' : 'Show genres, artists and sound'}
+						</button>
+						{#if profileExpanded}
+							<div id="taste-detail" class="taste">
+								<div>
+									<h3 class="mini">Top genres</h3>
+									<div class="space-y-1.5">
+										{#each Object.entries(tasteProfile.genre_distribution || {}).slice(0, 8) as [genre, pct]}
+											<div class="flex items-center gap-2">
+												<span class="text-[13px] text-[var(--ink-2)] w-28 truncate">{genre}</span>
+												<div class="flex-1 h-1.5 bg-[var(--surface-2)] rounded-full overflow-hidden">
+													<div class="h-full rounded-full bar-src" style="width: {Math.round(pct * 100)}%"></div>
+												</div>
+												<span class="text-xs text-[var(--muted)] tabular-nums w-9 text-right">{Math.round(pct * 100)}%</span>
 											</div>
-											<span class="text-xs text-[var(--text-secondary)] w-24 truncate">{genre}</span>
-											<span class="text-xs text-[var(--text-muted)] font-mono w-8 text-right">{Math.round(pct * 100)}%</span>
-										</div>
-									{/each}
-								</div>
-							</div>
-							<!-- Top Artists -->
-							<div>
-								<span class="text-xs text-[var(--text-muted)] font-medium">Top artists</span>
-								<div class="mt-2 space-y-1">
-									{#each (tasteProfile.top_artists || []).slice(0, 8) as artist}
-										<div class="flex items-center justify-between">
-											<span class="text-xs text-[var(--text-secondary)] truncate">{artist.name}</span>
-											<span class="text-xs text-[var(--text-muted)] font-mono">{artist.plays} plays</span>
-										</div>
-									{/each}
-								</div>
-							</div>
-							<!-- Audio Stats -->
-							<div>
-								<span class="text-xs text-[var(--text-muted)] font-medium">Audio profile</span>
-								<div class="mt-2 space-y-2">
-									{#if tasteProfile.audio?.avg_bpm}
-										<div class="flex justify-between text-xs">
-											<span class="text-[var(--text-secondary)]">Average BPM</span>
-											<span class="text-[var(--text-primary)] font-mono">{tasteProfile.audio.avg_bpm}{tasteProfile.audio.bpm_std ? ` ±${tasteProfile.audio.bpm_std}` : ''}</span>
-										</div>
-									{/if}
-									{#if tasteProfile.audio?.avg_energy != null}
-										<div class="flex justify-between text-xs">
-											<span class="text-[var(--text-secondary)]">Average energy</span>
-											<span class="text-[var(--text-primary)] font-mono">{(tasteProfile.audio.avg_energy * 100).toFixed(0)}%</span>
-										</div>
-									{/if}
-									{#if tasteProfile.audio?.avg_danceability != null}
-										<div class="flex justify-between text-xs">
-											<span class="text-[var(--text-secondary)]">Average danceability</span>
-											<span class="text-[var(--text-primary)] font-mono">{(tasteProfile.audio.avg_danceability * 100).toFixed(0)}%</span>
-										</div>
-									{/if}
-									<div class="flex justify-between text-xs">
-										<span class="text-[var(--text-secondary)]">Analyzed</span>
-										<span class="text-[var(--text-primary)] font-mono">{tasteProfile.analyzed_count} tracks</span>
+										{/each}
 									</div>
-									{#if tasteProfile.has_clap_centroid}
-										<div class="flex items-center gap-1 text-xs text-green-400">
-											<Check class="w-3 h-3" /> Sound-alike matching on (uses how your favorites sound)
+								</div>
+								<div>
+									<h3 class="mini">Top artists</h3>
+									<div class="space-y-1">
+										{#each (tasteProfile.top_artists || []).slice(0, 8) as artist}
+											<div class="flex items-center justify-between gap-2">
+												<span class="text-[13px] text-[var(--ink-2)] truncate">{artist.name}</span>
+												<span class="text-xs text-[var(--muted)] tabular-nums whitespace-nowrap">{artist.plays} plays</span>
+											</div>
+										{/each}
+									</div>
+								</div>
+								<div>
+									<h3 class="mini">Sound</h3>
+									<div class="space-y-1.5 text-[13px]">
+										{#if tasteProfile.audio?.avg_bpm}
+											<div class="flex justify-between"><span class="text-[var(--ink-2)]">Average BPM</span><span class="text-[var(--ink)] tabular-nums">{tasteProfile.audio.avg_bpm}{tasteProfile.audio.bpm_std ? ` ±${tasteProfile.audio.bpm_std}` : ''}</span></div>
+										{/if}
+										{#if tasteProfile.audio?.avg_energy != null}
+											<div class="flex justify-between"><span class="text-[var(--ink-2)]">Average energy</span><span class="text-[var(--ink)] tabular-nums">{(tasteProfile.audio.avg_energy * 100).toFixed(0)}%</span></div>
+										{/if}
+										{#if tasteProfile.audio?.avg_danceability != null}
+											<div class="flex justify-between"><span class="text-[var(--ink-2)]">Average danceability</span><span class="text-[var(--ink)] tabular-nums">{(tasteProfile.audio.avg_danceability * 100).toFixed(0)}%</span></div>
+										{/if}
+										<div class="flex justify-between"><span class="text-[var(--ink-2)]">Analyzed</span><span class="text-[var(--ink)] tabular-nums">{tasteProfile.analyzed_count} tracks</span></div>
+										{#if tasteProfile.has_clap_centroid}
+											<p class="flex items-start gap-1.5 text-[var(--good)]">
+												<Check class="w-3.5 h-3.5 mt-0.5 shrink-0" aria-hidden="true" /> Sound-alike matching on (uses how your favorites sound)
+											</p>
+										{/if}
+									</div>
+								</div>
+							</div>
+						{/if}
+					</Section>
+				{/if}
+
+				<!-- Recommendations -->
+				<Section source="fm" icon={Sparkles} from="From Last.fm and your taste" title="For you" class="fy-main"
+					aside={recTotal > 0 ? `${recTotal.toLocaleString()} to review` : ''}>
+					<div class="dhead">
+						{#if (recommendations.length && recommendations[0].created_at) || (recStats && recStats.total > 0)}
+							<p class="dline">
+								{#if recommendations.length && recommendations[0].created_at}Updated {formatRelativeTime(recommendations[0].created_at)}.{/if}
+								{#if recStats && recStats.total > 0}
+									<b>{recStats.total}</b> recommended so far: {recStats.downloaded} downloaded, {recStats.thumbs_up} liked{recStats.thumbs_down > 0 ? `, ${recStats.thumbs_down} not for you` : ''}.
+								{/if}
+							</p>
+						{/if}
+						<div class="dacts">
+							<!-- With nothing to show, the empty state below carries this button. -->
+							{#if recommendations.length || recLoading}
+								<Button variant="primary" size="sm" onclick={refreshRecs} loading={recRefreshing}
+									title="Refresh recommendations (rule-based scoring)">
+									<RefreshCw class="w-3.5 h-3.5" />
+									Refresh recommendations
+								</Button>
+							{/if}
+							{#if tasteProfile?.has_claude_key}
+								<Button variant="default" size="sm" onclick={refreshRecsAI} loading={aiRefreshing}
+									title="Ask Claude to re-rank the top 50 and suggest more (about $0.01-0.03)">
+									<Sparkles class="w-3.5 h-3.5" />
+									Re-rank with Claude
+								</Button>
+							{/if}
+							{#if recommendations.length}
+								<div class="relative" bind:this={bulkBtnWrap}>
+									<Button variant="default" size="sm" onclick={toggleBulkMenu} loading={bulkDownloading} aria-expanded={showBulkMenu} aria-haspopup="menu" aria-controls="bulk-menu">
+										<Download class="w-3.5 h-3.5" />
+										Download
+										<ChevronDown class="w-3 h-3" />
+									</Button>
+									{#if showBulkMenu}
+										<!-- svelte-ignore a11y_click_events_have_key_events -->
+										<!-- svelte-ignore a11y_no_static_element_interactions -->
+										<div class="fixed inset-0 z-40" onclick={() => closeBulkMenu(false)}></div>
+										<!-- svelte-ignore a11y_interactive_supports_focus -->
+										<div id="bulk-menu" role="menu" aria-label="Download recommendations" tabindex="-1" bind:this={bulkMenuEl} onkeydown={bulkMenuKey}
+											class="bulkmenu">
+											<button role="menuitem" onclick={() => bulkDownloadRecs('top', 10)}>Top 10</button>
+											<button role="menuitem" onclick={() => bulkDownloadRecs('top', 20)}>Top 20</button>
+											<button role="menuitem" onclick={() => bulkDownloadRecs('above_score', 0, 0.7)}>Score above 70%</button>
+											<button role="menuitem" onclick={() => bulkDownloadRecs('above_score', 0, 0.5)}>Score above 50%</button>
 										</div>
 									{/if}
 								</div>
-							</div>
+							{/if}
+						</div>
+					</div>
+
+					<!-- Source filter (?src=) -->
+					{#if recommendations.length}
+						<div class="chips" role="group" aria-label="Show recommendations from">
+							{#each sourceFilters as sf}
+								{@const count = sourceFilterCount(sf.key)}
+								{#if count > 0 || sf.key === 'all'}
+									<button class="chip" onclick={() => setRecFilter(sf.key)} aria-pressed={recFilter === sf.key}>
+										{sf.label}
+										<span class="n">{count}</span>
+									</button>
+								{/if}
+							{/each}
 						</div>
 					{/if}
-				</Card>
-			{/if}
 
-			<!-- Actions bar -->
-			<Card padding="p-4" class="mb-4">
-				<div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-					<div class="flex items-center gap-4">
-						<span class="text-2xl font-bold text-[var(--text-primary)] font-mono">{recTotal}</span>
-						<div class="flex flex-col">
-							<span class="text-xs text-[var(--text-muted)]">recommendations</span>
-							{#if recommendations.length && recommendations[0].created_at}
-								<span class="text-xs text-[var(--text-disabled)]">Updated {formatRelativeTime(recommendations[0].created_at)}</span>
-							{/if}
-						</div>
-					</div>
-					<div class="flex items-center gap-2 flex-wrap">
-						<Button variant="primary" size="sm" onclick={refreshRecs} loading={recRefreshing}
-							title="Refresh recommendations (rule-based scoring)">
-							<RefreshCw class="w-3.5 h-3.5" />
-							Refresh recommendations
-						</Button>
-						{#if tasteProfile?.has_claude_key}
-							<Button variant="default" size="sm" onclick={refreshRecsAI} loading={aiRefreshing}
-								title="Ask Claude to re-rank the top 50 and suggest more (about $0.01-0.03)">
-								<Sparkles class="w-3.5 h-3.5" />
-								Re-rank with Claude
-							</Button>
-						{/if}
-						{#if recommendations.length}
-							<div class="relative">
-								<Button variant="default" size="sm" onclick={() => showBulkMenu = !showBulkMenu} loading={bulkDownloading} aria-expanded={showBulkMenu} aria-haspopup="menu">
-									<Download class="w-3.5 h-3.5" />
-									Download
-									<ChevronDown class="w-3 h-3" />
-								</Button>
-								{#if showBulkMenu}
-									<!-- svelte-ignore a11y_click_events_have_key_events -->
-									<!-- svelte-ignore a11y_no_static_element_interactions -->
-									<div class="fixed inset-0 z-40" onclick={() => showBulkMenu = false}></div>
-									<div class="absolute right-0 top-full mt-1 w-48 bg-[var(--surface-base)] ghost-border rounded-lg shadow-xl z-50 overflow-hidden">
-										<button onclick={() => bulkDownloadRecs('top', 10)}
-											class="w-full text-left px-3 py-2 text-sm hover:bg-[var(--surface-container-high)] text-[var(--text-body)]">Top 10</button>
-										<button onclick={() => bulkDownloadRecs('top', 20)}
-											class="w-full text-left px-3 py-2 text-sm hover:bg-[var(--surface-container-high)] text-[var(--text-body)]">Top 20</button>
-										<button onclick={() => bulkDownloadRecs('above_score', 0, 0.7)}
-											class="w-full text-left px-3 py-2 text-sm hover:bg-[var(--surface-container-high)] text-[var(--text-body)] ">Score above 70%</button>
-										<button onclick={() => bulkDownloadRecs('above_score', 0, 0.5)}
-											class="w-full text-left px-3 py-2 text-sm hover:bg-[var(--surface-container-high)] text-[var(--text-body)]">Score above 50%</button>
-									</div>
-								{/if}
-							</div>
-						{/if}
-					</div>
-				</div>
-				<!-- Stats bar -->
-				{#if recStats && recStats.total > 0}
-					<div class="flex items-center gap-3 text-xs flex-wrap mb-3">
-						<span class="text-[var(--text-muted)]">{recStats.total} recommended,</span>
-						<span class="text-[var(--color-downloads)]">{recStats.downloaded} downloaded,</span>
-						<span class="text-green-400">{recStats.thumbs_up} liked{recStats.thumbs_down > 0 ? ',' : ''}</span>
-						{#if recStats.thumbs_down > 0}
-							<span class="text-red-400">{recStats.thumbs_down} disliked</span>
-						{/if}
-					</div>
-				{/if}
-				<!-- Source filter pills -->
-				{#if recommendations.length}
-					<div class="flex gap-1.5 flex-wrap">
-						{#each sourceFilters as sf}
-							{@const count = sourceFilterCount(sf.key)}
-							{#if count > 0 || sf.key === 'all'}
-								<button onclick={() => recFilter = sf.key} aria-pressed={recFilter === sf.key}
-									class="px-3 py-1 rounded-lg text-xs font-medium transition-colors
-										{recFilter === sf.key
-											? 'bg-[var(--color-discover)] text-[var(--on-fill)] shadow-sm'
-											: 'bg-[var(--surface-container-high)] text-[var(--text-secondary)] hover:text-white hover:bg-[var(--surface-container-highest)]'}">
-									{sf.label}
-									<span class="ml-1 font-mono opacity-75">{count}</span>
-								</button>
-							{/if}
-						{/each}
-					</div>
-				{/if}
-			</Card>
-
-			<!-- Recommendation list -->
-			{#if recLoading && !recommendations.length}
-				<Card padding="p-0">
-					<div class="space-y-0.5">
-						{#each Array(8) as _}
-							<div class="px-4 py-4 flex items-center gap-4">
-								<Skeleton class="h-10 w-10 rounded" />
-								<Skeleton class="h-8 w-12 rounded" />
-								<div class="flex-1 space-y-1.5">
-									<Skeleton class="h-4 w-40" />
-									<Skeleton class="h-3 w-28" />
-								</div>
-								<Skeleton class="h-5 w-16 rounded-full" />
-							</div>
-						{/each}
-					</div>
-				</Card>
-			{:else if filteredRecs.length}
-				<Card padding="p-0">
-					<div class="divide-y divide-white/[0.03]">
-						{#each filteredRecs as rec}
-							{@const recKey = `${rec.artist}::${rec.track}`.toLowerCase()}
-							{@const dlStatus = trackStatus[recKey] || null}
-							<div class="px-4 py-3 flex items-center gap-3 hover:bg-[var(--surface-container-high)] transition-colors
-								{rec.status === 'downloaded' ? 'bg-green-500/5' : ''}
-								{rec.feedback === 'thumbs_up' ? 'bg-green-500/5' : ''}">
-								<!-- Cover art -->
-								<div class="flex-shrink-0 w-10 h-10 rounded-lg overflow-hidden bg-[var(--surface-container-high)] relative group ghost-border">
-									<div class="w-full h-full flex items-center justify-center"
-										style="background: radial-gradient(circle at 30% 30%, #2d2338, #141317 75%);">
-										<Music class="w-4 h-4 text-[var(--color-discover)]/60" />
-									</div>
-									{#if rec.image_url}
-										<img src={rec.image_url} alt="" class="absolute inset-0 w-full h-full object-cover" loading="lazy"
-											onerror={(e) => { e.currentTarget.style.display = 'none'; }} />
-									{/if}
-									{#if rec.preview_url}
-										<button aria-label={previewKey === rec.id ? 'Stop preview' : 'Play preview'} onclick={() => togglePreview(rec)}
-											class="absolute inset-0 flex items-center justify-center bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity">
-											{#if previewKey === rec.id}
-												<Pause class="w-4 h-4 text-white" />
-											{:else}
-												<Play class="w-4 h-4 text-white" />
-											{/if}
-										</button>
-									{/if}
-								</div>
-
-								<!-- Score badge (clickable for breakdown). On phones it moves inline beside the
-								     title so the track info keeps its width. -->
-								<div class="hidden sm:block flex-shrink-0 w-14 text-center">
-									<button onclick={() => expandedScoreId = expandedScoreId === rec.id ? null : rec.id}
-										class="inline-flex items-center justify-center px-2 py-1 rounded-md text-xs font-mono font-bold border cursor-pointer hover:opacity-80 transition-opacity {scoreBg(rec.score)} {scoreColor(rec.score)}"
-										title="Match score out of 100; select for the breakdown" aria-label="Match score {Math.round(rec.score * 100)} out of 100, show the breakdown" aria-expanded={expandedScoreId === rec.id}>
-										{Math.round(rec.score * 100)}%
-									</button>
-								</div>
-
-								<!-- Track info -->
-								<div class="flex-1 min-w-0">
-									<div class="flex items-center gap-2 min-w-0">
-										<span class="font-medium text-sm text-[var(--text-primary)] truncate">{rec.track}</span>
-										<span class="hidden sm:inline text-[11px] text-[var(--text-secondary)] px-2 py-0.5 rounded-full bg-[var(--surface-container-high)] whitespace-nowrap">{sourceLabel(rec.source)}</span>
-									</div>
-									<div class="flex items-center gap-2 mt-0.5 min-w-0">
-										<span class="text-xs text-[var(--text-secondary)] truncate">{rec.artist}</span>
-										{#if rec.lastfm_listeners}
-											<span class="hidden sm:inline text-xs text-[var(--text-muted)] font-mono whitespace-nowrap">{rec.lastfm_listeners.toLocaleString()} listeners</span>
+					{#if recLoading && !recommendations.length}
+						{@render tableSkeleton(8)}
+					{:else if filteredRecs.length}
+						<div class="reclist">
+							{#each filteredRecs as rec (rec.id)}
+								{@const recKey = `${rec.artist}::${rec.track}`.toLowerCase()}
+								{@const dlStatus = trackStatus[recKey] || null}
+								<div class="zrow rec {rec.status === 'downloaded' || rec.feedback === 'thumbs_up' ? 'done' : ''}">
+									<!-- Cover; the preview control shows on touch screens, on hover and on keyboard focus. -->
+									<div class="cover big">
+										<Music class="w-4 h-4" aria-hidden="true" />
+										{#if rec.image_url}
+											<img src={rec.image_url} alt="" loading="lazy" onerror={(e) => { e.currentTarget.style.display = 'none'; }} />
+										{/if}
+										{#if rec.preview_url}
+											<button aria-label={previewKey === rec.id ? `Stop preview of ${rec.track}` : `Play preview of ${rec.track}`} onclick={() => togglePreview(rec)}
+												class="pv pvfill {previewKey === rec.id ? 'on' : ''}">
+												{#if previewKey === rec.id}<Pause class="w-4 h-4" />{:else}<Play class="w-4 h-4" />{/if}
+											</button>
 										{/if}
 									</div>
-									<!-- Phones: score and source share one compact line under the artist. -->
-									<div class="sm:hidden flex items-center gap-2 mt-1 text-xs">
+
+									<!-- Score (desktop column) -->
+									<div class="hidden sm:block flex-shrink-0 w-14 text-center">
 										<button onclick={() => expandedScoreId = expandedScoreId === rec.id ? null : rec.id}
-											class="px-1.5 rounded font-mono font-bold border {scoreBg(rec.score)} {scoreColor(rec.score)}"
-											title="Match score out of 100" aria-label="Match score {Math.round(rec.score * 100)} out of 100, show the breakdown" aria-expanded={expandedScoreId === rec.id}>{Math.round(rec.score * 100)}%</button>
-										<span class="text-[var(--text-muted)] truncate">{sourceLabel(rec.source)}</span>
+											class="score {scoreColor(rec.score)}"
+											title="Match score out of 100; select for the breakdown" aria-label="Match score {Math.round(rec.score * 100)} out of 100, show the breakdown" aria-expanded={expandedScoreId === rec.id}>
+											{Math.round(rec.score * 100)}%
+										</button>
 									</div>
-									{#if rec.explanation}
-										<p class="text-xs text-[var(--text-muted)] mt-0.5 truncate">{rec.explanation}</p>
-									{/if}
-									<!-- Score breakdown (expandable) -->
-									{#if expandedScoreId === rec.id && rec.score_breakdown}
-										<div class="mt-2 pt-2  space-y-1">
-											{#each Object.entries(rec.score_breakdown) as [signal, value]}
-												<div class="flex items-center gap-2">
-													<span class="text-xs text-[var(--text-muted)] w-28 truncate capitalize">{signal.replace(/_/g, ' ')}</span>
-													<div class="flex-1 h-1.5 bg-[var(--surface-container-high)] rounded-full overflow-hidden max-w-[100px]">
-														<div class="h-full rounded-full transition-all {value > 0.6 ? 'bg-green-500' : value > 0.3 ? 'bg-yellow-500' : 'bg-red-500'}"
-															style="width: {Math.round(Math.min(1, value) * 100)}%"></div>
-													</div>
-													<span class="text-xs text-[var(--text-muted)] font-mono w-8 text-right">{typeof value === 'number' ? (value * 100).toFixed(0) : value}</span>
-												</div>
-											{/each}
-										</div>
-									{/if}
-								</div>
 
-								<!-- Actions -->
-								<div class="flex items-center gap-1 sm:gap-1.5 flex-shrink-0">
-									{#if rec.status === 'downloaded' || dlStatus === 'completed'}
-										<span class="text-xs text-green-400 flex items-center gap-1 px-2 py-1 rounded-md bg-green-500/10">
-											<Check class="w-3.5 h-3.5" /> <span class="hidden sm:inline">Downloaded</span>
-										</span>
-									{:else if dlStatus === 'downloading' || dlStatus === 'queued'}
-										<span class="text-xs text-blue-400 flex items-center gap-1 px-2 py-1 rounded-md bg-blue-500/10">
-											<Loader2 class="w-3.5 h-3.5 animate-spin" />
-											<span class="hidden sm:inline">{dlStatus === 'queued' ? 'Queued' : 'Downloading'}</span>
-										</span>
-									{:else if dlStatus === 'failed'}
-										<button onclick={() => downloadRec(rec)} class="text-xs text-red-400 hover:text-red-300 underline px-2 py-1" aria-label="Retry download of {rec.track}">Retry</button>
-									{:else}
-										<button onclick={() => downloadRec(rec)}
-											class="px-2.5 py-1.5 flex items-center gap-1.5 rounded-lg bg-[var(--surface-container-high)] hover:bg-emerald-500/20 text-[var(--text-secondary)] hover:text-emerald-400 text-xs font-medium transition-colors"
-											title="Download track" aria-label="Download {rec.track}">
-											<Download class="w-3.5 h-3.5" />
-											<span class="hidden md:inline">Download</span>
-										</button>
-									{/if}
-
-									<button onclick={() => explainRec(rec)}
-										class="hidden sm:inline-flex p-1.5 rounded-lg hover:bg-amber-500/20 text-[var(--text-muted)] hover:text-amber-400 transition-colors"
-										title="Why this?" aria-label="Why was {rec.track} recommended?">
-										<HelpCircle class="w-4 h-4" />
-									</button>
-									{#if rec.feedback === 'thumbs_up'}
-										<span class="p-1.5 text-green-400"><ThumbsUp class="w-4 h-4" /></span>
-									{:else if rec.feedback !== 'thumbs_down'}
-										<button onclick={() => recFeedback(rec, 'thumbs_up')}
-											class="p-1.5 rounded-lg hover:bg-green-500/20 text-[var(--text-muted)] hover:text-green-400 transition-colors"
-											title="Like" aria-label="Like {rec.track}">
-											<ThumbsUp class="w-4 h-4" />
-										</button>
-										<button onclick={() => recFeedback(rec, 'thumbs_down')}
-											class="p-1.5 rounded-lg hover:bg-red-500/20 text-[var(--text-muted)] hover:text-red-400 transition-colors"
-											title="Not for me" aria-label="Not for me: {rec.track}">
-											<ThumbsDown class="w-4 h-4" />
-										</button>
-									{/if}
-								</div>
-							</div>
-							{#if explainId === rec.id}
-								<div class="px-4 pb-3 animate-fade-slide-in">
-									{#if explainLoading}
-										<div class="flex items-center gap-2 text-xs text-[var(--text-muted)]">
-											<Loader2 class="w-3 h-3 animate-spin" /> Working out why…
+									<!-- Track info -->
+									<div class="flex-1 min-w-0">
+										<div class="flex items-baseline gap-2 min-w-0">
+											<span class="rt truncate">{rec.track}</span>
+											<span class="hidden sm:inline text-xs font-semibold zsrc-ink whitespace-nowrap">{sourceLabel(rec.source)}</span>
 										</div>
-									{:else if explainData?.error}
-										<p class="text-xs text-red-400">{explainData.error}</p>
-									{:else if explainData}
-										<div class="bg-[var(--surface-container)] rounded-lg p-3 text-sm">
-											<p class="text-[var(--text-body)] mb-2">{explainData.explanation}</p>
-											{#if explainData.factors?.length}
-												<ul class="space-y-0.5">
-													{#each explainData.factors as factor}
-														<li class="text-xs text-[var(--text-muted)] flex items-start gap-1.5">
-															<Sparkles class="w-3 h-3 text-amber-400 mt-0.5 shrink-0" />
-															{factor}
-														</li>
-													{/each}
-												</ul>
+										<div class="flex items-center gap-2 min-w-0">
+											<span class="rs truncate">{rec.artist}</span>
+											{#if rec.lastfm_listeners}
+												<span class="hidden sm:inline text-xs text-[var(--muted)] tabular-nums whitespace-nowrap">{rec.lastfm_listeners.toLocaleString()} listeners</span>
 											{/if}
 										</div>
-									{/if}
-								</div>
-							{/if}
-						{/each}
-					</div>
-				</Card>
-			{:else if recommendations.length && !filteredRecs.length}
-				<Card>
-					<EmptyState title="No matching recommendations" description="No recommendations match this source.">
-						{#snippet action()}<Button variant="secondary" size="sm" onclick={() => recFilter = 'all'}>Show all sources</Button>{/snippet}
-					</EmptyState>
-				</Card>
-			{:else}
-				<Card>
-					<EmptyState title="No recommendations yet" description="Refreshing builds your taste profile and finds recommendations from Last.fm.">
-						{#snippet action()}
-							<Button variant="primary" size="sm" onclick={refreshRecs} loading={recRefreshing}>
-								<RefreshCw class="w-3.5 h-3.5" />
-								Refresh recommendations
-							</Button>
-						{/snippet}
-					</EmptyState>
-				</Card>
-			{/if}
-
-		{:else if activeTab === 'top'}
-			{#if topLoading && !topTracks.length}
-				<Card padding="p-0">
-					<div class="space-y-0.5">
-						{#each Array(10) as _}
-							<div class="px-4 py-3 flex items-center gap-4">
-								<Skeleton class="h-4 w-8" />
-								<Skeleton class="h-4 w-40" />
-								<Skeleton class="h-4 w-28" />
-								<Skeleton class="h-5 w-16 rounded-full" />
-							</div>
-						{/each}
-					</div>
-				</Card>
-			{:else if topTracks.length}
-				<Card padding="p-0">
-					<DataTable
-						columns={[]}
-						rows={sortedTopTracks}
-						rowKey={(t) => `${t.artist}::${t.name}`.toLowerCase()}
-						rowClass={(t) => {
-							const s = getStatus(t);
-							if (s === 'completed') return 'bg-green-500/5';
-							if (s === 'failed') return 'bg-red-500/5';
-							return '';
-						}}>
-						{#snippet header()}
-							<th class="px-4 py-3 w-8 font-medium text-xs text-[var(--text-muted)]">#</th>
-							<th class="px-4 py-3 font-medium text-xs whitespace-nowrap cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'name' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
-								onclick={() => toggleSort('name')}>
-								Track {sortIndicator('name')}
-							</th>
-							<th class="px-4 py-3 font-medium text-xs whitespace-nowrap cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors hidden sm:table-cell {sortColumn === 'artist' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
-								onclick={() => toggleSort('artist')}>
-								Artist {sortIndicator('artist')}
-							</th>
-							<th class="px-4 py-3 font-medium text-xs hidden md:table-cell cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'listeners' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
-								onclick={() => toggleSort('listeners')}>
-								Listeners {sortIndicator('listeners')}
-							</th>
-							<th class="px-4 py-3 font-medium text-xs text-right cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'status' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
-								onclick={() => toggleSort('status')}>
-								Status {sortIndicator('status')}
-							</th>
-						{/snippet}
-						{#snippet row(t, i)}
-							{@const status = getStatus(t)}
-							{@const art = getArtwork(t.artist, t.name)}
-							{@const tKey = `${t.artist}::${t.name}`.toLowerCase()}
-							<td class="px-4 py-3 text-[var(--text-muted)] font-mono text-xs">{i + 1}</td>
-							<td class="px-4 py-3">
-								<div class="flex items-center gap-3">
-									<button onclick={() => playPreview(art?.preview, tKey)} aria-label={previewKey === tKey ? 'Stop preview' : 'Play preview'}
-										class="relative w-8 h-8 rounded overflow-hidden flex-shrink-0 group" disabled={!art?.preview}>
-										<div class="w-full h-full bg-[var(--surface-container)] flex items-center justify-center">
-											<Music class="w-3.5 h-3.5 text-[var(--text-disabled)]" />
+										<!-- Phones: score, source and "Why?" share one line under the artist. -->
+										<div class="sm:hidden flex items-center gap-3 mt-1 text-xs min-w-0">
+											<button onclick={() => expandedScoreId = expandedScoreId === rec.id ? null : rec.id}
+												class="score sm-score zbtn-hit {scoreColor(rec.score)}"
+												aria-label="Match score {Math.round(rec.score * 100)} out of 100, show the breakdown" aria-expanded={expandedScoreId === rec.id}>{Math.round(rec.score * 100)}%</button>
+											<span class="zsrc-ink font-semibold truncate">{sourceLabel(rec.source)}</span>
 										</div>
-										{#if art?.image}
-											<img src={art.image} alt="" class="absolute inset-0 w-full h-full object-cover"
-												onerror={(e) => { e.currentTarget.style.display = 'none'; }} />
+										{#if rec.explanation}
+											<p class="text-xs text-[var(--muted)] mt-0.5 truncate">{rec.explanation}</p>
 										{/if}
-										{#if art?.preview}
-											<div class="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity {previewKey === tKey ? 'opacity-100' : ''}">
-												{#if previewKey === tKey}
-													<Pause class="w-3.5 h-3.5 text-white" />
-												{:else}
-													<Play class="w-3.5 h-3.5 text-white" />
+										{#if expandedScoreId === rec.id && rec.score_breakdown}
+											<div class="mt-2 space-y-1">
+												{#each Object.entries(rec.score_breakdown) as [signal, value]}
+													<div class="flex items-center gap-2">
+														<span class="text-xs text-[var(--muted)] w-28 truncate first-letter:uppercase">{signal.replace(/_/g, ' ')}</span>
+														<div class="flex-1 h-1.5 bg-[var(--surface-2)] rounded-full overflow-hidden max-w-[100px]">
+															<div class="h-full rounded-full {value > 0.6 ? 'bg-[var(--good)]' : value > 0.3 ? 'bg-[var(--warn-ink)]' : 'bg-[var(--crit)]'}"
+																style="width: {Math.round(Math.min(1, value) * 100)}%"></div>
+														</div>
+														<span class="text-xs text-[var(--muted)] tabular-nums w-8 text-right">{typeof value === 'number' ? (value * 100).toFixed(0) : value}</span>
+													</div>
+												{/each}
+											</div>
+										{/if}
+									</div>
+
+									<!-- Actions -->
+									<div class="racts flex items-center gap-0.5 sm:gap-1 flex-shrink-0">
+										{#if rec.status === 'downloaded' || dlStatus === 'completed'}
+											<span class="state good"><Check class="w-4 h-4" aria-hidden="true" /><span class="hidden sm:inline">Downloaded</span><span class="sr-only sm:hidden">Downloaded</span></span>
+										{:else if dlStatus === 'downloading' || dlStatus === 'queued'}
+											<span class="state busy"><Loader2 class="w-4 h-4 animate-spin" aria-hidden="true" /><span class="hidden sm:inline">{dlStatus === 'queued' ? 'Queued' : 'Downloading'}</span><span class="sr-only sm:hidden">{dlStatus === 'queued' ? 'Queued' : 'Downloading'}</span></span>
+										{:else if dlStatus === 'failed'}
+											<button onclick={() => downloadRec(rec)} class="txtbtn crit" aria-label="Retry download of {rec.track}">Retry</button>
+										{:else}
+											<button onclick={() => downloadRec(rec)} class="ibtn dl wide" title="Download track" aria-label="Download {rec.track}">
+												<Download class="w-4 h-4" aria-hidden="true" />
+												<span class="hidden md:inline">Download</span>
+											</button>
+										{/if}
+										<button onclick={() => explainRec(rec)} class="ibtn" title="Why this?"
+											aria-expanded={explainId === rec.id} aria-label="Why was {rec.track} recommended?">
+											<HelpCircle class="w-4 h-4" aria-hidden="true" />
+										</button>
+										{#if rec.feedback === 'thumbs_up'}
+											<span class="ibtn text-[var(--good)]" role="img" aria-label="Liked"><ThumbsUp class="w-4 h-4" aria-hidden="true" /></span>
+										{:else if rec.feedback !== 'thumbs_down'}
+											<button onclick={() => recFeedback(rec, 'thumbs_up')} class="ibtn like" title="Like" aria-label="Like {rec.track}">
+												<ThumbsUp class="w-4 h-4" aria-hidden="true" />
+											</button>
+											<button onclick={() => recFeedback(rec, 'thumbs_down')} class="ibtn nope" title="Not for me" aria-label="Not for me: {rec.track}">
+												<ThumbsDown class="w-4 h-4" aria-hidden="true" />
+											</button>
+										{/if}
+									</div>
+								</div>
+								{#if explainId === rec.id}
+									<div class="pb-3 pl-14 animate-fade-slide-in" aria-live="polite">
+										{#if explainLoading}
+											<div class="flex items-center gap-2 text-xs text-[var(--muted)]">
+												<Loader2 class="w-3 h-3 animate-spin" /> Working out why…
+											</div>
+										{:else if explainData?.error}
+											<p class="text-xs text-[var(--crit-ink)]">{explainData.error}</p>
+										{:else if explainData}
+											<div class="bg-[var(--surface-2)] rounded-lg p-3 text-sm">
+												<p class="text-[var(--ink-2)] mb-2">{explainData.explanation}</p>
+												{#if explainData.factors?.length}
+													<ul class="space-y-0.5">
+														{#each explainData.factors as factor}
+															<li class="text-xs text-[var(--muted)] flex items-start gap-1.5">
+																<Sparkles class="w-3 h-3 zsrc-ink mt-0.5 shrink-0" aria-hidden="true" />
+																{factor}
+															</li>
+														{/each}
+													</ul>
 												{/if}
 											</div>
 										{/if}
-									</button>
+									</div>
+								{/if}
+							{/each}
+						</div>
+					{:else if recommendations.length && !filteredRecs.length}
+						<EmptyState compact title="No matching recommendations" description="No recommendations match this source.">
+							{#snippet action()}<Button variant="secondary" size="sm" onclick={() => setRecFilter('all')}>Show all sources</Button>{/snippet}
+						</EmptyState>
+					{:else}
+						<EmptyState compact title="No recommendations yet" description="Refreshing builds your taste profile and finds recommendations from Last.fm.">
+							{#snippet action()}
+								<Button variant="primary" size="sm" onclick={refreshRecs} loading={recRefreshing}>
+									<RefreshCw class="w-3.5 h-3.5" />
+									Refresh recommendations
+								</Button>
+							{/snippet}
+						</EmptyState>
+					{/if}
+				</Section>
+			</div>
+
+		{:else if activeTab === 'top'}
+			<Section source="fm" icon={TrendingUp} from="From Last.fm" title="Top tracks from the charts"
+				aside={topTracks.length ? `${missingCount.toLocaleString()} missing` : ''}>
+				{#if topTracks.length || topLoading}
+					{@render listActions(topTracks, topLastScanned, topLoading, scanTopTracks, 'Check the chart')}
+				{/if}
+				{#if topLoading && !topTracks.length}
+					{@render tableSkeleton(10)}
+				{:else if topTracks.length}
+					<DataTable columns={[]} rows={sortedTopTracks} class="dtable"
+						rowKey={(t) => `${t.artist}::${t.name}`.toLowerCase()}
+						rowClass={(t) => { const s = getStatus(t); return s === 'completed' ? 'row-done' : s === 'failed' ? 'row-fail' : ''; }}>
+						{#snippet header()}
+							<th class="px-3 py-1 w-8 font-medium text-xs text-[var(--muted)]">#</th>
+							{@render sortTh('name', 'Track')}
+							{@render sortTh('artist', 'Artist', 'hidden sm:table-cell')}
+							{@render sortTh('listeners', 'Listeners', 'hidden md:table-cell')}
+							{@render sortTh('status', 'Status', 'text-right')}
+						{/snippet}
+						{#snippet row(t, i)}
+							{@const art = getArtwork(t.artist, t.name)}
+							<td class="px-3 py-2 text-[var(--muted)] tabular-nums text-xs">{i + 1}</td>
+							<td class="px-3 py-2">
+								<div class="flex items-center gap-3">
+									{@render previewCover(art, `${t.artist}::${t.name}`.toLowerCase())}
 									<div class="min-w-0">
-										<span class="font-medium text-[var(--text-primary)] truncate block">{t.name}</span>
-										<span class="text-xs text-[var(--text-muted)] truncate block sm:hidden">{t.artist}</span>
+										<span class="rt truncate block">{t.name}</span>
+										<span class="rs truncate block sm:hidden">{t.artist}</span>
 									</div>
 								</div>
 							</td>
-							<td class="px-4 py-3 text-[var(--text-secondary)] hidden sm:table-cell">{t.artist}</td>
-							<td class="px-4 py-3 text-[var(--text-muted)] font-mono text-xs hidden md:table-cell">{t.listeners?.toLocaleString() || ''}</td>
-							<td class="px-4 py-3 text-right">
-								{#if t.in_library}
-									<Badge variant="success">In library</Badge>
-								{:else if status === 'completed'}
-									<span class="inline-flex items-center gap-1 text-green-400 text-xs font-medium">
-										<Check class="w-3.5 h-3.5" /> Downloaded
-									</span>
-								{:else if status === 'failed'}
-									<span class="inline-flex items-center gap-2">
-										<span class="text-red-400 text-xs font-medium inline-flex items-center gap-1">
-											<X class="w-3.5 h-3.5" /> Failed
-										</span>
-										<button onclick={() => downloadTrack(t)}
-											class="text-[var(--text-muted)] hover:text-white text-xs underline">Retry</button>
-									</span>
-								{:else if status === 'downloading' || status === 'queued'}
-									<span class="inline-flex items-center gap-1.5 text-blue-400 text-xs font-medium">
-										<Loader2 class="w-3.5 h-3.5 animate-spin" />
-										{status === 'queued' ? 'Queued' : 'Downloading'}
-									</span>
-								{:else}
-									<Button variant="success" size="sm" onclick={() => downloadTrack(t)} aria-label="Download {t.name}" title="Download">
-										<Download class="w-3 h-3" />
-									</Button>
-								{/if}
-							</td>
+							<td class="px-3 py-2 text-[var(--ink-2)] hidden sm:table-cell">{t.artist}</td>
+							<td class="px-3 py-2 text-[var(--muted)] tabular-nums text-xs hidden md:table-cell">{t.listeners?.toLocaleString() || ''}</td>
+							<td class="px-3 py-2 text-right">{@render statusCell(t, getStatus(t))}</td>
 						{/snippet}
 					</DataTable>
-				</Card>
-			{:else}
-				<Card>
-					<EmptyState title="No chart yet" description="Pull the current Last.fm top chart and see which tracks you're missing.">
+				{:else}
+					<EmptyState compact title="No chart yet" description="Pull the current Last.fm top chart and see which tracks you're missing.">
 						{#snippet action()}
 							<Button variant="primary" size="sm" onclick={scanTopTracks} loading={topLoading}><TrendingUp class="w-3.5 h-3.5" /> Check the chart</Button>
 						{/snippet}
 					</EmptyState>
-				</Card>
-			{/if}
+				{/if}
+			</Section>
 
 		{:else if activeTab === 'similar'}
-			{#if similarLoading && !similarTracks.length}
-				<Card padding="p-0">
-					<div class="space-y-0.5">
-						{#each Array(10) as _}
-							<div class="px-4 py-3 flex items-center gap-4">
-								<Skeleton class="h-4 w-40" />
-								<Skeleton class="h-4 w-28" />
-								<Skeleton class="h-5 w-16 rounded-full" />
-							</div>
-						{/each}
-					</div>
-				</Card>
-			{:else if similarTracks.length}
-				<Card padding="p-0">
-					<DataTable
-						columns={[]}
-						rows={sortedSimilarTracks}
+			<Section source="fm" icon={Music} from="From Last.fm" title="Tracks similar to your library"
+				aside={similarTracks.length ? `${missingCount.toLocaleString()} missing` : ''}>
+				{#if similarTracks.length || similarLoading}
+					{@render listActions(similarTracks, similarLastScanned, similarLoading, scanSimilarTracks, 'Find similar tracks')}
+				{/if}
+				{#if similarLoading && !similarTracks.length}
+					{@render tableSkeleton(10)}
+				{:else if similarTracks.length}
+					<DataTable columns={[]} rows={sortedSimilarTracks} class="dtable"
 						rowKey={(t) => `${t.artist}::${t.name}`.toLowerCase()}
-						rowClass={(t) => {
-							const s = getStatus(t);
-							if (s === 'completed') return 'bg-green-500/5';
-							if (s === 'failed') return 'bg-red-500/5';
-							return '';
-						}}>
+						rowClass={(t) => { const s = getStatus(t); return s === 'completed' ? 'row-done' : s === 'failed' ? 'row-fail' : ''; }}>
 						{#snippet header()}
-							<th class="px-4 py-3 font-medium text-xs whitespace-nowrap cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'name' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
-								onclick={() => toggleSort('name')}>
-								Track {sortIndicator('name')}
-							</th>
-							<th class="px-4 py-3 font-medium text-xs whitespace-nowrap cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors hidden sm:table-cell {sortColumn === 'artist' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
-								onclick={() => toggleSort('artist')}>
-								Artist {sortIndicator('artist')}
-							</th>
-							<th class="px-4 py-3 font-medium text-xs hidden md:table-cell cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'source_artist' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
-								onclick={() => toggleSort('source_artist')}>
-								Similar to {sortIndicator('source_artist')}
-							</th>
-							<th class="px-4 py-3 font-medium text-xs text-right cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'status' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
-								onclick={() => toggleSort('status')}>
-								Status {sortIndicator('status')}
-							</th>
+							{@render sortTh('name', 'Track')}
+							{@render sortTh('artist', 'Artist', 'hidden sm:table-cell')}
+							{@render sortTh('source_artist', 'Similar to', 'hidden md:table-cell')}
+							{@render sortTh('status', 'Status', 'text-right')}
 						{/snippet}
 						{#snippet row(t)}
-							{@const status = getStatus(t)}
 							{@const art = getArtwork(t.artist, t.name)}
-							{@const tKey = `${t.artist}::${t.name}`.toLowerCase()}
-							<td class="px-4 py-3">
+							<td class="px-3 py-2">
 								<div class="flex items-center gap-3">
-									<button onclick={() => playPreview(art?.preview, tKey)} aria-label={previewKey === tKey ? 'Stop preview' : 'Play preview'}
-										class="relative w-8 h-8 rounded overflow-hidden flex-shrink-0 group" disabled={!art?.preview}>
-										<div class="w-full h-full bg-[var(--surface-container)] flex items-center justify-center">
-											<Music class="w-3.5 h-3.5 text-[var(--text-disabled)]" />
-										</div>
-										{#if art?.image}
-											<img src={art.image} alt="" class="absolute inset-0 w-full h-full object-cover"
-												onerror={(e) => { e.currentTarget.style.display = 'none'; }} />
-										{/if}
-										{#if art?.preview}
-											<div class="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity {previewKey === tKey ? 'opacity-100' : ''}">
-												{#if previewKey === tKey}
-													<Pause class="w-3.5 h-3.5 text-white" />
-												{:else}
-													<Play class="w-3.5 h-3.5 text-white" />
-												{/if}
-											</div>
-										{/if}
-									</button>
+									{@render previewCover(art, `${t.artist}::${t.name}`.toLowerCase())}
 									<div class="min-w-0">
-										<span class="font-medium text-[var(--text-primary)] truncate block">{t.name}</span>
-										<span class="text-xs text-[var(--text-muted)] truncate block sm:hidden">{t.artist}</span>
+										<span class="rt truncate block">{t.name}</span>
+										<span class="rs truncate block sm:hidden">{t.artist}</span>
 									</div>
 								</div>
 							</td>
-							<td class="px-4 py-3 text-[var(--text-secondary)] hidden sm:table-cell">{t.artist}</td>
-							<td class="px-4 py-3 text-[var(--text-muted)] text-xs font-mono hidden md:table-cell">
-								{#if t.source_artist}
-									{t.source_artist} — {t.source_track}
-								{/if}
+							<td class="px-3 py-2 text-[var(--ink-2)] hidden sm:table-cell">{t.artist}</td>
+							<td class="px-3 py-2 text-[var(--muted)] text-xs hidden md:table-cell">
+								{#if t.source_artist}{t.source_artist}, {t.source_track}{/if}
 							</td>
-							<td class="px-4 py-3 text-right">
-								{#if t.in_library}
-									<Badge variant="success">In library</Badge>
-								{:else if status === 'completed'}
-									<span class="inline-flex items-center gap-1 text-green-400 text-xs font-medium">
-										<Check class="w-3.5 h-3.5" /> Downloaded
-									</span>
-								{:else if status === 'failed'}
-									<span class="inline-flex items-center gap-2">
-										<span class="text-red-400 text-xs font-medium inline-flex items-center gap-1">
-											<X class="w-3.5 h-3.5" /> Failed
-										</span>
-										<button onclick={() => downloadTrack(t)}
-											class="text-[var(--text-muted)] hover:text-white text-xs underline">Retry</button>
-									</span>
-								{:else if status === 'downloading' || status === 'queued'}
-									<span class="inline-flex items-center gap-1.5 text-blue-400 text-xs font-medium">
-										<Loader2 class="w-3.5 h-3.5 animate-spin" />
-										{status === 'queued' ? 'Queued' : 'Downloading'}
-									</span>
-								{:else}
-									<Button variant="success" size="sm" onclick={() => downloadTrack(t)} aria-label="Download {t.name}" title="Download">
-										<Download class="w-3 h-3" />
-									</Button>
-								{/if}
-							</td>
+							<td class="px-3 py-2 text-right">{@render statusCell(t, getStatus(t))}</td>
 						{/snippet}
 					</DataTable>
-				</Card>
-			{:else}
-				<Card>
-					<EmptyState title="No similar tracks yet" description="Find tracks similar to your favorites. Star some tracks first if you have none.">
+				{:else}
+					<EmptyState compact title="No similar tracks yet" description="Find tracks similar to your favorites. Star some tracks first if you have none.">
 						{#snippet action()}
 							<Button variant="primary" size="sm" onclick={scanSimilarTracks} loading={similarLoading}><Music class="w-3.5 h-3.5" /> Find similar tracks</Button>
 						{/snippet}
 					</EmptyState>
-				</Card>
-			{/if}
+				{/if}
+			</Section>
 
 		{:else if activeTab === 'search'}
-			{#if searchLoading && !searchResults.length}
-				<Card padding="p-0">
-					<div class="space-y-0.5">
-						{#each Array(10) as _}
-							<div class="px-4 py-3 flex items-center gap-4">
-								<Skeleton class="h-4 w-40" />
-								<Skeleton class="h-4 w-28" />
-								<Skeleton class="h-5 w-16 rounded-full" />
-							</div>
-						{/each}
+			<Section source="fm" icon={Search} from="From Last.fm" title="Search"
+				aside={searchResults.length ? `${searchResults.length} found` : ''}>
+				<form class="flex gap-2 mb-3" role="search" onsubmit={(e) => { e.preventDefault(); discoverSearch(); }}>
+					<div class="flex-1 relative min-w-0">
+						<Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--muted)]" aria-hidden="true" />
+						<input type="search" placeholder="Search Last.fm for tracks or artists…" aria-label="Search Last.fm for tracks or artists" bind:value={searchQuery}
+							enterkeyhint="search" class="dsearch" />
 					</div>
-				</Card>
-			{:else if sortedSearchResults.length}
-				<Card padding="p-0">
-					<DataTable
-						columns={[]}
-						rows={sortedSearchResults}
+					<Button type="submit" variant="primary" loading={searchLoading} disabled={!searchQuery.trim()}>
+						<Search class="w-3.5 h-3.5" />
+						Search
+					</Button>
+				</form>
+				{#if searchResults.length}
+					<div class="dhead">
+						<p class="dline"><b>{missingCount.toLocaleString()}</b> missing and <b>{inLibraryCount.toLocaleString()}</b> in your library, out of {searchResults.length}.</p>
+						<div class="dacts">
+							<label class="chk">
+								<input type="checkbox" checked={showOnlyMissing} onchange={(e) => setParams({ missing: e.currentTarget.checked ? '1' : null }, { push: false })} />
+								Only missing
+							</label>
+							{#if missingCount > 0}
+								<Button variant="success" size="sm" onclick={downloadAllMissing} loading={bulkDownloading}>
+									<Download class="w-3.5 h-3.5" />
+									Download {missingCount}
+								</Button>
+							{/if}
+						</div>
+					</div>
+				{/if}
+				{#if searchLoading && !searchResults.length}
+					{@render tableSkeleton(8)}
+				{:else if sortedSearchResults.length}
+					<DataTable columns={[]} rows={sortedSearchResults} class="dtable"
 						rowKey={(t, i) => `${t.artist}::${t.name}::${i}`.toLowerCase()}
-						rowClass={(t) => {
-							const s = getStatus(t);
-							if (s === 'completed') return 'bg-green-500/5';
-							if (s === 'failed') return 'bg-red-500/5';
-							return '';
-						}}>
+						rowClass={(t) => { const s = getStatus(t); return s === 'completed' ? 'row-done' : s === 'failed' ? 'row-fail' : ''; }}>
 						{#snippet header()}
-							<th class="px-4 py-3 font-medium text-xs whitespace-nowrap cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'name' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
-								onclick={() => toggleSort('name')}>
-								Track {sortIndicator('name')}
-							</th>
-							<th class="px-4 py-3 font-medium text-xs whitespace-nowrap cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors hidden sm:table-cell {sortColumn === 'artist' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
-								onclick={() => toggleSort('artist')}>
-								Artist {sortIndicator('artist')}
-							</th>
-							<th class="px-4 py-3 font-medium text-xs hidden md:table-cell cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'listeners' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
-								onclick={() => toggleSort('listeners')}>
-								Listeners {sortIndicator('listeners')}
-							</th>
-							<th class="px-4 py-3 font-medium text-xs text-right text-[var(--text-muted)]">Status</th>
+							{@render sortTh('name', 'Track')}
+							{@render sortTh('artist', 'Artist', 'hidden sm:table-cell')}
+							{@render sortTh('listeners', 'Listeners', 'hidden md:table-cell')}
+							<th class="px-3 py-1 font-medium text-xs text-right text-[var(--muted)]">Status</th>
 						{/snippet}
 						{#snippet row(t)}
-							{@const status = getStatus(t)}
-							<td class="px-4 py-3 font-medium text-[var(--text-primary)]">{t.name}</td>
-							<td class="px-4 py-3 text-[var(--text-secondary)] hidden sm:table-cell">{t.artist}</td>
-							<td class="px-4 py-3 text-[var(--text-muted)] font-mono text-xs hidden md:table-cell">{t.listeners?.toLocaleString() || ''}</td>
-							<td class="px-4 py-3 text-right">
-								{#if t.in_library}
-									<Badge variant="success">In library</Badge>
-								{:else if status === 'completed'}
-									<span class="inline-flex items-center gap-1 text-green-400 text-xs font-medium">
-										<Check class="w-3.5 h-3.5" /> Downloaded
-									</span>
-								{:else if status === 'failed'}
-									<span class="inline-flex items-center gap-2">
-										<span class="text-red-400 text-xs font-medium inline-flex items-center gap-1">
-											<X class="w-3.5 h-3.5" /> Failed
-										</span>
-										<button onclick={() => downloadTrack(t)}
-											class="text-[var(--text-muted)] hover:text-white text-xs underline">Retry</button>
-									</span>
-								{:else if status === 'downloading' || status === 'queued'}
-									<span class="inline-flex items-center gap-1 text-[var(--s1)] text-xs">
-										<Loader2 class="w-3.5 h-3.5 animate-spin" />
-										{status === 'queued' ? 'Queued' : 'Downloading'}
-									</span>
-								{:else}
-									<button onclick={() => downloadTrack(t)}
-										class="inline-flex items-center gap-1 text-xs text-[var(--text-muted)] hover:text-[var(--color-discover)] transition-colors">
-										<Download class="w-3.5 h-3.5" /> Download
-									</button>
-								{/if}
+							<td class="px-3 py-2">
+								<span class="rt block">{t.name}</span>
+								<span class="rs truncate block sm:hidden">{t.artist}</span>
 							</td>
+							<td class="px-3 py-2 text-[var(--ink-2)] hidden sm:table-cell">{t.artist}</td>
+							<td class="px-3 py-2 text-[var(--muted)] tabular-nums text-xs hidden md:table-cell">{t.listeners?.toLocaleString() || ''}</td>
+							<td class="px-3 py-2 text-right">{@render statusCell(t, getStatus(t))}</td>
 						{/snippet}
 					</DataTable>
-				</Card>
-			{:else if searchDone}
-				<Card>
-					<EmptyState title="No results" description="Try a different search term." />
-				</Card>
-			{:else}
-				<Card>
-					<EmptyState title="Search Last.fm" description="Search for tracks or artists to find music not in your library." />
-				</Card>
-			{/if}
+				{:else if searchDone && searchResults.length}
+					<EmptyState compact title="Nothing missing" description="Every result is already in your library.">
+						{#snippet action()}<Button variant="secondary" size="sm" onclick={() => setParams({ missing: null }, { push: false })}>Show all results</Button>{/snippet}
+					</EmptyState>
+				{:else if searchDone}
+					<EmptyState compact title="No results" description="Try a different search term." />
+				{:else}
+					<EmptyState compact title="Search Last.fm" description="Search for tracks or artists to find music not in your library." />
+				{/if}
+			</Section>
 
 		{:else if activeTab === 'artists'}
-			{#if artistsLoading}
-				<Card padding="p-0">
-					<div class="space-y-0.5">
-						{#each Array(10) as _}
-							<div class="px-4 py-3 flex items-center gap-4">
-								<Skeleton class="h-4 w-40" />
-								<Skeleton class="h-5 w-16 rounded-full" />
-							</div>
-						{/each}
+			<Section source="fm" icon={Users} from="From Last.fm" title="Artists similar to yours"
+				aside={similarArtists.length ? `${similarArtists.filter((a) => !a.in_library).length} new to you` : ''}>
+				{#if artistsLoading}
+					{@render tableSkeleton(10)}
+				{:else if similarArtists.length}
+					<div class="dacts mb-1">
+						<Button variant="default" size="sm" onclick={scanSimilarArtists} loading={artistsLoading}>
+							<RefreshCw class="w-3.5 h-3.5" /> Find similar artists
+						</Button>
 					</div>
-				</Card>
-			{:else if similarArtists.length}
-				<Card padding="p-0">
-					<div class="space-y-0.5">
+					<div class="grid md:grid-cols-2 md:gap-x-6">
 						{#each similarArtists as a}
-							<div class="px-4 py-3 flex items-center justify-between hover:bg-[var(--surface-container-high)] transition-colors">
-								<div class="flex items-center gap-3 min-w-0">
-									<div class="relative w-8 h-8 rounded-full bg-[var(--surface-container)] flex items-center justify-center flex-shrink-0 overflow-hidden">
-										<Users class="w-4 h-4 text-[var(--text-disabled)]" />
-										{#if a.image_url || a.image || a.cover_url || a.cover_art}
-											<img src={a.image_url || a.image || a.cover_url || a.cover_art} alt="" class="absolute inset-0 w-full h-full object-cover" loading="lazy"
-												onerror={(e) => { e.currentTarget.style.display = 'none'; }} />
-										{/if}
-									</div>
-									<div class="min-w-0">
-										<span class="font-medium text-[var(--text-primary)] truncate">{a.name}</span>
-										<span class="text-xs text-[var(--text-muted)] ml-2 font-mono">similar to {a.source_artist}</span>
-									</div>
-								</div>
-								<div class="flex items-center gap-2">
-									{#if a.in_library}
-										<Badge variant="success">In library</Badge>
-									{:else}
-										<Badge variant="warning">New</Badge>
+							<div class="zrow">
+								<div class="cover round">
+									<Users class="w-4 h-4" aria-hidden="true" />
+									{#if a.image_url || a.image || a.cover_url || a.cover_art}
+										<img src={a.image_url || a.image || a.cover_url || a.cover_art} alt="" loading="lazy"
+											onerror={(e) => { e.currentTarget.style.display = 'none'; }} />
 									{/if}
 								</div>
+								<div class="flex-1 min-w-0">
+									<span class="rt truncate block">{a.name}</span>
+									<span class="rs truncate block">Similar to {a.source_artist}</span>
+								</div>
+								{#if a.in_library}
+									<Badge variant="success">In library</Badge>
+								{:else}
+									<Badge variant="info">New</Badge>
+								{/if}
 							</div>
 						{/each}
 					</div>
-				</Card>
-			{:else}
-				<Card>
-					<EmptyState title="No similar artists yet" description="Find artists similar to the ones you star. Star some tracks first if you have none.">
+				{:else}
+					<EmptyState compact title="No similar artists yet" description="Find artists similar to the ones you star. Star some tracks first if you have none.">
 						{#snippet action()}
 							<Button variant="primary" size="sm" onclick={scanSimilarArtists} loading={artistsLoading}><Users class="w-3.5 h-3.5" /> Find similar artists</Button>
 						{/snippet}
 					</EmptyState>
-				</Card>
-			{/if}
+				{/if}
+			</Section>
 
 		{:else if activeTab === 'remixes'}
-			<!-- Source pills + refresh -->
-			<div class="flex items-center gap-3 mb-4 flex-wrap">
-				{#each [{ key: 'popular', label: 'Popular' }, { key: 'favorites', label: 'Favorites' }, { key: 'random', label: 'Random' }] as src}
-					<button
-						onclick={() => { remixSource = src.key; remixTypeFilter = 'all'; loadRemixes(); }} aria-pressed={remixSource === src.key}
-						class="px-3 py-1.5 text-xs rounded-md transition-colors {remixSource === src.key ? 'bg-purple-500/20 text-purple-400 border border-purple-500/30' : 'bg-[var(--surface-base)] text-[var(--text-secondary)] ghost-border hover:bg-[var(--surface-container-high)]'}"
-					>{src.label}</button>
-				{/each}
-				<Button variant="ghost" onclick={loadRemixes} disabled={remixLoading}>
-					{#if remixLoading}<Loader2 class="w-4 h-4 animate-spin" />{:else}<RefreshCw class="w-4 h-4" />{/if}
-					Refresh
-				</Button>
-				{#if remixes.filter(r => !r.in_library).length > 0}
-					<Button variant="primary" onclick={downloadAllRemixes}>
-						<Download class="w-4 h-4" />
-						Download all missing ({remixes.filter(r => !r.in_library).length})
-					</Button>
-				{/if}
-			</div>
-
-			<!-- Version type filter pills -->
-			{#if remixes.length > 0}
-				{@const counts = remixTypeCounts()}
-				<div class="flex items-center gap-1.5 mb-4 flex-wrap">
-					<button
-						onclick={() => remixTypeFilter = 'all'} aria-pressed={remixTypeFilter === 'all'}
-						class="px-2.5 py-1 text-xs rounded-md transition-colors {remixTypeFilter === 'all' ? 'bg-[var(--color-accent)]/20 text-[var(--color-accent-light)] border border-[var(--color-accent)]/30' : 'bg-[var(--surface-base)] text-[var(--text-secondary)] ghost-border hover:bg-[var(--surface-container-high)]'}"
-					>All {counts.all || 0}</button>
-					{#each Object.entries(counts).filter(([k]) => k !== 'all').sort((a, b) => b[1] - a[1]) as [type, count]}
-						<button
-							onclick={() => remixTypeFilter = type} aria-pressed={remixTypeFilter === type}
-							class="px-2.5 py-1 text-xs rounded-md transition-colors capitalize {remixTypeFilter === type ? (versionTypeColors[type] || 'bg-gray-500/20 text-gray-400') + ' border border-current/30' : 'bg-[var(--surface-base)] text-[var(--text-secondary)] ghost-border hover:bg-[var(--surface-container-high)]'}"
-						>{type} {count}</button>
-					{/each}
-				</div>
-			{/if}
-
-			{#if remixLoading}
-				<Card padding="p-0">
-					<div class="space-y-0.5">
-						{#each Array(10) as _}
-							<div class="px-4 py-3 flex items-center gap-4">
-								<Skeleton class="w-10 h-10 rounded" />
-								<div class="flex-1 space-y-1">
-									<Skeleton class="h-4 w-48" />
-									<Skeleton class="h-3 w-32" />
-								</div>
-								<Skeleton class="h-5 w-16 rounded-full" />
-							</div>
+			{@const missingRemixes = remixes.filter(r => !r.in_library).length}
+			<Section source="fm" icon={Disc3} from="From Last.fm" title="Remixes"
+				aside={remixes.length ? `${missingRemixes} missing` : ''}>
+				<div class="dhead">
+					<p class="dline">Other versions of tracks you play: remixes, edits, live and extended cuts.</p>
+					<div class="chips" role="group" aria-label="Look through">
+						{#each remixSources as src}
+							<button class="chip" onclick={() => setRemixSource(src.key)} aria-pressed={remixSource === src.key}>{src.label}</button>
 						{/each}
 					</div>
-				</Card>
-			{:else if remixes.length}
-				<Card padding="p-0">
-					<DataTable
-						columns={[]}
-						rows={sortedRemixes}
+					<!-- With nothing found, the empty state below carries Refresh. -->
+					<div class="dacts">
+						{#if remixes.length || remixLoading}
+							<Button variant="default" size="sm" onclick={loadRemixes} loading={remixLoading}>
+								{#if !remixLoading}<RefreshCw class="w-3.5 h-3.5" />{/if}
+								Refresh
+							</Button>
+						{/if}
+						{#if missingRemixes > 0}
+							<Button variant="success" size="sm" onclick={downloadAllRemixes}>
+								<Download class="w-3.5 h-3.5" />
+								Download all missing ({missingRemixes})
+							</Button>
+						{/if}
+					</div>
+				</div>
+
+				{#if remixes.length > 0}
+					{@const counts = remixTypeCounts()}
+					<div class="chips" role="group" aria-label="Version type">
+						<button class="chip" onclick={() => setParams({ rtype: null }, { push: false })} aria-pressed={remixTypeFilter === 'all'}>
+							All <span class="n">{counts.all || 0}</span>
+						</button>
+						{#each Object.entries(counts).filter(([k]) => k !== 'all').sort((a, b) => b[1] - a[1]) as [type, count]}
+							<button class="chip" onclick={() => setParams({ rtype: type }, { push: false })} aria-pressed={remixTypeFilter === type}>
+								<span class="first-letter:uppercase">{type}</span> <span class="n">{count}</span>
+							</button>
+						{/each}
+					</div>
+				{/if}
+
+				{#if remixLoading}
+					{@render tableSkeleton(10)}
+				{:else if remixes.length}
+					<DataTable columns={[]} rows={sortedRemixes} class="dtable"
 						rowKey={(r) => `${r.artist}::${r.name}`.toLowerCase()}
-						rowClass={(r) => {
-							const k = `${r.artist}::${r.name}`.toLowerCase();
-							const s = trackStatus[k];
-							if (s === 'completed') return 'bg-green-500/5';
-							if (s === 'failed') return 'bg-red-500/5';
-							return '';
-						}}>
+						rowClass={(r) => { const s = trackStatus[`${r.artist}::${r.name}`.toLowerCase()]; return s === 'completed' ? 'row-done' : s === 'failed' ? 'row-fail' : ''; }}>
 						{#snippet header()}
-							<th class="px-4 py-3 font-medium text-xs whitespace-nowrap cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'name' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
-								onclick={() => toggleSort('name')}>
-								Track {sortIndicator('name')}
-							</th>
-							<th class="px-4 py-3 font-medium text-xs whitespace-nowrap cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors hidden sm:table-cell {sortColumn === 'artist' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
-								onclick={() => toggleSort('artist')}>
-								Artist {sortIndicator('artist')}
-							</th>
-							<th class="px-4 py-3 font-medium text-xs hidden md:table-cell cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'version_type' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
-								onclick={() => toggleSort('version_type')}>
-								Type {sortIndicator('version_type')}
-							</th>
-							<th class="px-4 py-3 font-medium text-xs hidden sm:table-cell cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'source_artist' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
-								onclick={() => toggleSort('source_artist')}>
-								Source {sortIndicator('source_artist')}
-							</th>
-							<th class="px-4 py-3 font-medium text-xs hidden md:table-cell cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'listeners' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
-								onclick={() => toggleSort('listeners')}>
-								Listeners {sortIndicator('listeners')}
-							</th>
-							<th class="px-4 py-3 font-medium text-xs text-right cursor-pointer select-none hover:text-[var(--text-secondary)] transition-colors {sortColumn === 'status' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"
-								onclick={() => toggleSort('status')}>
-								Status {sortIndicator('status')}
-							</th>
+							{@render sortTh('name', 'Track')}
+							{@render sortTh('artist', 'Artist', 'hidden sm:table-cell')}
+							{@render sortTh('version_type', 'Type', 'hidden md:table-cell')}
+							{@render sortTh('source_artist', 'Version of', 'hidden lg:table-cell')}
+							{@render sortTh('listeners', 'Listeners', 'hidden md:table-cell')}
+							{@render sortTh('status', 'Status', 'text-right')}
 						{/snippet}
 						{#snippet row(r)}
 							{@const key = `${r.artist}::${r.name}`.toLowerCase()}
-							{@const status = trackStatus[key]}
 							{@const art = getArtwork(r.artist, r.name)}
-							<td class="px-4 py-3">
+							<td class="px-3 py-2">
 								<div class="flex items-center gap-3">
-									<button onclick={() => playPreview(art?.preview, key)} aria-label={previewKey === key ? 'Stop preview' : 'Play preview'}
-										class="relative w-8 h-8 rounded overflow-hidden flex-shrink-0 group" disabled={!art?.preview}>
-										<div class="w-full h-full bg-[var(--surface-container)] flex items-center justify-center">
-											<Music class="w-3.5 h-3.5 text-[var(--text-disabled)]" />
-										</div>
-										{#if art?.image}
-											<img src={art.image} alt="" class="absolute inset-0 w-full h-full object-cover"
-												onerror={(e) => { e.currentTarget.style.display = 'none'; }} />
-										{/if}
-										{#if art?.preview}
-											<div class="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity {previewKey === key ? 'opacity-100' : ''}">
-												{#if previewKey === key}
-													<Pause class="w-3.5 h-3.5 text-white" />
-												{:else}
-													<Play class="w-3.5 h-3.5 text-white" />
-												{/if}
-											</div>
-										{/if}
-									</button>
-									<span class="font-medium text-[var(--text-primary)]">{r.name}</span>
+									{@render previewCover(art, key)}
+									<div class="min-w-0">
+										<span class="rt block">{r.name}</span>
+										<span class="rs truncate block sm:hidden">{r.artist}{r.version_type ? `, ${r.version_type}` : ''}</span>
+									</div>
 								</div>
 							</td>
-							<td class="px-4 py-3 text-[var(--text-secondary)]">{r.artist}</td>
-							<td class="px-4 py-3 hidden md:table-cell">
-								{#if r.version_type}
-									<span class="px-2 py-0.5 rounded-full text-xs font-medium {versionTypeColors[r.version_type] || 'bg-gray-500/20 text-gray-400'}">{r.version_type}</span>
-								{/if}
+							<td class="px-3 py-2 text-[var(--ink-2)] hidden sm:table-cell">{r.artist}</td>
+							<td class="px-3 py-2 hidden md:table-cell text-xs text-[var(--ink-2)] first-letter:uppercase">{r.version_type || ''}</td>
+							<td class="px-3 py-2 hidden lg:table-cell text-xs text-[var(--muted)]">
+								{#if r.source_track}{r.source_artist}, {r.source_track}{/if}
 							</td>
-							<td class="px-4 py-3 hidden sm:table-cell">
-								{#if r.source_track}
-									<span class="text-xs text-[var(--text-muted)]">{r.source_artist} — {r.source_track}</span>
-								{/if}
-							</td>
-							<td class="px-4 py-3 text-[var(--text-muted)] font-mono text-xs hidden md:table-cell">{r.listeners ? Number(r.listeners).toLocaleString() : ''}</td>
-							<td class="px-4 py-3 text-right">
-								{#if r.in_library || status === 'completed'}
-									<Badge variant="success">In library</Badge>
-								{:else if status === 'downloading' || status === 'queued'}
-									<Loader2 class="w-4 h-4 text-[var(--color-info)] animate-spin inline" />
-								{:else if status === 'failed'}
-									<button onclick={() => downloadTrack({artist: r.artist, name: r.name})}
-										class="p-1.5 text-red-400 hover:text-red-300 transition-colors" title="Retry download" aria-label="Retry download of {r.name}">
-										<X class="w-4 h-4" />
-									</button>
-								{:else}
-									<button onclick={() => downloadTrack({artist: r.artist, name: r.name})}
-										class="p-1.5 text-[var(--text-muted)] hover:text-[var(--color-downloads)] transition-colors" title="Download" aria-label="Download {r.name}">
-										<Download class="w-4 h-4" />
-									</button>
-								{/if}
-							</td>
+							<td class="px-3 py-2 text-[var(--muted)] tabular-nums text-xs hidden md:table-cell">{r.listeners ? Number(r.listeners).toLocaleString() : ''}</td>
+							<td class="px-3 py-2 text-right">{@render statusCell({ ...r, in_library: r.in_library || trackStatus[key] === 'completed' }, trackStatus[key])}</td>
 						{/snippet}
 					</DataTable>
-				</Card>
-			{:else}
-				<Card>
-					<EmptyState title="No remixes found" description="Try a different source above, or play more tracks to build history.">
+				{:else}
+					<EmptyState compact title="No remixes found" description="Try a different source above, or play more tracks to build history.">
 						{#snippet icon()}<Disc3 class="w-12 h-12" />{/snippet}
 						{#snippet action()}
 							<Button variant="secondary" size="sm" onclick={loadRemixes} loading={remixLoading}><RefreshCw class="w-3.5 h-3.5" /> Refresh</Button>
 						{/snippet}
 					</EmptyState>
-				</Card>
-			{/if}
+				{/if}
+			</Section>
 
 		{:else if activeTab === 'newreleases'}
 			{#if newReleasesLoaded}
@@ -1856,5 +1589,160 @@
 			<PlaylistDiscoveryTab {getArtwork} {playPreview} {previewKey} />
 		{/if}
 	</div>
-
 </div>
+
+<style>
+	/* Shared by this page and its tab components (they render inside .disc). */
+	.disc :global(.dtabs) {
+		display: flex; gap: 4px; padding: 4px; border-radius: 14px; background: var(--surface); border: 1px solid var(--grid);
+		max-width: 100%; width: fit-content;
+	}
+	@media (max-width: 767px) { .disc :global(.dtabs) { width: 100%; } }
+	.disc :global(.dtab) {
+		display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px;
+		border-radius: 10px; font-size: 14px; font-weight: 600; color: var(--muted); white-space: nowrap; flex: 1 1 auto;
+	}
+	.disc :global(.dtab:hover) { color: var(--ink); background: var(--surface-2); }
+	.disc :global(.dtab[aria-current]) {
+		color: var(--ink); background: color-mix(in srgb, var(--src-fm) 30%, var(--surface));
+		box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--src-fm) 60%, transparent);
+	}
+	.disc :global(.dsubs) { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+	.disc :global(.dsub) {
+		display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border-radius: 10px;
+		font-size: 13px; font-weight: 500; color: var(--muted); white-space: nowrap;
+	}
+	.disc :global(.dsub:hover) { color: var(--ink); background: var(--surface-2); }
+	.disc :global(.dsub[aria-current]) { color: var(--ink); font-weight: 600; background: var(--surface-2); box-shadow: inset 0 -2px 0 var(--src-fm); }
+	.disc :global(.dsub[aria-current] svg) { color: color-mix(in srgb, var(--src-fm) 70%, #fff); }
+	@media (min-width: 768px) {
+		.disc :global(.dsub) { min-height: 36px; }
+	}
+
+	/* Section innards */
+	.disc :global(.dhead) { display: flex; flex-direction: column; gap: 10px; margin: 0 0 10px; }
+	.disc :global(.dline) { font-size: 13px; line-height: 1.5; color: var(--muted); margin: 0; }
+	.disc :global(.dline b) { color: var(--ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+	.disc :global(.dacts) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+	.disc :global(.mini) { font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 0 8px; }
+	.disc :global(.rt) { font-size: 15px; font-weight: 600; color: var(--ink); }
+	.disc :global(.rs) { font-size: 13px; color: var(--muted); }
+
+	/* Filter pills: 44 px tall on phones, 32 px on desktop. */
+	.disc :global(.chips) { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+	.disc :global(.chip) {
+		display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border-radius: 10px;
+		font-size: 13px; font-weight: 500; color: var(--ink-2); background: var(--surface-2); border: 1px solid var(--grid); white-space: nowrap;
+	}
+	.disc :global(.chip:hover) { color: var(--ink); border-color: var(--control-edge); }
+	.disc :global(.chip[aria-pressed='true']) {
+		color: var(--ink); font-weight: 600; background: color-mix(in srgb, var(--src-fm) 26%, var(--surface));
+		border-color: color-mix(in srgb, var(--src-fm) 70%, transparent);
+	}
+	.disc :global(.chip .n) { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+	.disc :global(.chip[aria-pressed='true'] .n) { color: var(--ink-2); }
+	@media (min-width: 768px) { .disc :global(.chip) { min-height: 32px; } }
+
+	/* Icon buttons in rows: 44 px square on phones, 32 px on desktop. */
+	.disc :global(.ibtn) {
+		display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: 44px; height: 44px; border-radius: 10px;
+		color: var(--muted); flex: 0 0 auto;
+	}
+	.disc :global(.ibtn:hover) { color: var(--ink); background: var(--surface-2); }
+	.disc :global(.ibtn.dl) { color: var(--good); }
+	.disc :global(.ibtn.dl:hover) { background: color-mix(in srgb, var(--good) 14%, transparent); }
+	.disc :global(.ibtn.like:hover) { color: var(--good); }
+	.disc :global(.ibtn.nope:hover) { color: var(--crit-ink); }
+	@media (min-width: 768px) {
+		.disc :global(.ibtn) { width: 32px; height: 32px; }
+		.disc :global(.ibtn.wide) { width: auto; padding: 0 10px; font-size: 12px; font-weight: 600; background: var(--surface-2); }
+	}
+	/* Small text buttons (Retry, Why?): a 44 px hit area on phones. */
+	.disc :global(.txtbtn) {
+		display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; font-size: 12px; font-weight: 600;
+		color: var(--s1); text-decoration: underline; text-underline-offset: 3px;
+	}
+	.disc :global(.txtbtn.crit) { color: var(--crit-ink); }
+	@media (min-width: 768px) { .disc :global(.txtbtn) { min-height: 28px; } }
+	.disc :global(.state) { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; padding: 0 8px; min-height: 32px; }
+	.disc :global(.state.good) { color: var(--good); }
+	.disc :global(.busy) { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--s1); white-space: nowrap; }
+
+	/* Covers and the preview control. The play/pause overlay shows on hover, on keyboard focus,
+	   while playing, and always on touch screens (no hover there). */
+	.disc :global(.cover) {
+		position: relative; width: 40px; height: 40px; flex: 0 0 auto; border-radius: 10px; overflow: hidden;
+		display: grid; place-items: center; color: color-mix(in srgb, var(--src-fm) 55%, #fff);
+		background: color-mix(in srgb, var(--src-fm) 18%, var(--surface-2));
+	}
+	.disc :global(.cover.round) { border-radius: 50%; }
+	.disc :global(.cover img) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+	.disc :global(button.cover) { cursor: pointer; }
+	.disc :global(button.cover:disabled) { cursor: default; }
+	@media (max-width: 767px) { .disc :global(.cover.big), .disc :global(button.cover) { width: 44px; height: 44px; } }
+	.disc :global(.pv) {
+		position: absolute; inset: 0; display: grid; place-items: center; color: #fff; background: rgb(0 0 0 / 0.55); opacity: 0;
+	}
+	.disc :global(.pvfill) { width: 100%; height: 100%; }
+	.disc :global(.cover:hover .pv), .disc :global(.pv:focus-visible), .disc :global(.pvbtn:focus-visible .pv), .disc :global(.pv.on) { opacity: 1; }
+	@media (hover: none) { .disc :global(.pv) { opacity: 1; background: rgb(0 0 0 / 0.38); } }
+
+	.disc :global(.score) {
+		display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 30px; padding: 0 6px; border-radius: 8px;
+		font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; background: var(--surface-2); border: 1px solid var(--grid);
+	}
+	.disc :global(.score:hover) { border-color: var(--control-edge); }
+	.disc :global(.sm-score) { min-height: 24px; min-width: 0; padding: 0 6px; }
+	.disc :global(.sc-good) { color: var(--good); }
+	.disc :global(.sc-warn) { color: var(--warn-ink); }
+	.disc :global(.sc-crit) { color: var(--crit-ink); }
+
+	/* Rows done or failed get a faint wash of their state colour. */
+	.disc :global(.row-done), .disc :global(.zrow.done) { background: color-mix(in srgb, var(--good) 6%, transparent); }
+	.disc :global(.row-fail) { background: color-mix(in srgb, var(--crit) 8%, transparent); }
+
+	/* Tables inside a tinted section: no own surface, rules in the section's tint. */
+	.disc :global(.dtable) { margin: 0 -6px; }
+	.disc :global(.dtable tbody tr) { border-top: 1px solid color-mix(in srgb, var(--src-fm) 14%, var(--grid)); }
+	.disc :global(.dtable tbody tr:hover) { background: color-mix(in srgb, var(--src-fm) 6%, transparent); }
+	.disc :global(.sortbtn) { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; color: var(--muted); font-weight: 500; }
+	.disc :global(.sortbtn:hover), .disc :global(.sortbtn.on) { color: var(--ink); }
+
+	.disc :global(.dsearch) {
+		width: 100%; min-height: 44px; padding: 0 12px 0 38px; border-radius: 10px; font-size: 16px; color: var(--ink);
+		background: var(--surface-2); border: 1px solid var(--control-edge);
+	}
+	.disc :global(.dsearch::placeholder) { color: var(--muted); }
+	.disc :global(.dsearch:focus) { border-color: var(--s1); outline: none; }
+	@media (min-width: 768px) { .disc :global(.dsearch) { font-size: 14px; min-height: 40px; } }
+	.disc :global(.chk) { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding-right: 8px; font-size: 13px; color: var(--ink-2); cursor: pointer; }
+	.disc :global(.chk input) { width: 18px; height: 18px; accent-color: var(--s1); }
+
+	.bar-src { background: color-mix(in srgb, var(--src-lib) 80%, #fff); }
+	.taste { display: grid; gap: 16px; margin-top: 8px; }
+
+	.bulkmenu {
+		position: absolute; right: 0; top: calc(100% + 4px); z-index: 50; width: 200px; padding: 4px; border-radius: 12px;
+		background: var(--surface); border: 1px solid var(--grid); box-shadow: 0 12px 28px rgb(0 0 0 / 0.5);
+	}
+	.bulkmenu button { display: flex; align-items: center; width: 100%; min-height: 44px; padding: 0 12px; border-radius: 8px; font-size: 14px; color: var(--ink-2); text-align: left; }
+	.bulkmenu button:hover, .bulkmenu button:focus-visible { background: var(--surface-2); color: var(--ink); }
+	@media (min-width: 768px) { .bulkmenu button { min-height: 36px; } }
+
+	/* For you: the list on the left, the taste profile beside it on wide screens. */
+	.foryou { display: grid; gap: 14px; }
+	@media (min-width: 1024px) {
+		.foryou { grid-template-columns: minmax(0, 1fr) 300px; align-items: start; }
+		.foryou :global(.fy-main) { grid-column: 1; grid-row: 1; }
+		.foryou :global(.fy-side) { grid-column: 2; grid-row: 1; }
+	}
+	.reclist :global(.zrow.rec) { padding: 8px 0; }
+	/* Phones: cover beside the text, and the row's buttons on a line of their own under it, so
+	   the title keeps the width. */
+	@media (max-width: 639px) {
+		.reclist :global(.zrow.rec) { display: grid; grid-template-columns: 44px minmax(0, 1fr); column-gap: 12px; row-gap: 2px; align-items: start; }
+		.reclist :global(.zrow.rec .racts) { grid-column: 2; margin-left: -12px; }
+	}
+	@media (max-width: 1023px) { .taste { grid-template-columns: 1fr; } }
+	@media (min-width: 640px) and (max-width: 1023px) { .taste { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+</style>

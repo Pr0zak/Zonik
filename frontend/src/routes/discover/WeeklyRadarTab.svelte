@@ -1,19 +1,23 @@
 <script>
-	import { onDestroy } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
+	import { page } from '$app/state';
+	import { setParams } from '$lib/urlstate.js';
 	import { addToast } from '$lib/stores.js';
 	import { downloadAndPoll } from '$lib/download.js';
 	import { formatRelativeTime, parseUTC } from '$lib/utils.js';
-	import { Loader2, RefreshCw, Music, Radar, Calendar, Check, Download, X, Shuffle } from 'lucide-svelte';
-	import Card from '../../components/ui/Card.svelte';
+	import { Loader2, RefreshCw, Music, Radar, Download, Shuffle } from 'lucide-svelte';
+	import Section from '../../components/ui/Section.svelte';
 	import Button from '../../components/ui/Button.svelte';
 	import Badge from '../../components/ui/Badge.svelte';
 	import Skeleton from '../../components/ui/Skeleton.svelte';
 	import EmptyState from '../../components/ui/EmptyState.svelte';
-	import FilterPills from '../../components/ui/FilterPills.svelte';
 
 	let { trackStatus = $bindable({}) } = $props();
 
-	let mode = $state('tailored');
+	// Tailored or general, from ?radar= (a view filter: it replaces the history entry).
+	let mode = $derived(page.url.searchParams.get('radar') === 'general' ? 'general' : 'tailored');
+	let loadedMode = null;
+	let loadReq = 0;
 	let tracks = $state([]);
 	let loading = $state(false);
 	let fetchedAt = $state(null);
@@ -36,30 +40,42 @@
 	);
 
 	async function load() {
+		const req = ++loadReq;
 		loading = true;
 		message = null;
 		try {
 			const data = await fetch(`/api/discovery/weekly-radar?mode=${mode}`).then(r => r.json());
+			if (req !== loadReq) return;
 			tracks = data.tracks || [];
 			fetchedAt = data.fetched_at;
 			lastRefreshed = data.last_refreshed;
 			message = data.message || null;
 		} catch (e) {
+			if (req !== loadReq) return;
 			addToast(`Couldn't load Weekly radar: ${e.message || 'no answer from the server'}`, 'error');
 			tracks = [];
 		} finally {
-			loading = false;
+			if (req === loadReq) loading = false;
 		}
 	}
 
-	async function setMode(next) {
+	function setMode(next) {
 		if (next === mode) return;
-		mode = next;
-		tracks = [];
-		message = null;
-		lastRefreshed = null;
-		await load();
+		setParams({ radar: next === 'tailored' ? null : next }, { push: false });
 	}
+
+	// Load when the tab opens and whenever the mode in the URL changes (Back, reload, a pill).
+	$effect(() => {
+		const m = mode;
+		untrack(() => {
+			if (loadedMode === m) return;
+			loadedMode = m;
+			tracks = [];
+			message = null;
+			lastRefreshed = null;
+			load();
+		});
+	});
 
 	async function regenerate() {
 		runningRefresh = true;
@@ -147,119 +163,63 @@
 		} catch { return iso; }
 	}
 
-	$effect(() => { if (!tracks.length && !loading && !message) load(); });
 </script>
 
 {#snippet trackRow(t, i)}
 	{@const status = trackStatus[trackKey(t)]}
-	<div class="px-4 py-3 flex items-center gap-3 hover:bg-[var(--surface-container-high)] transition-colors
-		{t.in_library ? 'opacity-70' : ''}
-		{status === 'completed' ? 'bg-green-500/5' : ''}
-		{status === 'failed' ? 'bg-red-500/5' : ''}">
-		<span class="text-[var(--text-disabled)] font-mono text-xs w-6 text-right flex-shrink-0">{i + 1}</span>
-		<div class="flex-shrink-0 w-10 h-10 rounded overflow-hidden bg-[var(--surface-container-high)]">
-			{#if t.cover_url}
-				<img src={t.cover_url} alt="" class="w-full h-full object-cover" loading="lazy" />
-			{:else}
-				<div class="w-full h-full flex items-center justify-center">
-					<Music class="w-4 h-4 text-[var(--text-disabled)]" />
-				</div>
-			{/if}
+	<div class="zrow {status === 'completed' ? 'row-done' : ''} {status === 'failed' ? 'row-fail' : ''}">
+		<span class="text-[var(--muted)] tabular-nums text-xs w-6 text-right flex-shrink-0">{i + 1}</span>
+		<div class="cover">
+			<Music class="w-4 h-4" aria-hidden="true" />
+			{#if t.cover_url}<img src={t.cover_url} alt="" loading="lazy" />{/if}
 		</div>
 		<div class="flex-1 min-w-0">
-			<div class="font-medium text-sm truncate {t.in_library ? 'text-[var(--text-secondary)]' : 'text-[var(--text-primary)]'}">{t.track}</div>
-			<div class="text-xs text-[var(--text-secondary)] truncate">
-				{t.artist}
-				{#if t.album}
-					<span class="text-[var(--text-muted)]">, {t.album}</span>
-				{/if}
-				{#if t.year}
-					<span class="text-[var(--text-disabled)]">, {t.year}</span>
-				{/if}
-				{#if mode === 'tailored' && t.score != null}
-					<span class="text-[var(--text-disabled)]">, score {t.score.toFixed(2)}</span>
-				{/if}
-			</div>
+			<div class="rt truncate" class:dim={t.in_library}>{t.track}</div>
+			<div class="rs truncate">{t.artist}{t.album ? `, ${t.album}` : ''}{t.year ? `, ${t.year}` : ''}{mode === 'tailored' && t.score != null ? `, score ${t.score.toFixed(2)}` : ''}</div>
 		</div>
-		<div class="flex items-center gap-2 flex-shrink-0">
+		<div class="flex items-center gap-1 flex-shrink-0">
 			{#if t.in_library}
-				<Badge variant="success">
-					<Check class="w-3 h-3" />
-					In library
-				</Badge>
+				<Badge variant="success">In library</Badge>
 			{:else if status === 'completed'}
-				<span class="inline-flex items-center gap-1 text-green-400 text-xs font-medium">
-					<Check class="w-3.5 h-3.5" /> Downloaded
-				</span>
+				<Badge variant="success">Downloaded</Badge>
 			{:else if status === 'failed'}
-				<span class="inline-flex items-center gap-2">
-					<span class="text-red-400 text-xs font-medium inline-flex items-center gap-1">
-						<X class="w-3.5 h-3.5" /> Failed
-					</span>
-					<button onclick={() => downloadOne(t)}
-						class="text-[var(--text-muted)] hover:text-white text-xs underline">Retry</button>
-				</span>
+				<Badge variant="error">Failed</Badge>
+				<button onclick={() => downloadOne(t)} class="txtbtn" aria-label="Retry download of {t.track}">Retry</button>
 			{:else if status === 'downloading' || status === 'queued'}
-				<span class="inline-flex items-center gap-1.5 text-blue-400 text-xs font-medium">
-					<Loader2 class="w-3.5 h-3.5 animate-spin" />
-					{status === 'queued' ? 'Queued' : 'Downloading'}
-				</span>
+				<span class="busy"><Loader2 class="w-3.5 h-3.5 animate-spin" aria-hidden="true" />{status === 'queued' ? 'Queued' : 'Downloading'}</span>
 			{:else}
-				<Button variant="success" size="sm" onclick={() => downloadOne(t)} aria-label="Download {t.track}" title="Download">
-					<Download class="w-3 h-3" />
-					Download
-				</Button>
+				<button onclick={() => downloadOne(t)} class="ibtn dl wide" title="Download" aria-label="Download {t.track}">
+					<Download class="w-4 h-4" aria-hidden="true" />
+					<span class="hidden md:inline">Download</span>
+				</button>
 			{/if}
 		</div>
 	</div>
 {/snippet}
 
-<!-- Header card with subtitle -->
-<Card padding="p-4" class="mb-4">
-	<div class="flex flex-wrap items-start gap-3">
-		<div class="flex items-start gap-3 flex-1 min-w-0">
-			<div class="w-10 h-10 rounded-lg bg-[var(--color-discover)]/15 text-[var(--color-discover)] flex items-center justify-center flex-shrink-0">
-				{#if mode === 'tailored'}
-					<Radar class="w-5 h-5" />
-				{:else}
-					<Shuffle class="w-5 h-5" />
-				{/if}
-			</div>
-			<div class="min-w-0">
-				<div class="flex items-center gap-2 flex-wrap">
-					<span class="font-semibold text-[var(--text-primary)]">Weekly radar</span>
-					{#if mode === 'tailored'}
-						<span class="text-xs text-[var(--text-muted)]">Refreshes weekly</span>
-					{:else}
-						<span class="text-xs text-[var(--text-muted)]">Mixed new music — explore freely</span>
-					{/if}
-				</div>
-				<div class="text-xs text-[var(--text-secondary)] mt-0.5">
-					{#if mode === 'tailored'}
-						Taste-driven picks from your AI recommender — tracks similar to what you already love that aren't in your library yet.
-					{:else}
-						Broader discovery — Spotify new releases and Last.fm chart movers, filtered to tracks you don't have yet.
-					{/if}
-				</div>
-				<div class="mt-1 flex items-center gap-3 text-xs text-[var(--text-muted)]">
-					{#if mode === 'tailored'}
-						<span class="inline-flex items-center gap-1">
-							<Calendar class="w-3 h-3" />
-							Last refreshed: <span class="font-mono text-[var(--text-secondary)] ml-1">{formatDate(lastRefreshed)}</span>
-							{#if lastRefreshed}
-								<span class="text-[var(--text-disabled)]">({formatRelativeTime(lastRefreshed)})</span>
-							{/if}
-						</span>
-					{/if}
-					{#if total > 0}
-						<span>{missingCount} missing{inLibraryCount > 0 ? `, ${inLibraryCount} in library` : ''}</span>
-					{/if}
-				</div>
-			</div>
+<Section source="fm" icon={mode === 'tailored' ? Radar : Shuffle}
+	from={mode === 'tailored' ? 'From your recommender, refreshed weekly' : 'From Spotify and Last.fm'}
+	title="Weekly radar"
+	aside={total > 0 ? `${missingCount.toLocaleString()} missing` : ''}>
+	<div class="dhead">
+		<div class="chips !mb-0" role="group" aria-label="Kind of picks">
+			<button class="chip" onclick={() => setMode('tailored')} aria-pressed={mode === 'tailored'}>Tailored</button>
+			<button class="chip" onclick={() => setMode('general')} aria-pressed={mode === 'general'}>General</button>
 		</div>
-		<div class="flex items-center gap-2">
+		<p class="dline">
+			{#if mode === 'tailored'}
+				Taste-driven picks from your AI recommender — tracks similar to what you already love that aren't in your library yet.
+				{#if lastRefreshed}Last refreshed {formatDate(lastRefreshed)} ({formatRelativeTime(lastRefreshed)}).{:else}Not refreshed yet.{/if}
+			{:else}
+				Broader discovery — Spotify new releases and Last.fm chart movers, filtered to tracks you don't have yet. Mixed new music, explore freely.
+			{/if}
+			{#if total > 0}<b>{missingCount}</b> missing{inLibraryCount > 0 ? `, ${inLibraryCount} in your library` : ''}.{/if}
+		</p>
+		<!-- With nothing to show, the empty state below carries the action. -->
+		{#if tracks.length || loading || (message && mode === 'general')}
+		<div class="dacts">
 			<Button variant="default" size="sm" onclick={load} loading={loading} disabled={runningRefresh}>
-				<RefreshCw class="w-3.5 h-3.5" />
+				{#if !loading}<RefreshCw class="w-3.5 h-3.5" />{/if}
 				Reload
 			</Button>
 			{#if missingCount > 0}
@@ -275,53 +235,37 @@
 				</Button>
 			{/if}
 		</div>
+		{/if}
 	</div>
-	<div class="mt-3">
-		<FilterPills
-			variant="outline"
-			value={mode}
-			onchange={setMode}
-			options={[
-				{ value: 'tailored', label: 'Tailored', color: 'discover' },
-				{ value: 'general', label: 'General', color: 'discover' },
-			]}
-		/>
-	</div>
-</Card>
 
-{#if loading && !tracks.length}
-	<Card padding="p-0">
-		<div class="space-y-0.5">
+	{#if loading && !tracks.length}
+		<div class="space-y-1" aria-hidden="true">
 			{#each Array(8) as _}
-				<div class="px-4 py-3 flex items-center gap-4">
-					<Skeleton class="h-4 w-8" />
-					<Skeleton class="h-10 w-10 rounded" />
+				<div class="py-2.5 flex items-center gap-3">
+					<Skeleton class="h-4 w-6" />
+					<Skeleton class="h-10 w-10 rounded-lg" />
 					<div class="flex-1 space-y-1.5">
-						<Skeleton class="h-4 w-40" />
+						<Skeleton class="h-4 w-40 max-w-full" />
 						<Skeleton class="h-3 w-28" />
 					</div>
 					<Skeleton class="h-5 w-16 rounded-full" />
 				</div>
 			{/each}
 		</div>
-	</Card>
-{:else if message}
-	<Card>
-		<EmptyState title="No tailored picks yet" description={message}>
+	{:else if message}
+		<EmptyState compact title="No tailored picks yet" description={message}>
 			{#snippet icon()}<Radar class="w-12 h-12" />{/snippet}
+			{#snippet action()}
+				{#if mode === 'tailored'}
+					<Button variant="primary" size="sm" onclick={regenerate} loading={runningRefresh}>
+						<Radar class="w-3.5 h-3.5" />
+						Regenerate now
+					</Button>
+				{/if}
+			{/snippet}
 		</EmptyState>
-		{#if mode === 'tailored'}
-			<div class="flex justify-center mt-3">
-				<Button variant="primary" size="sm" onclick={regenerate} loading={runningRefresh}>
-					<Radar class="w-3.5 h-3.5" />
-					Regenerate now
-				</Button>
-			</div>
-		{/if}
-	</Card>
-{:else if !tracks.length}
-	<Card>
-		<EmptyState title="Nothing to show" description={mode === 'tailored' ? 'No pending recommendations match.' : 'No new tracks found right now. Try again in a bit.'}>
+	{:else if !tracks.length}
+		<EmptyState compact title="Nothing to show" description={mode === 'tailored' ? 'No pending recommendations match.' : 'No new tracks found right now. Try again in a bit.'}>
 			{#snippet icon()}<Music class="w-12 h-12" />{/snippet}
 			{#snippet action()}
 				{#if mode === 'tailored'}
@@ -331,13 +275,16 @@
 				{/if}
 			{/snippet}
 		</EmptyState>
-	</Card>
-{:else}
-	<Card padding="p-0">
-		<div class="space-y-0.5">
+	{:else}
+		<div>
 			{#each tracks as t, i}
 				{@render trackRow(t, i)}
 			{/each}
 		</div>
-	</Card>
-{/if}
+	{/if}
+</Section>
+
+<style>
+	/* In-library rows grey their title (DESIGN.md rule 11: never opacity). */
+	.rt.dim { color: var(--ink-2); font-weight: 500; }
+</style>

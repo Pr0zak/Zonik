@@ -122,7 +122,7 @@
 <!-- role/tabindex are set only when the row opens the drawer -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <div
-	class="grid {DONE_GRID} max-md:grid-cols-[10px_minmax(0,1fr)_28px] items-center max-md:items-start gap-x-2.5 gap-y-1 px-3 py-1.5 max-md:px-2 max-md:py-2.5 text-xs leading-4 rounded-lg transition-colors
+	class="grid {DONE_GRID} max-md:grid-cols-[10px_minmax(0,1fr)_44px] items-center max-md:items-start gap-x-2.5 gap-y-1 px-3 py-1.5 max-md:px-2 max-md:py-2.5 text-xs leading-4 rounded-lg transition-colors
 		{onOpen ? 'cursor-pointer' : ''} {selected ? 'bg-[var(--surface-container-high)]' : 'hover:bg-[var(--surface-container-high)]'}"
 	role={onOpen ? 'button' : undefined}
 	tabindex={onOpen ? 0 : undefined}
@@ -162,12 +162,12 @@
 				{trackId ? (muted ? 'Open existing' : 'Open track') : 'In library'}
 			</a>
 			<a href={libraryHref} onclick={(e) => e.stopPropagation()} aria-label={muted ? 'Open existing' : 'Open track'}
-				class="md:hidden w-7 h-7 rounded-md inline-flex items-center justify-center text-sky-400 hover:bg-[var(--surface-container-high)]">
+				class="md:hidden w-11 h-11 rounded-md inline-flex items-center justify-center text-sky-400 hover:bg-[var(--surface-container-high)]">
 				<ArrowRight class="w-3.5 h-3.5" />
 			</a>
 		{/if}
 		{#if onRemove}
-			<Button variant="icon" size="sm" class="hover:!text-rose-400 flex-shrink-0" title="Remove: deletes the row on the server" aria-label="Remove"
+			<Button variant="icon" size="sm" class="hover:!text-rose-400 flex-shrink-0 max-md:!w-11 max-md:!h-11" title="Remove: deletes the row on the server" aria-label="Remove"
 				onclick={(e) => { e.stopPropagation(); onRemove(job); }}>
 				<X class="w-3.5 h-3.5" />
 			</Button>

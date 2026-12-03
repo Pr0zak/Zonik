@@ -4,6 +4,8 @@
 	 * navigation. Desktop uses the sidebar instead.
 	 */
 	import { page } from '$app/stores';
+	import { page as pageState } from '$app/state';
+	import { goto } from '$app/navigation';
 	import { sidebarOpen } from '$lib/stores.js';
 	import { currentUser, isAdmin } from '$lib/auth.js';
 	import { LayoutDashboard, Library, Download, CalendarClock, Compass, Ellipsis } from 'lucide-svelte';
@@ -25,11 +27,18 @@
 <nav class="tabs" aria-label="Main">
 	{#each tabs as t (t.href)}
 		{@const on = isActive($page.url.pathname, t.href) && !$sidebarOpen}
-		<a href={t.href} class:on aria-current={on ? 'page' : undefined} onclick={() => ($sidebarOpen = false)}>
+		<a href={t.href} class:on aria-current={on ? 'page' : undefined} onclick={(e) => {
+			// With the menu open, the tab replaces the menu's history entry (see Sidebar.svelte).
+			if ($sidebarOpen && pageState.state?.overlay === 'nav') { e.preventDefault(); $sidebarOpen = false; goto(t.href, { replaceState: true }); }
+			else $sidebarOpen = false;
+		}}>
 			<span class="ib"><t.icon class="w-[22px] h-[22px]" /></span>{t.label}
 		</a>
 	{/each}
-	<button class:on={$sidebarOpen || onMorePage} aria-expanded={$sidebarOpen} onclick={() => ($sidebarOpen = !$sidebarOpen)}>
+	<button class:on={$sidebarOpen || onMorePage} aria-expanded={$sidebarOpen} onclick={() => {
+		if ($sidebarOpen && pageState.state?.overlay === 'nav') history.back();
+		else $sidebarOpen = !$sidebarOpen;
+	}}>
 		<span class="ib"><Ellipsis class="w-[22px] h-[22px]" /></span>More
 	</button>
 </nav>
