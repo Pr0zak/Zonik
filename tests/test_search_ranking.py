@@ -164,12 +164,14 @@ async def test_fallback_variants_run_concurrently_and_merge():
 
 @pytest.mark.asyncio
 async def test_album_fallback_recorded_in_stats(monkeypatch):
-    import backend.services.lastfm as lastfm
+    import backend.services.music_data as music_data
+    asked = []
 
-    async def fake_track_info(artist, track):
+    async def fake_track_info(artist, track, light=False):
+        asked.append((artist, track, light))
         return {"album": "Let Love In"}
 
-    monkeypatch.setattr(lastfm, "get_track_info", fake_track_info)
+    monkeypatch.setattr(music_data, "track_info", fake_track_info)
 
     async def search(q):
         if "Let Love In" in q:
@@ -199,6 +201,26 @@ async def test_album_fallback_recorded_in_stats(monkeypatch):
     assert [e["event"] for e in album_events] == ["query_start", "query_end"]
     assert album_events[0]["i"] == album_events[0]["n"] == n_variants + 1
     assert stats["candidates"][0]["username"] == "alice"
+    assert asked == [("Nick Cave & The Bad Seeds", "Red Right Hand", True)]  # light lookup
+
+
+@pytest.mark.asyncio
+async def test_album_fallback_skipped_when_lookup_fails(monkeypatch):
+    import backend.services.music_data as music_data
+
+    async def failing_track_info(artist, track, light=False):
+        raise RuntimeError("sources down")
+
+    monkeypatch.setattr(music_data, "track_info", failing_track_info)
+
+    async def search(q):
+        return []
+
+    client = SimpleNamespace(search=search, reputation=None)
+    stats = {}
+    picked = await search_multi_strategy_native(client, "Nick Cave & The Bad Seeds", "Red Right Hand",
+                                                stats=stats)
+    assert picked == [] and stats["album_query"] is None
 
 
 @pytest.mark.asyncio
@@ -391,6 +413,8 @@ async def test_search_soulseek_endpoint_fallback(monkeypatch):
     monkeypatch.setattr("backend.soulseek.get_client", lambda: fake_client)
     monkeypatch.setattr("backend.api.download.is_blacklisted", AsyncMock(return_value=None))
     monkeypatch.setattr("backend.api.download.find_in_library", AsyncMock(return_value=None))
+    # The album lookup (music_data, light) stays off the network.
+    monkeypatch.setattr("backend.services.music_data.track_info", AsyncMock(return_value=None))
 
     # Freeform search for "red right hand"
     mock_db = AsyncMock()

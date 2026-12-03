@@ -112,6 +112,9 @@ class ServiceConfig(BaseModel):
     lastfm_api_key: str = ""
     lastfm_write_api_key: str = ""
     lastfm_write_api_secret: str = ""
+    # ListenBrainz (token is a secret: empty means "leave unchanged")
+    listenbrainz_token: str = ""
+    listenbrainz_username: str | None = None
     # Spotify
     spotify_client_id: str = ""
     spotify_client_secret: str = ""
@@ -170,6 +173,9 @@ async def get_service_config():
         "lastfm_session_key": "",
         "has_lastfm_session_key": bool(settings.lastfm.session_key),
         "lastfm_username": settings.lastfm.username,
+        "listenbrainz_token": "",
+        "has_listenbrainz_token": bool(settings.listenbrainz.token),
+        "listenbrainz_username": settings.listenbrainz.username,
         "spotify_client_id": settings.spotify.client_id,
         "spotify_client_secret": "",
         "has_spotify_client_secret": bool(settings.spotify.client_secret),
@@ -230,6 +236,13 @@ async def update_service_config(req: ServiceConfig):
     if req.lastfm_write_api_secret:
         lastfm["write_api_secret"] = req.lastfm_write_api_secret
     raw["lastfm"] = {**settings.lastfm.model_dump(), **lastfm}
+
+    listenbrainz = raw.get("listenbrainz", {})
+    if req.listenbrainz_token:
+        listenbrainz["token"] = req.listenbrainz_token.strip()
+    if req.listenbrainz_username is not None:  # None = an older client that doesn't know the field
+        listenbrainz["username"] = req.listenbrainz_username.strip()
+    raw["listenbrainz"] = {**settings.listenbrainz.model_dump(), **listenbrainz}
 
     # Update library section
     library = raw.get("library", {})
@@ -361,6 +374,29 @@ async def update_shuffle_settings(req: ShuffleSettings, request: Request, db: As
     return await _shuffle_response(db, await caller_id(request, db))
 
 
+async def _listenbrainz_check(token: str, timeout: float = 10) -> dict:
+    """GET /1/validate-token. ok with the account name, error "Token rejected", or warning
+    when no token is set."""
+    if not token:
+        return {"status": "warning", "code": "not_configured", "message": "Not configured"}
+    import httpx
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            resp = await client.get("https://api.listenbrainz.org/1/validate-token",
+                                    headers={"Authorization": f"Token {token}"})
+        data = resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {}
+        if resp.status_code == 200 and data.get("valid"):
+            name = data.get("user_name") or ""
+            return {"status": "ok", "message": f"Connected as {name}" if name else "Connected",
+                    "username": name}
+        if resp.status_code in (200, 401) or data.get("valid") is False:
+            return {"status": "error", "code": "token_rejected",
+                    "message": "Token rejected. Copy it again from listenbrainz.org, Settings, User token."}
+        return {"status": "error", "message": f"HTTP {resp.status_code}"}
+    except Exception as e:
+        return {"status": "error", "message": str(e) or type(e).__name__}
+
+
 @router.post("/test/{service}")
 async def test_service(service: str):
     """Test connectivity to a configured service."""
@@ -388,6 +424,9 @@ async def test_service(service: str):
                 return {"status": "ok", "message": "Connected"}
         except Exception as e:
             return {"status": "error", "message": str(e)}
+
+    elif service == "listenbrainz":
+        return await _listenbrainz_check(settings.listenbrainz.token, timeout=10)
 
     elif service == "soulseek":
         username = settings.soulseek.username
@@ -796,7 +835,9 @@ async def health_check():
                 data = resp.json()
                 if data.get("error") == 33:
                     from backend.services.lastfm import PRO_REQUIRED_MESSAGE
-                    checks["lastfm"] = {"status": "error", "code": "pro_required", "message": PRO_REQUIRED_MESSAGE}
+                    # Its reads are replaced by ListenBrainz, Deezer and MusicBrainz, so this
+                    # only affects scrobbling and loves: a warning, not an outage.
+                    checks["lastfm"] = {"status": "warning", "code": "pro_required", "message": PRO_REQUIRED_MESSAGE}
                 elif "error" in data:
                     checks["lastfm"] = {"status": "error", "message": data.get("message", "API error")}
                 else:
@@ -805,6 +846,9 @@ async def health_check():
             checks["lastfm"] = {"status": "error", "message": str(e)}
     else:
         checks["lastfm"] = {"status": "warning", "message": "Not configured"}
+
+    # ListenBrainz
+    checks["listenbrainz"] = await _listenbrainz_check(settings.listenbrainz.token, timeout=5)
 
     # Lidarr
     if settings.lidarr.enabled and settings.lidarr.url:

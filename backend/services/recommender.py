@@ -368,33 +368,85 @@ async def _batch_fetch_itunes(candidates: list[dict], max_concurrent: int = 5) -
     log.info(f"iTunes metadata: {fetched}/{len(candidates)} with cover art")
 
 
-async def _fetch_candidate_tags(candidates: list[dict]) -> None:
-    """Fetch Last.fm tags for candidates that don't have them yet (in-place update)."""
-    from backend.services.lastfm import get_track_info
+# Tags found by _fetch_candidate_tags, by normalized (artist, title) and by artist, kept for
+# the life of the process so the next refresh only looks up new candidates.
+_TAG_CACHE_TTL_S = 7 * 86400
+_TAG_CACHE_MAX = 5000
+_track_tag_cache: dict[tuple[str, str], tuple[float, list[str]]] = {}
+_artist_tag_cache: dict[str, tuple[float, list[str]]] = {}
+# Full music_data.track_info lookups per call. Each costs a few MusicBrainz/ListenBrainz
+# requests paced at ~1/s (so ~3-5 s uncached); the rest get their artist's tags when another
+# of the artist's tracks was looked up, or stay untagged (genre_match then falls back to
+# source_detail).
+TAG_LOOKUPS_PER_CALL = 40
 
+
+def _tag_cache_get(cache: dict, key) -> list[str] | None:
+    hit = cache.get(key)
+    if hit is None:
+        return None
+    if time.monotonic() - hit[0] > _TAG_CACHE_TTL_S:
+        cache.pop(key, None)
+        return None
+    return hit[1]
+
+
+def _tag_cache_put(cache: dict, key, tags: list[str]) -> None:
+    if len(cache) >= _TAG_CACHE_MAX:
+        cache.pop(next(iter(cache)))
+    cache[key] = (time.monotonic(), tags)
+
+
+async def _fetch_candidate_tags(candidates: list[dict], max_lookups: int | None = None) -> None:
+    """Fill `tags` (top 5) on candidates that have none, in place, from
+    music_data.track_info (MusicBrainz recording genres/tags, falling back to the artist's).
+
+    Order matters: candidates are looked up first to last, at most `max_lookups`
+    (default TAG_LOOKUPS_PER_CALL) uncached lookups per call. Results are cached per track
+    and per artist for a week; a candidate past the cap gets its artist's cached tags."""
+    from backend.services.music_data import track_info
+
+    budget = TAG_LOOKUPS_PER_CALL if max_lookups is None else max_lookups
+    deferred = []
     for c in candidates:
         if c.get("tags"):
             continue
+        tk = (key_artist(c["artist"]), key_title(c["track"]))
+        cached = _tag_cache_get(_track_tag_cache, tk)
+        if cached is not None:
+            if cached:
+                c["tags"] = cached
+            continue
+        if budget <= 0:
+            deferred.append(c)
+            continue
+        budget -= 1
         try:
-            info = await get_track_info(c["artist"], c["track"])
-            if info and info.get("tags"):
-                c["tags"] = info["tags"][:5]  # Top 5 tags
+            info = await track_info(c["artist"], c["track"])
         except Exception as e:
             log.debug(f"Tag fetch error for {c['artist']} - {c['track']}: {e}")
+            continue
+        tags = list((info or {}).get("tags") or [])[:5]
+        _tag_cache_put(_track_tag_cache, tk, tags)
+        if tags:
+            c["tags"] = tags
+            _tag_cache_put(_artist_tag_cache, tk[0], tags)
+    for c in deferred:
+        tags = _tag_cache_get(_artist_tag_cache, key_artist(c["artist"]))
+        if tags:
+            c["tags"] = tags
 
 
 async def source_candidates(db: AsyncSession, profile: dict, user_id: str | None = None) -> list[dict]:
-    """Source recommendation candidates from Last.fm for one user (None = the owner):
-    their favorites and rejections steer it; library, blacklist and backoff are global."""
-    from backend.services.lastfm import (
-        get_similar_tracks, get_similar_artists,
-        get_artist_top_tracks, get_top_tracks, get_track_info,
-    )
+    """Source recommendation candidates for one user (None = the owner) from
+    backend/services/music_data (ListenBrainz, MusicBrainz, Deezer, Apple Music): their
+    favorites and rejections steer it; library, blacklist and backoff are global.
 
-    settings = get_settings()
-    if not settings.lastfm.api_key:
-        log.warning("No Last.fm API key — cannot source candidates")
-        return []
+    Candidate keys keep their historical names: `lastfm_match` is the similarity (0..1) from
+    music_data (`match_source` says which service), `lastfm_listeners` is the popularity
+    number, Deezer's rank (0..~1,000,000) or ListenBrainz's user count (far smaller), which
+    score_candidate divides by 1,000,000."""
+    from backend.services import music_data
 
     library_keys = await _get_library_keys(db)
     bl_artists, bl_tracks = await _get_blacklisted(db)
@@ -417,7 +469,9 @@ async def source_candidates(db: AsyncSession, profile: dict, user_id: str | None
     candidates: dict[str, dict] = {}  # key -> candidate
 
     def add_candidate(artist: str, track: str, source: str, source_detail: str = "",
-                      listeners: int = 0, match: float = 0.0):
+                      listeners: int = 0, match: float = 0.0, match_source: str = ""):
+        if not artist or not track:
+            return
         key = f"{key_artist(artist)}::{key_title(track)}"
         if key in library_keys:
             return
@@ -433,6 +487,7 @@ async def source_candidates(db: AsyncSession, profile: dict, user_id: str | None
             # Keep highest match score
             if match > (candidates[key].get("lastfm_match") or 0):
                 candidates[key]["lastfm_match"] = match
+                candidates[key]["match_source"] = match_source
             return
         candidates[key] = {
             "artist": artist,
@@ -441,6 +496,7 @@ async def source_candidates(db: AsyncSession, profile: dict, user_id: str | None
             "source_detail": source_detail,
             "lastfm_listeners": listeners,
             "lastfm_match": match,
+            "match_source": match_source,
         }
 
     # Strategy 1: Similar tracks from favorites (top 20 favorites, 10 similar each)
@@ -456,12 +512,12 @@ async def source_candidates(db: AsyncSession, profile: dict, user_id: str | None
     fav_tracks = fav_result.all()
     for title, artist_name in fav_tracks:
         try:
-            similar = await get_similar_tracks(artist_name, title, limit=10)
+            similar = await music_data.similar_tracks(artist_name, title, limit=10)
             for s in similar:
                 add_candidate(
                     s["artist"], s["name"], "similar_track",
                     f"Similar to {artist_name} — {title}",
-                    match=s.get("match", 0),
+                    match=s.get("match", 0), match_source=s.get("source", ""),
                 )
         except Exception as e:
             log.debug(f"Similar tracks error for {artist_name} - {title}: {e}")
@@ -470,15 +526,16 @@ async def source_candidates(db: AsyncSession, profile: dict, user_id: str | None
     fav_artists = profile.get("favorite_artists", [])[:10]
     for artist_name in fav_artists:
         try:
-            similar = await get_similar_artists(artist_name, limit=5)
+            similar = await music_data.similar_artists(artist_name, limit=5)
             for sa in similar[:3]:
-                top = await get_artist_top_tracks(sa["name"], limit=5)
+                top = await music_data.artist_top_tracks(sa["name"], limit=5)
                 for t in top:
                     add_candidate(
                         t["artist"], t["name"], "similar_artist",
                         f"Top track by {sa['name']} (similar to {artist_name})",
                         listeners=t.get("listeners", 0),
                         match=sa.get("match", 0),
+                        match_source="+".join(sa.get("sources") or []),
                     )
         except Exception as e:
             log.debug(f"Similar artists error for {artist_name}: {e}")
@@ -487,28 +544,24 @@ async def source_candidates(db: AsyncSession, profile: dict, user_id: str | None
     top_genres = list(profile.get("genre_distribution", {}).keys())[:5]
     for genre in top_genres:
         try:
-            from backend.services.lastfm import lastfm_api
-            data = await lastfm_api("tag.getTopTracks", {"tag": genre, "limit": "20"})
-            if data and "tracks" in data:
-                tracks = data["tracks"].get("track", [])
-                for t in tracks[:20]:
-                    add_candidate(
-                        t.get("artist", {}).get("name", ""),
-                        t.get("name", ""),
-                        "tag",
-                        f"Top {genre} track",
-                        listeners=int(t.get("listeners", 0)),
-                    )
+            for t in await music_data.genre_tracks(genre, limit=20):
+                add_candidate(
+                    t.get("artist", ""),
+                    t.get("name", ""),
+                    "tag",
+                    f"Top {genre} track",
+                    listeners=int(t.get("listeners") or 0),
+                )
         except Exception as e:
             log.debug(f"Tag discovery error for {genre}: {e}")
 
     # Strategy 4: Trending overlap (chart filtered by matching genres)
     try:
-        chart = await get_top_tracks(limit=50)
+        chart = await music_data.chart_tracks(limit=50)
         for t in chart:
             add_candidate(
                 t["artist"], t["name"], "trending",
-                "Last.fm trending",
+                "Trending in the charts",
                 listeners=t.get("listeners", 0),
             )
     except Exception as e:
@@ -521,6 +574,10 @@ async def source_candidates(db: AsyncSession, profile: dict, user_id: str | None
 # ---------------------------------------------------------------------------
 # 3. Scoring Engine
 # ---------------------------------------------------------------------------
+
+SOURCING_EMPTY_MESSAGE = ("No candidates from the music data sources (ListenBrainz, MusicBrainz, "
+                          "Deezer, Apple Music): they did not answer or knew none of the seeds")
+
 
 def weighted_score(cfg, artist_affinity: float, genre_match: float, lastfm_similar: float,
                    popularity: float, novelty: float, clap_similarity: float | None = None) -> float:
@@ -561,7 +618,7 @@ def score_candidate(candidate: dict, profile: dict, clap_centroid: bytes | None 
         artist_affinity = 0.0
     breakdown["artist_affinity"] = round(artist_affinity, 3)
 
-    # Genre match — use Last.fm tags when available, fall back to source_detail
+    # Genre match — use MusicBrainz tags (music_data.track_info) when available, fall back to source_detail
     genre_dist = profile.get("genre_distribution", {})
     genre_dist_lower = {g.lower(): pct for g, pct in genre_dist.items()}
     genre_match = 0.0
@@ -586,7 +643,7 @@ def score_candidate(candidate: dict, profile: dict, clap_centroid: bytes | None 
                 break
     breakdown["genre_match"] = round(genre_match, 3)
 
-    # Last.fm similarity score
+    # Similarity score from music_data (ListenBrainz / Deezer); key name kept for the API and UI
     lastfm_similar = candidate.get("lastfm_match") or 0.0
     breakdown["lastfm_similar"] = round(lastfm_similar, 3)
 
@@ -598,7 +655,8 @@ def score_candidate(candidate: dict, profile: dict, clap_centroid: bytes | None 
     breakdown["audio_match"] = 0.0
     breakdown["clap_similarity"] = 0.0
 
-    # Popularity
+    # Popularity. Deezer's rank runs to ~1,000,000, so the scale fits Deezer items; ListenBrainz
+    # user counts (genre picks, LB-only artist tops) are 10-50x smaller and score low here.
     listeners = candidate.get("lastfm_listeners") or 0
     popularity = min(1.0, listeners / 1_000_000)
     breakdown["popularity"] = round(popularity, 3)
@@ -618,6 +676,15 @@ def score_candidate(candidate: dict, profile: dict, clap_centroid: bytes | None 
     return round(min(1.0, max(0.0, score)), 3), breakdown
 
 
+def _similar_label(match_source: str) -> str:
+    """Explanation phrase for a strong similarity score, named after where it came from."""
+    if "listenbrainz" in (match_source or ""):
+        return "played by similar listeners on ListenBrainz"
+    if "deezer" in (match_source or ""):
+        return "closely related on Deezer"
+    return "highly similar to your favorites"
+
+
 def _generate_explanation(candidate: dict, breakdown: dict, clap_threshold: float | None = None) -> str:
     """Generate a human-readable explanation for the recommendation."""
     parts = []
@@ -631,7 +698,7 @@ def _generate_explanation(candidate: dict, breakdown: dict, clap_threshold: floa
     elif source == "tag" and detail:
         parts.append(detail)
     elif source == "trending":
-        parts.append("Currently trending on Last.fm")
+        parts.append("Currently trending in the charts")
 
     # Highlight strongest signal (CLAP gets its own phrase below, so it doesn't compete)
     others = {k: v for k, v in breakdown.items() if k != "clap_similarity"}
@@ -639,7 +706,7 @@ def _generate_explanation(candidate: dict, breakdown: dict, clap_threshold: floa
     signal_labels = {
         "artist_affinity": "matches your favorite artists",
         "genre_match": "fits your preferred genres",
-        "lastfm_similar": "highly similar on Last.fm",
+        "lastfm_similar": _similar_label(candidate.get("match_source", "")),
         "novelty": "introduces a new artist",
         "popularity": "widely popular",
     }
@@ -1165,7 +1232,7 @@ async def refresh_recommendations(
     clap_validated = await validate_downloaded_recommendations(db, user_id)
 
     if on_progress:
-        await on_progress(1, total_steps, "Sourcing candidates from Last.fm...")
+        await on_progress(1, total_steps, "Sourcing candidates (ListenBrainz, Deezer, Apple Music)...")
 
     # Step 2: Source candidates
     candidates = await source_candidates(db, profile, user_id)
@@ -1173,9 +1240,11 @@ async def refresh_recommendations(
     if on_progress:
         await on_progress(2, total_steps, f"Fetching tags for {len(candidates)} candidates...")
 
-    # Step 2b: Fetch Last.fm tags for top candidates (improves genre scoring)
-    # Only fetch for first 200 to stay within rate limits
-    await _fetch_candidate_tags(candidates[:200])
+    # Step 2b: Fetch tags for top candidates (improves genre scoring). The best-matched
+    # candidates go first; _fetch_candidate_tags caps the uncached lookups (MusicBrainz is
+    # paced at 1/s) and caches the rest for the next refresh.
+    tag_order = sorted(candidates, key=lambda c: -(c.get("lastfm_match") or 0))
+    await _fetch_candidate_tags(tag_order[:200])
 
     if on_progress:
         await on_progress(3, total_steps, f"Scoring {len(candidates)} candidates...")
@@ -1287,24 +1356,27 @@ async def refresh_recommendations(
     if on_progress:
         await on_progress(step, total_steps, "Saving recommendations...")
 
-    # While Last.fm refuses reads most sourcing strategies return nothing; keep the current
-    # recommendations instead of replacing them with an almost empty list.
-    from backend.services.lastfm import reads_blocked, PRO_REQUIRED_MESSAGE
-    if reads_blocked():
-        existing_pending = (await db.execute(
-            select(func.count()).select_from(Recommendation).where(
-                Recommendation.status == "pending", _rec_owned_by(user_id))
-        )).scalar() or 0
-        if existing_pending > len(top):
-            log.warning("Recommendation refresh kept %d existing recommendations: %s", existing_pending, PRO_REQUIRED_MESSAGE)
-            if on_progress:
-                await on_progress(total_steps, total_steps, "Kept the current recommendations")
-            return {
-                "candidates_sourced": len(candidates),
-                "recommendations_saved": 0,
-                "kept_existing": existing_pending,
-                "reason": PRO_REQUIRED_MESSAGE,
-            }
+    # When sourcing comes back empty or badly short (sources down or rate limiting), keep the
+    # current recommendations instead of replacing them with an almost empty list.
+    existing_pending = (await db.execute(
+        select(func.count()).select_from(Recommendation).where(
+            Recommendation.status == "pending", _rec_owned_by(user_id))
+    )).scalar() or 0
+    if existing_pending and (not top or len(top) * 2 < existing_pending):
+        reason = (SOURCING_EMPTY_MESSAGE if not candidates else
+                  f"Only {len(top)} recommendations from the music data sources against "
+                  f"{existing_pending} current ones; kept the current list")
+        log.warning("Recommendation refresh kept %d existing recommendations: %s", existing_pending, reason)
+        if on_progress:
+            await on_progress(total_steps, total_steps, "Kept the current recommendations")
+        return {
+            "candidates_sourced": len(candidates),
+            "recommendations_saved": 0,
+            "kept_existing": existing_pending,
+            "reason": reason,
+        }
+    if not candidates:
+        log.warning("Recommendation refresh: %s", SOURCING_EMPTY_MESSAGE)
 
     # Step 5: Expire old pending recommendations
     await db.execute(
@@ -1354,6 +1426,7 @@ async def refresh_recommendations(
     result = {
         "candidates_sourced": len(candidates),
         "recommendations_saved": len(top),
+        **({"reason": SOURCING_EMPTY_MESSAGE} if not candidates else {}),
         "top_score": top[0]["score"] if top else 0,
         "clap_validated": clap_validated,
         "clap_previews_scored": preview_stats["scored"],

@@ -198,7 +198,7 @@
 {/snippet}
 
 <Section source="fm" icon={mode === 'tailored' ? Radar : Shuffle}
-	from={mode === 'tailored' ? 'From your recommender, refreshed weekly' : 'From Spotify and Last.fm'}
+	from={mode === 'tailored' ? 'From your recommender, refreshed weekly' : 'From Spotify, Deezer and Apple Music'}
 	title="Weekly radar"
 	aside={total > 0 ? `${missingCount.toLocaleString()} missing` : ''}>
 	<div class="dhead">
@@ -211,7 +211,7 @@
 				Taste-driven picks from your AI recommender — tracks similar to what you already love that aren't in your library yet.
 				{#if lastRefreshed}Last refreshed {formatDate(lastRefreshed)} ({formatRelativeTime(lastRefreshed)}).{:else}Not refreshed yet.{/if}
 			{:else}
-				Broader discovery — Spotify new releases and Last.fm chart movers, filtered to tracks you don't have yet. Mixed new music, explore freely.
+				Broader discovery: Spotify new releases and chart movers from Deezer and Apple Music, filtered to tracks you don't have yet.
 			{/if}
 			{#if total > 0}<b>{missingCount}</b> missing{inLibraryCount > 0 ? `, ${inLibraryCount} in your library` : ''}.{/if}
 		</p>

@@ -32,7 +32,11 @@
 	// What each service's outage means, in plain words; the raw error stays in the row's tooltip.
 	const OUTAGE = {
 		redis: { title: 'The task queue (Redis) is down', detail: "Scheduled tasks, downloads and scans can't run until it's back. Logs has the error.", action: 'Logs', href: '/logs' },
-		lastfm: { title: 'Last.fm data is paused', detail: 'Last.fm now needs a Pro subscription for charts, similar tracks and track info. Top Charts Sync, Similar Track Discovery and Remix Discovery are skipped; scrobbling still works.', action: 'Last.fm', href: '/settings?section=lastfm' },
+		// Last.fm's data is replaced by ListenBrainz, Deezer and MusicBrainz, so only scrobbling and
+		// favorites sync depend on it: a review item, not a problem. (A Pro-required refusal comes
+		// back as a warning and shows no row at all.)
+		lastfm: { severity: 'warning', title: "Last.fm isn't answering", detail: 'Charts, similar tracks and track info come from ListenBrainz, Deezer and MusicBrainz, so this only affects scrobbling and favorites sync to Last.fm.', action: 'Last.fm', href: '/settings?section=lastfm' },
+		listenbrainz: { severity: 'warning', title: "ListenBrainz isn't working", detail: 'Similar tracks and genre picks may come back empty and your plays are not sent there. Check the user token in Settings.', action: 'ListenBrainz', href: '/settings?section=listenbrainz' },
 		database: { title: 'The database is down', detail: "Nothing can be read or saved until it's back. Logs has the error.", action: 'Logs', href: '/logs' },
 	};
 	let down = $derived(Object.entries(health?.services || {}).filter(([, v]) => v.status === 'error')

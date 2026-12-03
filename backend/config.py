@@ -104,6 +104,34 @@ class LastfmConfig(BaseModel):
     username: str = ""
 
 
+class ListenBrainzConfig(BaseModel):
+    # A free ListenBrainz user token (listenbrainz.org/settings). Optional for most reads, but
+    # /1/metadata/lookup (artist + title -> recording MBID) and some other endpoints answer 401
+    # without one, and limits are higher with it. Also used to submit listens.
+    token: str = ""
+    username: str = ""
+
+
+class MusicDataConfig(BaseModel):
+    """Knobs for the Last.fm replacement layer (backend/services/music_data.py)."""
+    # Apple Music most-played feeds merged into the chart (ISO country codes). Deezer's chart
+    # follows the server's IP country and has no setting.
+    chart_countries: list[str] = ["US"]
+    # ListenBrainz labs algorithms. labs.api is unversioned, so these may need changing when
+    # MetaBrainz retires one; an empty result for a well-known seed is the sign.
+    lb_similar_recordings_algorithm: str = (
+        "session_based_days_7500_session_300_contribution_5_threshold_15_limit_50_skip_30")
+    lb_similar_artists_algorithm: str = (
+        "session_based_days_7500_session_300_contribution_5_threshold_10_limit_100_filter_True_skip_30")
+    # Popularity band (percent, 0-100) for genre picks from ListenBrainz tag radio.
+    genre_pop_begin: int = 70
+    genre_pop_end: int = 100
+    # Cache lifetimes. Deezer's terms forbid keeping a local copy of its content, so its
+    # entries are capped at 24 h whatever is set here.
+    deezer_cache_hours: float = 12.0
+    cache_hours: float = 24.0
+
+
 class AnalysisConfig(BaseModel):
     enable_essentia: bool = True
     enable_clap: bool = True
@@ -215,6 +243,8 @@ class Settings(BaseModel):
     soulseek: SoulseekConfig = SoulseekConfig()
     lidarr: LidarrConfig = LidarrConfig()
     lastfm: LastfmConfig = LastfmConfig()
+    listenbrainz: ListenBrainzConfig = ListenBrainzConfig()
+    music_data: MusicDataConfig = MusicDataConfig()
     analysis: AnalysisConfig = AnalysisConfig()
     spotify: SpotifyConfig = SpotifyConfig()
     apple_music: AppleMusicConfig = AppleMusicConfig()

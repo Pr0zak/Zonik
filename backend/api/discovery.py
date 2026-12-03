@@ -1,4 +1,8 @@
-"""Discovery API routes - Last.fm top tracks, similar artists/tracks, auth."""
+"""Discovery API routes - top tracks, similar artists/tracks, remixes, Last.fm auth.
+
+Reads come from backend/services/music_data (Deezer, Apple Music, iTunes, ListenBrainz,
+MusicBrainz) since Last.fm made reads Pro-only on 2026-12-01; Last.fm is still used for
+the account link (auth) and /top-albums."""
 from __future__ import annotations
 
 import asyncio
@@ -21,7 +25,7 @@ from backend.models.track import Track
 from backend.models.artist import Artist
 from backend.models.favorite import Favorite
 from backend.models.recommendation import Recommendation
-from backend.services import lastfm
+from backend.services import lastfm, music_data
 from backend.services.soulseek import normalize_text
 from backend.services.user_data import caller_id
 
@@ -428,8 +432,8 @@ async def weekly_radar(
     """Return missing-tracks-to-grab for the Weekly Radar tab.
 
     Tailored: the caller's taste-driven pending recommendations from the recommender pipeline.
-    General: broader discovery — new-releases + Last.fm chart.getTopTracks
-    filtered to tracks not yet in library.
+    General: broader discovery — new-releases + the top chart (music_data.chart_tracks:
+    Deezer + Apple Music) filtered to tracks not yet in library.
     """
     fetched_at = datetime.now(timezone.utc).isoformat()
 
@@ -488,7 +492,7 @@ async def weekly_radar(
             "fetched_at": fetched_at,
         }
 
-    # general mode — new-releases (cached) + Last.fm chart
+    # general mode — new-releases (cached) + top chart
     pool: list[dict] = []
     seen: set[tuple[str, str]] = set()
 
@@ -517,9 +521,9 @@ async def weekly_radar(
             "preview_url": raw.get("preview_url"),
         })
 
-    # Last.fm global top tracks
+    # Top chart (Deezer + Apple Music)
     try:
-        chart = await lastfm.get_top_tracks(limit=100, page=1)
+        chart = await music_data.chart_tracks(limit=100, page=1)
     except Exception:
         chart = []
     for c in chart:
@@ -530,8 +534,9 @@ async def weekly_radar(
             "artist": a,
             "album": None,
             "year": None,
-            "cover_url": None,
+            "cover_url": c.get("image") or None,
             "source": "trending",
+            "preview_url": c.get("preview_url") or None,
         })
 
     # Annotate library presence so we can drop anything already in library.
@@ -540,7 +545,7 @@ async def weekly_radar(
     random.shuffle(missing)
     missing = missing[:50]
 
-    return {
+    out = {
         "mode": "general",
         "tracks": missing,
         "total": len(missing),
@@ -549,6 +554,9 @@ async def weekly_radar(
         "last_refreshed": None,
         "fetched_at": fetched_at,
     }
+    if not pool:
+        out["message"] = "No new releases or chart data: Deezer and Apple Music did not answer."
+    return out
 
 
 @router.get("/top-tracks")
@@ -557,16 +565,20 @@ async def top_tracks(
     page: int = 1,
     db: AsyncSession = Depends(get_db),
 ):
-    """Get Last.fm top tracks chart, annotated with library presence."""
-    chart = await lastfm.get_top_tracks(limit=limit, page=page)
+    """Top tracks chart (Deezer + Apple Music via music_data.chart_tracks), annotated with
+    library presence. `listeners` is Deezer's rank (0 for Apple-only entries)."""
+    chart = await music_data.chart_tracks(limit=limit, page=page)
     await _batch_library_match(db, chart)
 
-    return {
+    out = {
         "tracks": chart,
         "total": len(chart),
         "in_library": sum(1 for t in chart if t.get("in_library")),
         "missing": sum(1 for t in chart if not t.get("in_library")),
     }
+    if not chart:
+        out["error"] = "No chart data: Deezer and Apple Music charts both returned nothing"
+    return out
 
 
 @router.get("/similar-tracks")
@@ -575,7 +587,8 @@ async def similar_tracks(
     limit: int = Query(20, le=100),
     db: AsyncSession = Depends(get_db),
 ):
-    """Get tracks similar to the caller's starred tracks via Last.fm."""
+    """Get tracks similar to the caller's starred tracks (music_data.similar_tracks:
+    ListenBrainz, Deezer artist radio as fallback)."""
     # Get starred tracks
     result = await db.execute(
         select(Favorite)
@@ -594,7 +607,7 @@ async def similar_tracks(
         artist_name = fav.track.artist.name
         track_name = fav.track.title
 
-        tracks = await lastfm.get_similar_tracks(artist_name, track_name, limit=5)
+        tracks = await music_data.similar_tracks(artist_name, track_name, limit=5)
         for t in tracks:
             key = normalize_text(f"{t['artist']} {t['name']}")
             if key in seen:
@@ -610,11 +623,14 @@ async def similar_tracks(
     similar = similar[:limit]
     await _batch_library_match(db, similar)
 
-    return {
+    out = {
         "tracks": similar,
         "total": len(similar),
         "from_favorites": len(favorites),
     }
+    if favorites and not similar:
+        out["error"] = "No similar tracks from ListenBrainz or Deezer for your favorites"
+    return out
 
 
 @router.get("/similar-artists")
@@ -623,7 +639,8 @@ async def similar_artists(
     limit: int = Query(20, le=100),
     db: AsyncSession = Depends(get_db),
 ):
-    """Get artists similar to the caller's starred tracks."""
+    """Get artists similar to the caller's starred tracks (music_data.similar_artists:
+    ListenBrainz + Deezer related artists)."""
     # Get unique artists from favorites
     result = await db.execute(
         select(Favorite)
@@ -646,7 +663,7 @@ async def similar_artists(
     artist_scores: dict[str, float] = {}
 
     for artist_name in list(fav_artists)[:15]:
-        artists = await lastfm.get_similar_artists(artist_name, limit=10)
+        artists = await music_data.similar_artists(artist_name, limit=10)
         for a in artists:
             key = a["name"].lower()
             if key in seen:
@@ -661,11 +678,14 @@ async def similar_artists(
     # Sort by cumulative match score
     similar.sort(key=lambda a: artist_scores.get(a["name"].lower(), 0), reverse=True)
 
-    return {
+    out = {
         "artists": similar[:limit],
         "total": len(similar),
         "from_favorites": len(fav_artists),
     }
+    if fav_artists and not similar:
+        out["error"] = "No similar artists from ListenBrainz or Deezer for your favorites"
+    return out
 
 
 @router.get("/search")
@@ -674,17 +694,18 @@ async def discovery_search(
     limit: int = Query(30, le=100),
     db: AsyncSession = Depends(get_db),
 ):
-    """Search Last.fm for tracks and annotate with library presence."""
+    """Search tracks (Deezer, iTunes fallback) plus the query as an artist's top tracks, and
+    annotate with library presence."""
     # Try "Artist - Track" split first for artist top tracks
     parts = [p.strip() for p in q.split(" - ", 1)]
     if len(parts) == 2 and parts[0] and parts[1]:
         # Search for specific track + similar
-        tracks = await lastfm.search_tracks(q, limit=limit)
+        tracks = await music_data.search_tracks(q, limit=limit)
     else:
         # General search — combine track search + artist top tracks
-        tracks = await lastfm.search_tracks(q, limit=limit)
+        tracks = await music_data.search_tracks(q, limit=limit)
         # Also try as artist name for top tracks
-        artist_tracks = await lastfm.get_artist_top_tracks(q, limit=min(limit, 20))
+        artist_tracks = await music_data.artist_top_tracks(q, limit=min(limit, 20))
         # Merge, avoiding duplicates
         seen = {normalize_text(f"{t['artist']} {t['name']}") for t in tracks}
         for t in artist_tracks:
@@ -709,17 +730,17 @@ async def discover_albums(
     artist: str,
     limit: int = Query(10, le=50),
 ):
-    """Get top albums for an artist from Last.fm."""
+    """Get top albums for an artist from Last.fm (still Last.fm; no frontend caller)."""
     albums = await lastfm.get_artist_top_albums(artist, limit=limit)
     return {"albums": albums}
 
 
 @router.get("/track-info")
 async def track_info(artist: str, track: str):
-    """Get detailed track info from Last.fm."""
-    info = await lastfm.get_track_info(artist, track)
+    """Detailed track info (music_data.track_info: Deezer + MusicBrainz/ListenBrainz)."""
+    info = await music_data.track_info(artist, track)
     if not info:
-        return {"error": "Track not found on Last.fm"}
+        return {"error": "Track not found on Deezer or MusicBrainz"}
     return info
 
 
@@ -730,15 +751,19 @@ async def similar_by_track(
     limit: int = Query(20, le=100),
     db: AsyncSession = Depends(get_db),
 ):
-    """Get tracks similar to a specific track via Last.fm, annotated with library status."""
-    similar = await lastfm.get_similar_tracks(artist, track, limit=limit)
+    """Tracks similar to a specific track (music_data.similar_tracks: ListenBrainz, Deezer
+    artist radio as fallback; `source` says which), annotated with library status."""
+    similar = await music_data.similar_tracks(artist, track, limit=limit)
     await _batch_library_match(db, similar)
 
-    return {
+    out = {
         "tracks": similar[:limit],
         "source_artist": artist,
         "source_track": track,
     }
+    if not similar:
+        out["error"] = "No similar tracks from ListenBrainz or Deezer"
+    return out
 
 
 @router.get("/remixes")
@@ -748,17 +773,21 @@ async def find_remixes(
     limit: int = Query(30, le=100),
     db: AsyncSession = Depends(get_db),
 ):
-    """Find remixes, dubs, and edits of a track via Last.fm search."""
+    """Find remixes, dubs, and edits of a track via Deezer + iTunes search."""
     from backend.services.remix_discovery import find_remixes as _find_remixes
 
-    remixes = await _find_remixes(artist, track, limit=limit)
+    stats = {"raw_results": 0}
+    remixes = await _find_remixes(artist, track, limit=limit, stats=stats)
     await _batch_library_match(db, remixes)
 
-    return {
+    out = {
         "remixes": remixes,
         "source_artist": artist,
         "source_track": track,
     }
+    if not stats["raw_results"]:
+        out["error"] = "Deezer and iTunes search returned nothing"
+    return out
 
 
 @router.get("/remix-suggestions")
@@ -805,12 +834,13 @@ async def remix_suggestions(
     sem = asyncio.Semaphore(3)
     all_remixes = []
     seen: set[str] = set()
+    stats = {"raw_results": 0}
 
     async def scan_one(t):
         if not t.artist:
             return []
         async with sem:
-            return await _find_remixes(t.artist.name, t.title, limit=5)
+            return await _find_remixes(t.artist.name, t.title, limit=5, stats=stats)
 
     tasks = [scan_one(t) for t in source_tracks]
     results = await asyncio.gather(*tasks, return_exceptions=True)
@@ -834,18 +864,21 @@ async def remix_suggestions(
     all_remixes = all_remixes[:limit]
     await _batch_library_match(db, all_remixes)
 
-    return {
+    out = {
         "remixes": all_remixes,
         "source_tracks_scanned": len(source_tracks),
     }
+    if source_tracks and not stats["raw_results"]:
+        out["error"] = "Deezer and iTunes search returned nothing"
+    return out
 
 
 @router.get("/artist-info")
 async def artist_info(artist: str):
-    """Get detailed artist info from Last.fm."""
-    info = await lastfm.get_artist_info(artist)
+    """Detailed artist info (music_data.artist_info: MusicBrainz + Deezer; `bio` is None)."""
+    info = await music_data.artist_info(artist)
     if not info:
-        return {"error": "Artist not found on Last.fm"}
+        return {"error": "Artist not found on MusicBrainz or Deezer"}
     return info
 
 

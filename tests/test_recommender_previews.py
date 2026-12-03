@@ -93,7 +93,7 @@ def test_explanation_mentions_strong_clap():
     base = {"artist_affinity": 0.0, "genre_match": 0.0, "lastfm_similar": 0.0, "popularity": 0.4,
             "novelty": 0.0, "audio_match": 0.0}
     strong = _generate_explanation(cand, {**base, "clap_similarity": 0.6})
-    assert strong == "Currently trending on Last.fm. widely popular. sounds like what you play"
+    assert strong == "Currently trending in the charts. widely popular. sounds like what you play"
     weak = _generate_explanation(cand, {**base, "clap_similarity": 0.59})
     assert "sounds like" not in weak and "widely popular" in weak
     # a strong clap term doesn't hide the strongest other signal
@@ -382,3 +382,8 @@ def test_use_model_when_unavailable(monkeypatch):
     with emb_mod._use_model() as (model, processor):
         assert model is None and processor is None
     assert emb_mod._in_use == 0
+
+
+@pytest.fixture(autouse=True)
+def _no_music_network(no_music_network):
+    """music_data reads answer empty here (no network); tests stub what they need."""

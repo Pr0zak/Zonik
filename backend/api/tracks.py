@@ -270,9 +270,11 @@ async def update_track(track_id: str, req: TrackUpdateRequest, db: AsyncSession 
 @router.post("/{track_id}/play")
 async def record_play(track_id: str, request: Request, db: AsyncSession = Depends(get_db)):
     """Record the caller's play of a track (their stats, history and the library totals),
-    then scrobble to Last.fm. play_count in the reply is the caller's."""
+    then scrobble to Last.fm and (owner's plays only) ListenBrainz. play_count in the reply
+    is the caller's."""
     result = await db.execute(
-        select(Track).options(selectinload(Track.artist)).where(Track.id == track_id)
+        select(Track).options(selectinload(Track.artist), selectinload(Track.album))
+        .where(Track.id == track_id)
     )
     track = result.scalar_one_or_none()
     if not track:
@@ -293,6 +295,14 @@ async def record_play(track_id: str, request: Request, db: AsyncSession = Depend
         )
     except Exception as e:
         log.debug("Last.fm scrobble failed: %s", e)
+
+    # ListenBrainz: background task, so a slow LB never delays the reply.
+    try:
+        from backend.services import scrobbler
+        if await scrobbler.listenbrainz_wanted(db, uid):
+            scrobbler.queue_listenbrainz(track, listen_type="single", client="Zonik web")
+    except Exception as e:
+        log.debug("ListenBrainz hand-off failed: %s", e)
 
     return {"ok": True, "play_count": mine.play_count if mine else track.play_count,
             "total_play_count": track.play_count}

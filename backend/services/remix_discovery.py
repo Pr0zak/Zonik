@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 import re
 
-from backend.services import lastfm
+from backend.services import music_data
 
 log = logging.getLogger(__name__)
 
@@ -51,8 +51,15 @@ async def find_remixes(
     artist: str,
     track: str,
     limit: int = 30,
+    stats: dict | None = None,
 ) -> list[dict]:
-    """Search Last.fm for remixes/versions of a track."""
+    """Search Deezer + iTunes (music_data.search_tracks) for remixes/versions of a track.
+
+    Only titles that carry a version marker (remix, dub, edit, ...) are kept. `listeners`
+    is Deezer's rank for Deezer hits and 0 for iTunes-only hits. If `stats` is given,
+    stats["raw_results"] is increased by the number of search hits before filtering, so a
+    caller can tell "no remixes" from "no source answered".
+    """
     base_title = _clean_title(track)
     results = []
     seen = set()
@@ -66,7 +73,9 @@ async def find_remixes(
 
     for query in search_queries:
         try:
-            tracks = await lastfm.search_tracks(query, limit=limit)
+            tracks = await music_data.search_tracks(query, limit=limit, include_itunes=True)
+            if stats is not None:
+                stats["raw_results"] = stats.get("raw_results", 0) + len(tracks)
             for t in tracks:
                 key = (t["artist"].lower(), t["name"].lower())
                 if key in seen:
@@ -83,6 +92,7 @@ async def find_remixes(
                     "artist": t["artist"],
                     "version_type": version_type,
                     "listeners": t.get("listeners", 0),
+                    "source": t.get("source", ""),
                 })
         except Exception as e:
             log.debug("Remix search error for '%s': %s", query, e)

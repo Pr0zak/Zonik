@@ -373,7 +373,7 @@
 		});
 	});
 
-	// The Last.fm search follows ?q, so Back and a reload show the same results.
+	// The catalog search (Deezer) follows ?q, so Back and a reload show the same results.
 	$effect(() => {
 		const tab = activeTab;
 		const q = urlQuery;
@@ -416,9 +416,9 @@
 			searchResults = data.tracks || [];
 			searchDone = true;
 			await syncDownloadStatuses(searchResults);
-			if (!searchResults.length) addToast('No results found on Last.fm', 'warning');
+			if (!searchResults.length) addToast('No results found on Deezer', 'warning');
 		} catch (e) {
-			addToast(`Couldn't search Last.fm: ${e.message || 'no answer from the server'}`, 'error');
+			addToast(`Couldn't search Deezer: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {
 			searchLoading = false;
 		}
@@ -955,7 +955,7 @@
 	</div>
 {/snippet}
 
-<!-- Count, last check and the bulk action for a Last.fm track list (charts, similar, search). -->
+<!-- Count, last check and the bulk action for a track list (charts, similar, search). -->
 {#snippet listActions(tracks, lastScanned, isLoading, scanFn, scanLabel)}
 	<div class="dhead">
 		{#if tracks.length}
@@ -1082,7 +1082,7 @@
 				{/if}
 
 				<!-- Recommendations -->
-				<Section source="fm" icon={Sparkles} from="From Last.fm and your taste" title="For you" class="fy-main"
+				<Section source="fm" icon={Sparkles} from="From ListenBrainz and your taste" title="For you" class="fy-main"
 					aside={recTotal > 0 ? `${recTotal.toLocaleString()} to review` : ''}>
 					<div class="dhead">
 						{#if (recommendations.length && recommendations[0].created_at) || (recStats && recStats.total > 0)}
@@ -1188,8 +1188,8 @@
 										</div>
 										<div class="flex items-center gap-2 min-w-0">
 											<span class="rs truncate">{rec.artist}</span>
-											{#if rec.lastfm_listeners}
-												<span class="hidden sm:inline text-xs text-[var(--muted)] tabular-nums whitespace-nowrap">{rec.lastfm_listeners.toLocaleString()} listeners</span>
+											{#if rec.score_breakdown?.popularity}
+												<span class="hidden sm:inline text-xs text-[var(--muted)] tabular-nums whitespace-nowrap" title="Popularity score used in ranking (from Deezer rank or ListenBrainz listener count)">{Math.round(rec.score_breakdown.popularity * 100)}% popular</span>
 											{/if}
 										</div>
 										<!-- Phones: score, source and "Why?" share one line under the artist. -->
@@ -1280,7 +1280,7 @@
 							{#snippet action()}<Button variant="secondary" size="sm" onclick={() => setRecFilter('all')}>Show all sources</Button>{/snippet}
 						</EmptyState>
 					{:else}
-						<EmptyState compact title="No recommendations yet" description="Refreshing builds your taste profile and finds recommendations from Last.fm.">
+						<EmptyState compact title="No recommendations yet" description="Refreshing builds your taste profile and finds recommendations from ListenBrainz.">
 							{#snippet action()}
 								<Button variant="primary" size="sm" onclick={refreshRecs} loading={recRefreshing}>
 									<RefreshCw class="w-3.5 h-3.5" />
@@ -1293,7 +1293,7 @@
 			</div>
 
 		{:else if activeTab === 'top'}
-			<Section source="fm" icon={TrendingUp} from="From Last.fm" title="Top tracks from the charts"
+			<Section source="fm" icon={TrendingUp} from="Charts from Deezer and Apple Music" title="Top tracks from the charts"
 				aside={topTracks.length ? `${missingCount.toLocaleString()} missing` : ''}>
 				{#if topTracks.length || topLoading}
 					{@render listActions(topTracks, topLastScanned, topLoading, scanTopTracks, 'Check the chart')}
@@ -1329,7 +1329,7 @@
 						{/snippet}
 					</DataTable>
 				{:else}
-					<EmptyState compact title="No chart yet" description="Pull the current Last.fm top chart and see which tracks you're missing.">
+					<EmptyState compact title="No chart yet" description="Pull the current Deezer and Apple Music charts and see which tracks you're missing.">
 						{#snippet action()}
 							<Button variant="primary" size="sm" onclick={scanTopTracks} loading={topLoading}><TrendingUp class="w-3.5 h-3.5" /> Check the chart</Button>
 						{/snippet}
@@ -1338,7 +1338,7 @@
 			</Section>
 
 		{:else if activeTab === 'similar'}
-			<Section source="fm" icon={Music} from="From Last.fm" title="Tracks similar to your library"
+			<Section source="fm" icon={Music} from="From ListenBrainz" title="Tracks similar to your library"
 				aside={similarTracks.length ? `${missingCount.toLocaleString()} missing` : ''}>
 				{#if similarTracks.length || similarLoading}
 					{@render listActions(similarTracks, similarLastScanned, similarLoading, scanSimilarTracks, 'Find similar tracks')}
@@ -1383,12 +1383,12 @@
 			</Section>
 
 		{:else if activeTab === 'search'}
-			<Section source="fm" icon={Search} from="From Last.fm" title="Search"
+			<Section source="fm" icon={Search} from="From Deezer" title="Search"
 				aside={searchResults.length ? `${searchResults.length} found` : ''}>
 				<form class="flex gap-2 mb-3" role="search" onsubmit={(e) => { e.preventDefault(); discoverSearch(); }}>
 					<div class="flex-1 relative min-w-0">
 						<Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--muted)]" aria-hidden="true" />
-						<input type="search" placeholder="Search Last.fm for tracks or artists…" aria-label="Search Last.fm for tracks or artists" bind:value={searchQuery}
+						<input type="search" placeholder="Search Deezer for tracks or artists…" aria-label="Search Deezer for tracks or artists" bind:value={searchQuery}
 							enterkeyhint="search" class="dsearch" />
 					</div>
 					<Button type="submit" variant="primary" loading={searchLoading} disabled={!searchQuery.trim()}>
@@ -1442,12 +1442,12 @@
 				{:else if searchDone}
 					<EmptyState compact title="No results" description="Try a different search term." />
 				{:else}
-					<EmptyState compact title="Search Last.fm" description="Search for tracks or artists to find music not in your library." />
+					<EmptyState compact title="Search Deezer" description="Search for tracks or artists to find music not in your library." />
 				{/if}
 			</Section>
 
 		{:else if activeTab === 'artists'}
-			<Section source="fm" icon={Users} from="From Last.fm" title="Artists similar to yours"
+			<Section source="fm" icon={Users} from="From ListenBrainz and Deezer" title="Artists similar to yours"
 				aside={similarArtists.length ? `${similarArtists.filter((a) => !a.in_library).length} new to you` : ''}>
 				{#if artistsLoading}
 					{@render tableSkeleton(10)}
@@ -1490,7 +1490,7 @@
 
 		{:else if activeTab === 'remixes'}
 			{@const missingRemixes = remixes.filter(r => !r.in_library).length}
-			<Section source="fm" icon={Disc3} from="From Last.fm" title="Remixes"
+			<Section source="fm" icon={Disc3} from="From Deezer and iTunes" title="Remixes"
 				aside={remixes.length ? `${missingRemixes} missing` : ''}>
 				<div class="dhead">
 					<p class="dline">Other versions of tracks you play: remixes, edits, live and extended cuts.</p>

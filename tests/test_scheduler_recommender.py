@@ -1,4 +1,6 @@
 """Pure-logic tests for the download backoff, engagement feedback and score renormalisation."""
+import pytest
+
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
@@ -112,10 +114,10 @@ def test_chart_gate_realistic_profile():
     }
     threshold = AssistantConfig().chart_min_score
     fav, _ = score_candidate(
-        {"artist": "Radiohead", "track": "x", "source": "trending", "source_detail": "Last.fm trending",
+        {"artist": "Radiohead", "track": "x", "source": "trending", "source_detail": "Trending in the charts",
          "lastfm_listeners": 800_000, "lastfm_match": 0.0, "tags": ["alternative rock", "indie"]}, profile)
     other, _ = score_candidate(
-        {"artist": "Some Pop Star", "track": "y", "source": "trending", "source_detail": "Last.fm trending",
+        {"artist": "Some Pop Star", "track": "y", "source": "trending", "source_detail": "Trending in the charts",
          "lastfm_listeners": 900_000, "lastfm_match": 0.0, "tags": ["pop", "dance pop"]}, profile)
     assert fav >= threshold > other
 
@@ -213,3 +215,8 @@ def test_library_match_sees_every_credited_artist():
     for na in _index_keys("Florence and the Machine"):
         index2.setdefault((na, "dogdays"), "right")
     assert _find(index2, "Florence and the Machine", "dogdays") == "right"
+
+
+@pytest.fixture(autouse=True)
+def _no_music_network(no_music_network):
+    """music_data reads answer empty here (no network); tests stub what they need."""

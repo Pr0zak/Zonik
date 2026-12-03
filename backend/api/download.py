@@ -482,7 +482,7 @@ class DownloadRequest(BaseModel):
     exclude_users: list[str] = []  # peers to skip — "try another source" after these failed
     expected_duration: int | None = None  # seconds; the length candidates are scored against
     # True: candidates more than a few seconds off expected_duration are rejected. Only
-    # for a length from the library's own copy; an outside length (Last.fm, a playlist
+    # for a length from the library's own copy; an outside length (Deezer/MusicBrainz, a playlist
     # service) may be another version's, so it only scores. A target_track_id's own
     # duration is always strict.
     strict_duration: bool = False
@@ -664,13 +664,13 @@ async def search_soulseek(req: SearchRequest, db: AsyncSession = Depends(get_db)
             # If artist and track are known, resolve album if missing
             if resolved_artist and resolved_track and not resolved_album:
                 try:
-                    from backend.services.lastfm import get_track_info
-                    info = await get_track_info(resolved_artist, resolved_track)
+                    from backend.services import music_data
+                    info = await music_data.track_info(resolved_artist, resolved_track, light=True)
                     if info and info.get("album"):
                         resolved_album = info["album"]
-                        log.info(f"[search_soulseek] Last.fm resolved album: '{resolved_album}'")
+                        log.info(f"[search_soulseek] Music data resolved album: '{resolved_album}'")
                 except Exception as e:
-                    log.debug(f"[search_soulseek] Last.fm album lookup error: {e}")
+                    log.debug(f"[search_soulseek] Album lookup error: {e}")
 
             # Build fallback queries
             from backend.soulseek.search import build_query_variants
@@ -840,7 +840,7 @@ async def trigger_download(req: DownloadRequest, background_tasks: BackgroundTas
         return {"status": "already_downloading", "job_id": existing}
 
     if tracked and req.expected_duration is None:
-        # Same (soft) duration scoring as the scheduler's downloads (Last.fm length).
+        # Same (soft) duration scoring as the scheduler's downloads (music_data length).
         from backend.services.auto_download import lookup_duration
         req.expected_duration = await lookup_duration(req.artist, req.track)
 

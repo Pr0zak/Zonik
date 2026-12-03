@@ -1,23 +1,59 @@
-"""Metadata enrichment pipeline: MusicBrainz + Last.fm + cover art."""
+"""Metadata enrichment pipeline: MusicBrainz + music data (Deezer/MusicBrainz) + cover art.
+
+Rate limits: every MusicBrainz request here (the recording lookup/search below, the
+genre and artist lookups inside music_data, the Cover Art Archive release search) goes
+through the shared paced client in backend/services/sources/musicbrainz.py (about
+1 request/second per process), so running lookups concurrently inside one track does
+not burst. Tracks are enriched one at a time (enrich_batch and the /api/analysis
+enrichment job loop sequentially); _ENRICH_SLOTS keeps it that way if callers overlap.
+"""
 from __future__ import annotations
 
 import asyncio
 import logging
 
-import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.models.track import Track
 from backend.models.artist import Artist
 from backend.models.album import Album
-from backend.services import lastfm
+from backend.services import music_data
 from backend.services.artwork import fetch_and_cache_cover
 
 log = logging.getLogger(__name__)
 
-MB_BASE = "https://musicbrainz.org/ws/2"
-MB_HEADERS = {"User-Agent": "Zonik/0.1.0 (music backend)", "Accept": "application/json"}
+# Tags that say nothing about the music (MusicBrainz folksonomy tags can carry them when
+# a recording/artist has no curated genres). Compared lower-cased.
+JUNK_TAGS = {
+    "seen live", "favorites", "favourites", "favorite", "favourite", "my favorite",
+    "albums i own", "owned", "spotify", "under 2000 listeners", "beautiful", "awesome",
+    "love", "loved", "cool", "good", "best", "amazing", "check out", "to listen",
+    "fip", "radio", "playlist", "male vocalists", "female vocalists", "vocal",
+}
+
+# One track at a time across concurrent callers (worker task + batch job): the
+# per-track lookups already fan out, and MusicBrainz allows ~1 request/second.
+_ENRICH_SLOTS: asyncio.Semaphore | None = None
+
+
+def _slots() -> asyncio.Semaphore:
+    global _ENRICH_SLOTS
+    if _ENRICH_SLOTS is None:
+        _ENRICH_SLOTS = asyncio.Semaphore(1)
+    return _ENRICH_SLOTS
+
+
+def pick_genre(tags: list[str] | None) -> str | None:
+    """The first usable genre from a most-voted-first tag list, skipping junk tags,
+    number-only tags (years) and empty strings."""
+    for t in tags or []:
+        name = (t or "").strip()
+        low = name.lower()
+        if not name or low in JUNK_TAGS or low.isdigit():
+            continue
+        return name
+    return None
 
 # Per-track timeout for the entire enrichment pipeline
 ENRICH_TRACK_TIMEOUT = 45
@@ -28,21 +64,26 @@ COVER_ART_TIMEOUT = 20
 async def enrich_track(db: AsyncSession, track: Track) -> dict:
     """Run the full enrichment pipeline on a track.
 
-    1. MusicBrainz + Last.fm lookups (concurrent)
+    1. MusicBrainz + music data lookups (concurrent; MusicBrainz calls share one pacer)
     2. Cover art (multi-source, with timeout)
     3. Update DB records
     """
+    async with _slots():
+        return await _enrich_track(db, track)
+
+
+async def _enrich_track(db: AsyncSession, track: Track) -> dict:
     changes = {}
     artist_name = track.artist.name if track.artist else None
     album_title = track.album.title if track.album else None
     track_label = f"{artist_name} - {track.title}" if artist_name else track.title
 
-    # 1. Run MusicBrainz + Last.fm lookups concurrently
+    # 1. Run MusicBrainz + music data lookups concurrently
     mb_task = _lookup_musicbrainz(track, artist_name)
-    lfm_task = _lookup_lastfm(track, artist_name)
+    md_task = _lookup_music_data(track, artist_name)
 
-    mb_changes, lfm_changes = await asyncio.gather(
-        mb_task, lfm_task, return_exceptions=True
+    mb_changes, md_changes = await asyncio.gather(
+        mb_task, md_task, return_exceptions=True
     )
 
     if isinstance(mb_changes, dict):
@@ -50,10 +91,10 @@ async def enrich_track(db: AsyncSession, track: Track) -> dict:
     elif isinstance(mb_changes, Exception):
         log.warning(f"[enrich] MusicBrainz failed for {track_label}: {mb_changes}")
 
-    if isinstance(lfm_changes, dict):
-        changes.update(lfm_changes)
-    elif isinstance(lfm_changes, Exception):
-        log.warning(f"[enrich] Last.fm failed for {track_label}: {lfm_changes}")
+    if isinstance(md_changes, dict):
+        changes.update(md_changes)
+    elif isinstance(md_changes, Exception):
+        log.warning(f"[enrich] Music data lookup failed for {track_label}: {md_changes}")
 
     # 2. Cover art (with dedicated timeout)
     if not track.cover_art_path:
@@ -99,27 +140,39 @@ async def _lookup_musicbrainz(track: Track, artist_name: str | None) -> dict:
     return changes
 
 
-async def _lookup_lastfm(track: Track, artist_name: str | None) -> dict:
-    """Last.fm lookup — returns changes dict."""
+async def _lookup_music_data(track: Track, artist_name: str | None) -> dict:
+    """Genre and artist details from music_data — returns changes dict.
+
+    Genre: the first non-junk MusicBrainz genre/tag of the recording (the artist's when
+    the recording has none), via music_data.track_info. Artist: musicbrainz_id and
+    image_url (Deezer picture) via music_data.artist_info, only filling what is missing.
+    Biography stays as it is (no source yet; never overwritten with nothing).
+    """
     changes = {}
     if not (artist_name and track.title):
         return changes
 
-    lfm_info = await lastfm.get_track_info(artist_name, track.title)
-    if lfm_info:
-        tags = lfm_info.get("tags", [])
-        if tags and not track.genre:
-            track.genre = tags[0]
-            changes["genre"] = track.genre
+    if not track.genre:
+        info = await music_data.track_info(artist_name, track.title)
+        genre = pick_genre((info or {}).get("tags"))
+        if genre:
+            track.genre = genre
+            changes["genre"] = genre
 
-        if track.artist and not track.artist.biography:
-            artist_info = await lastfm.get_artist_info(artist_name)
-            if artist_info:
-                track.artist.biography = artist_info.get("bio", "")
-                if artist_info.get("image"):
-                    track.artist.image_url = artist_info["image"]
-                if artist_info.get("mbid") and not track.artist.musicbrainz_id:
-                    track.artist.musicbrainz_id = artist_info["mbid"]
+    artist = track.artist
+    if artist and (not artist.image_url or not artist.musicbrainz_id):
+        a_info = await music_data.artist_info(artist_name)
+        if a_info:
+            image = a_info.get("image_url") or a_info.get("image")
+            if image and not artist.image_url:
+                artist.image_url = image
+                changes["artist_image"] = image
+            if a_info.get("mbid") and not artist.musicbrainz_id:
+                artist.musicbrainz_id = a_info["mbid"]
+                changes["artist_musicbrainz_id"] = a_info["mbid"]
+            if a_info.get("bio") and not artist.biography:
+                artist.biography = a_info["bio"]
+                changes["artist_biography"] = True
 
     return changes
 
@@ -149,38 +202,15 @@ async def enrich_batch(db: AsyncSession, track_ids: list[str]) -> dict:
 
 
 async def _musicbrainz_recording(mbid: str) -> dict | None:
-    """Look up a recording by MusicBrainz ID."""
-    try:
-        async with httpx.AsyncClient(timeout=15) as client:
-            resp = await client.get(
-                f"{MB_BASE}/recording/{mbid}",
-                params={"fmt": "json", "inc": "artists+releases+tags"},
-                headers=MB_HEADERS,
-            )
-            if resp.status_code == 200:
-                return resp.json()
-    except Exception as e:
-        log.debug(f"MusicBrainz lookup failed: {e}")
-    return None
+    """Look up a recording by MusicBrainz ID: {title, ...} or None (shared paced client)."""
+    from backend.services.sources import musicbrainz as mb
+    return await mb.recording_lookup(mbid)
 
 
 async def _musicbrainz_search(artist: str, title: str) -> dict | None:
-    """Search MusicBrainz for a recording."""
-    try:
-        async with httpx.AsyncClient(timeout=15) as client:
-            resp = await client.get(
-                f"{MB_BASE}/recording",
-                params={
-                    "query": f'artist:"{artist}" AND recording:"{title}"',
-                    "limit": 1, "fmt": "json",
-                },
-                headers=MB_HEADERS,
-            )
-            if resp.status_code == 200:
-                data = resp.json()
-                recordings = data.get("recordings", [])
-                if recordings:
-                    return recordings[0]
-    except Exception as e:
-        log.debug(f"MusicBrainz search failed: {e}")
-    return None
+    """Best MusicBrainz recording whose title and artist really match: {id, title, ...}."""
+    from backend.services.sources import musicbrainz as mb
+    recs = await mb.search_recording(artist, title, limit=5)
+    if not recs:
+        return None
+    return {**recs[0], "id": recs[0]["mbid"]}

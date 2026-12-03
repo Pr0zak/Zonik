@@ -23,15 +23,15 @@ ARTIST, TRACK = "Test Artist", "Test Song"
 
 
 @pytest.fixture
-def lastfm(monkeypatch):
-    import backend.services.lastfm as lf
+def lookup(monkeypatch):
+    """music_data.track_info (the length lookup's source) answering 200 s."""
+    import backend.services.music_data as md
     calls = []
 
-    async def api(method, params):
-        calls.append(params["track"])
-        return {"track": {"duration": "200000"}}
-    monkeypatch.setattr(lf, "lastfm_api", api)
-    monkeypatch.setattr(auto, "_lastfm_configured", lambda: True)
+    async def track_info(artist, track, light=False):
+        calls.append(track)
+        return {"duration_ms": 200000, "album": ""}
+    monkeypatch.setattr(md, "track_info", track_info)
     auto._duration_cache.clear()
     yield calls
     auto._duration_cache.clear()
@@ -63,14 +63,14 @@ async def attempts():
         return row.attempts if row else None
 
 
-async def test_radar_trigger_in_backoff_is_skipped(db_ready, fake_slsk, lastfm):
+async def test_radar_trigger_in_backoff_is_skipped(db_ready, fake_slsk, lookup):
     await put_backoff()
     resp = await trigger(source="weekly-radar", bulk=True)  # "Download all"
     assert resp["status"] == "skipped" and "backoff" in resp["reason"]
     assert await n_jobs() == 0 and fake_slsk.searches == []
 
 
-async def test_single_click_in_backoff_downloads_and_records(db_ready, fake_slsk, lastfm):
+async def test_single_click_in_backoff_downloads_and_records(db_ready, fake_slsk, lookup):
     await put_backoff()
     fake_slsk.results = [result("alpha", f"Music\\{ARTIST}\\01 - {TRACK}.flac")]
     fake_slsk.behaviour = {"alpha": "fail"}
@@ -79,16 +79,16 @@ async def test_single_click_in_backoff_downloads_and_records(db_ready, fake_slsk
     assert await attempts() == 2  # outcome still recorded
 
 
-async def test_radar_trigger_records_failure_and_gates_duration(db_ready, fake_slsk, lastfm):
+async def test_radar_trigger_records_failure_and_gates_duration(db_ready, fake_slsk, lookup):
     fake_slsk.results = [result("alpha", f"Music\\{ARTIST}\\01 - {TRACK}.flac")]
     fake_slsk.behaviour = {"alpha": "fail"}
     resp = await trigger(source="weekly-radar", bulk=True)
     assert "job_id" in resp
-    assert lastfm == [TRACK]  # length looked up for the duration gate
+    assert lookup == [TRACK]  # length looked up for the duration gate
     assert await attempts() == 1  # outcome recorded once the job ended
 
 
-async def test_radar_trigger_success_forgets_the_track(db_ready, fake_slsk, lastfm, monkeypatch):
+async def test_radar_trigger_success_forgets_the_track(db_ready, fake_slsk, lookup, monkeypatch):
     import backend.services.scanner as scanner
 
     async def fake_import(*a, **k):
@@ -104,13 +104,13 @@ async def test_radar_trigger_success_forgets_the_track(db_ready, fake_slsk, last
 
 
 @pytest.mark.parametrize("source", [None, "manual", "library"])
-async def test_manual_trigger_stays_untracked(db_ready, fake_slsk, lastfm, source):
+async def test_manual_trigger_stays_untracked(db_ready, fake_slsk, lookup, source):
     await put_backoff()
     fake_slsk.results = [result("alpha", f"Music\\{ARTIST}\\01 - {TRACK}.flac")]
     fake_slsk.behaviour = {"alpha": "fail"}
     resp = await trigger(source=source)
     assert "job_id" in resp  # not skipped despite the backoff
-    assert lastfm == []
+    assert lookup == []
     assert await attempts() == 1  # nothing recorded
 
 

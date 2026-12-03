@@ -19,7 +19,7 @@ log = logging.getLogger(__name__)
 
 MAX_QUERY_VARIANTS = 5
 DURATION_TOLERANCE = 3  # seconds a candidate's reported duration may differ from the target
-# A soft target (an outside length, e.g. Last.fm's, which may be another version's)
+# A soft target (an outside length, e.g. Deezer's, which may be another version's)
 # only penalises a candidate this far off; it never rejects one.
 SOFT_DURATION_MISS = 10
 # Funnel stats: why files found by a search did not become candidates.
@@ -419,13 +419,13 @@ async def search_multi_strategy_native(
     target_album = album
     if not target_album:
         try:
-            from backend.services.lastfm import get_track_info
-            info = await get_track_info(artist, track)
+            from backend.services import music_data
+            info = await music_data.track_info(artist, track, light=True)
             if info and info.get("album"):
                 target_album = info["album"]
-                log.info(f"[native] Resolved album via Last.fm for '{artist} - {track}': {target_album}")
+                log.info(f"[native] Resolved album via music data for '{artist} - {track}': {target_album}")
         except Exception as e:
-            log.debug(f"[native] Last.fm album lookup failed: {e}")
+            log.debug(f"[native] Album lookup failed: {e}")
 
     if target_album:
         cleaned_album = strip_track_extras(target_album)

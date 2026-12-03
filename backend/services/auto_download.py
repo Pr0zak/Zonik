@@ -4,14 +4,14 @@ Every download Zonik starts on its own (scheduled discovery, recommendations, bu
 and retry routes, playlist import, quality upgrades) goes through here so that
 
 - a track whose search failed recently is skipped (download_attempts backoff),
-- candidates are gated on the song's real length when it is known (Last.fm),
+- candidates are gated on the song's real length when it is known (Deezer / MusicBrainz via music_data),
 - the outcome is read back from the job row with one tri-state rule and recorded.
 
 The manual single-track /api/download/trigger stays outside: a user picking a
 song by hand is never refused because an automatic run failed to find it.
 
 Only discovery-style sources (TRACKED_SOURCES) consult and feed download_attempts
-and get the Last.fm length. Upgrades keep their own per-track accounting in
+and get the looked-up length. Upgrades keep their own per-track accounting in
 track_upgrades; manual downloads (no source, "manual", "library") are never refused.
 
 Two ways to use it:
@@ -38,18 +38,18 @@ from backend.services.download_attempts import attempt_key, in_backoff, record_o
 
 log = logging.getLogger(__name__)
 
-# Sources that consult and feed download_attempts and get the (soft) Last.fm length.
+# Sources that consult and feed download_attempts and get the (soft) looked-up length.
 # Everything else (no source, "manual", "library", "upgrade", ...) is untracked.
 TRACKED_SOURCES = {"weekly-radar", "radar", "discovery", "similar", "recommendation",
                    "playlist", "remix", "new-releases", "worker"}
 
-# Seconds a Last.fm length lookup may take before the download goes ahead without one.
+# Seconds a length lookup may take before the download goes ahead without one.
 DURATION_LOOKUP_TIMEOUT = 5
 
 # Job statuses that mean the download has not finished yet.
 RUNNING_STATUSES = ("pending", "running", "queued", "downloading")
 
-# Last.fm track length per attempt key, seconds (None = unknown). Small and in-process:
+# Looked-up track length per attempt key, seconds (None = unknown). Small and in-process:
 # the same track comes up again within a batch or the next night's run.
 _duration_cache: dict[str, int | None] = {}
 _DURATION_CACHE_MAX = 2000
@@ -132,36 +132,30 @@ async def unsettled_jobs(job_ids: list[str]) -> set[str]:
     return {r[0] for r in rows}
 
 
-def _lastfm_configured() -> bool:
-    from backend.config import get_settings
-    return bool(get_settings().lastfm.api_key)
-
-
 async def lookup_duration(artist: str, track: str) -> int | None:
-    """The song's length in seconds from Last.fm track.getInfo, or None when unknown.
+    """The song's length in seconds, or None when unknown.
 
-    Used as a soft target only (another version may be listed). A Last.fm answer
-    without a length is cached as "no length"; a failed or slow call (lastfm_api
-    returns None on 429/non-200/errors, and the call is cut off after
-    DURATION_LOOKUP_TIMEOUT seconds) is not cached, so it is tried again later."""
+    Source: music_data.track_info(light=True) (Deezer, falling back to a MusicBrainz
+    recording search; no key needed). Used as a soft target only (another version may
+    be listed). An answer without a length is cached as "no length"; no answer (the
+    sources failed or know nothing, which music_data cannot tell apart) or a slow call
+    (cut off after DURATION_LOOKUP_TIMEOUT seconds) is not cached, so it is tried
+    again later."""
     key = attempt_key(artist, track)
     if key in _duration_cache:
         return _duration_cache[key]
-    if not _lastfm_configured():
-        return None
     try:
-        from backend.services.lastfm import lastfm_api
-        data = await asyncio.wait_for(
-            lastfm_api("track.getInfo", {"artist": artist, "track": track}), DURATION_LOOKUP_TIMEOUT)
+        from backend.services import music_data
+        info = await asyncio.wait_for(
+            music_data.track_info(artist, track, light=True), DURATION_LOOKUP_TIMEOUT)
     except Exception as e:  # includes the timeout
-        log.debug(f"[auto-download] Last.fm duration lookup failed for {artist} — {track}: {e!r}")
+        log.debug(f"[auto-download] duration lookup failed for {artist} — {track}: {e!r}")
         return None
-    if data is None:
-        return None  # failed call: don't cache
-    ms = 0
+    if not info:
+        return None  # no answer: don't cache
     try:
-        ms = int(((data or {}).get("track") or {}).get("duration") or 0)
-    except (TypeError, ValueError, AttributeError):
+        ms = int(info.get("duration_ms") or 0)
+    except (TypeError, ValueError):
         ms = 0
     secs = int(round(ms / 1000)) if ms > 0 else None
     if len(_duration_cache) >= _DURATION_CACHE_MAX:

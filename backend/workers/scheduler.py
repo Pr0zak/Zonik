@@ -44,8 +44,10 @@ _TASK_LABELS = {
 }
 
 
-# Scheduled tasks whose only data source is Last.fm reads.
-_LASTFM_READ_TASKS = {"lastfm_top_tracks", "discover_similar", "playlist_weekly_top", "remix_discovery"}
+# Scheduled tasks whose only data source is Last.fm reads; run_task skips them while Last.fm
+# refuses reads. Empty since the chart, similarity and remix tasks moved to
+# backend/services/music_data (Deezer, Apple, iTunes, ListenBrainz, MusicBrainz).
+_LASTFM_READ_TASKS: set[str] = set()
 
 
 async def run_task(task_name: str, db: AsyncSession, job_id: str | None = None):
@@ -782,9 +784,12 @@ async def _prepare_upgrade(upgrade_id: str, job_id: str) -> tuple[bool, str | No
 
 
 async def _run_lastfm_top_tracks(db: AsyncSession, job: Job, count: int = 50):
-    """Pull Last.fm top chart, find missing tracks, store list for download."""
-    from backend.services.lastfm import get_top_tracks
-    chart = await get_top_tracks(limit=count)
+    """Pull the top chart (music_data.chart_tracks: Deezer + Apple Music), find missing
+    tracks, store list for download. The task keeps its historical `lastfm_top_tracks` name."""
+    from backend.services import music_data
+    chart = await music_data.chart_tracks(limit=count)
+    if not chart:
+        raise Exception("No chart data: Deezer and Apple Music charts both returned nothing")
     # Shared library matcher (same rule as the trigger API and recommender sourcing).
     await batch_library_match(db, chart, name_key="name", artist_key="artist")
     in_library = sum(1 for t in chart if t.get("in_library"))
@@ -804,12 +809,13 @@ async def _run_lastfm_top_tracks(db: AsyncSession, job: Job, count: int = 50):
         listeners = {(t["artist"], t["name"]): t.get("listeners", 0) for t in chart}
         cands = [{
             "artist": m["artist"], "track": m["track"], "source": "trending",
-            "source_detail": "Last.fm trending",
+            "source_detail": "Trending in the charts",
             "lastfm_listeners": listeners.get((m["artist"], m["track"]), 0),
             "lastfm_match": 0.0,
         } for m in missing]
         # Chart entries carry no tags, so without this genre_match is 0 for all of them and
-        # nothing can clear the bar. Rate-limited inside the lastfm client.
+        # nothing can clear the bar. Capped and cached inside _fetch_candidate_tags (the
+        # MusicBrainz lookups behind it are paced at 1/s).
         await _fetch_candidate_tags(cands)
         kept = []
         for m, c in zip(missing, cands):
@@ -847,7 +853,7 @@ async def _load_stored_taste_profile(db: AsyncSession) -> dict | None:
 async def _chart_min_score(db: AsyncSession) -> float:
     """Chart-specific bar: `chart_min_score` in the lastfm_top_tracks task config, else
     AssistantConfig.chart_min_score. (Not the recommendation threshold: chart entries have
-    no Last.fm similarity, so their ceiling is much lower.)"""
+    no similarity score, so their ceiling is much lower.)"""
     from backend.config import get_settings
     default = get_settings().assistant.chart_min_score
     row = (await db.execute(
@@ -860,8 +866,9 @@ async def _chart_min_score(db: AsyncSession) -> float:
 
 
 async def _run_discover_similar(db: AsyncSession, job: Job, count: int = 10):
-    """Find similar tracks from favorites, flag missing ones."""
-    from backend.services.lastfm import get_similar_tracks
+    """Find similar tracks from favorites (music_data.similar_tracks: ListenBrainz, Deezer
+    radio fallback), flag missing ones."""
+    from backend.services.music_data import similar_tracks as get_similar_tracks
     from backend.services.soulseek import normalize_text
     favorites = (await db.execute(
         select(Favorite).options(
@@ -902,12 +909,16 @@ async def _run_discover_similar(db: AsyncSession, job: Job, count: int = 10):
     job.total = len(seen)
     job.progress = in_library
     job.tracks = json.dumps(missing)
-    job.result = json.dumps({
+    result = {
         "favorites_checked": len(favorites),
         "similar_found": len(seen),
         "in_library": in_library,
         "missing": len(missing),
-    })
+    }
+    if favorites and not seen:
+        result["reason"] = ("No similar tracks from ListenBrainz or Deezer for any favorite "
+                            "(sources unreachable or the tracks are unknown to them)")
+    job.result = json.dumps(result)
 
 
 async def _owned_auto_playlist(db: AsyncSession, name: str) -> Playlist | None:
@@ -933,9 +944,11 @@ async def _run_auto_playlist(db: AsyncSession, name: str, source: str, count: in
 
     # Get track IDs based on source
     track_ids = []
-    if source == "lastfm_top":
-        from backend.services.lastfm import get_top_tracks
-        chart = await get_top_tracks(limit=count)
+    if source == "lastfm_top":  # historical name: the chart now comes from Deezer + Apple Music
+        from backend.services.music_data import chart_tracks
+        chart = await chart_tracks(limit=count)
+        if not chart:
+            raise Exception("No chart data: Deezer and Apple Music charts both returned nothing")
         for t in chart:
             result = await db.execute(
                 select(Track.id).where(Track.title.ilike(f"%{t['name']}%")).limit(1)
@@ -1188,7 +1201,7 @@ async def _run_upgrade_scan(db: AsyncSession, job: Job, count: int = 50, config:
 
 
 async def _run_remix_discovery(db: AsyncSession, job: Job, count: int = 30, config: dict | None = None):
-    """Find remixes of popular library tracks via Last.fm search."""
+    """Find remixes of popular library tracks via Deezer + iTunes search."""
     import asyncio
     from backend.services.remix_discovery import find_remixes as _find_remixes
     from backend.services.soulseek import normalize_text
@@ -1219,11 +1232,13 @@ async def _run_remix_discovery(db: AsyncSession, job: Job, count: int = 30, conf
     remix_candidates: list[dict] = []
     seen: set[str] = set()
 
+    search_stats: dict = {"raw_results": 0}
+
     async def scan_one(t):
         if not t.artist:
             return []
         async with sem:
-            return await _find_remixes(t.artist.name, t.title, limit=5)
+            return await _find_remixes(t.artist.name, t.title, limit=5, stats=search_stats)
 
     tasks = [scan_one(t) for t in source_tracks]
     results = await asyncio.gather(*tasks, return_exceptions=True)
@@ -1259,11 +1274,14 @@ async def _run_remix_discovery(db: AsyncSession, job: Job, count: int = 30, conf
     job.total = len(source_tracks)
     job.progress = len(source_tracks)
     job.tracks = json.dumps(all_remixes[:100])
-    job.result = json.dumps({
+    result = {
         "source": source,
         "tracks_scanned": len(source_tracks),
         "remixes_found": len(all_remixes),
-    })
+    }
+    if source_tracks and not search_stats["raw_results"]:
+        result["reason"] = "Deezer and iTunes search returned nothing for every track (sources unreachable?)"
+    job.result = json.dumps(result)
 
     log.info(f"Remix discovery ({source}): scanned {len(source_tracks)} tracks, found {len(all_remixes)} remixes")
 

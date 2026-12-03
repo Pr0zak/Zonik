@@ -1,4 +1,7 @@
-"""Multi-source cover art fetcher: Deezer > Cover Art Archive > iTunes > Last.fm."""
+"""Multi-source cover art fetcher: Deezer > Cover Art Archive > iTunes.
+
+Last.fm's album.getInfo fallback was dropped on 2026-12-03 (Last.fm reads need a Pro key
+since 2026-12-01, and its images came from the same labels Deezer/iTunes already serve)."""
 from __future__ import annotations
 
 import hashlib
@@ -10,6 +13,11 @@ import httpx
 from backend.config import get_settings
 
 log = logging.getLogger(__name__)
+
+
+def _user_agent() -> str:
+    from backend.services.sources import user_agent
+    return user_agent()
 
 
 async def fetch_cover_art(artist: str, album: str | None = None, track: str | None = None) -> bytes | None:
@@ -27,11 +35,6 @@ async def fetch_cover_art(artist: str, album: str | None = None, track: str | No
 
     # Try iTunes
     art = await _itunes_cover(artist, album, track)
-    if art:
-        return art
-
-    # Try Last.fm
-    art = await _lastfm_cover(artist, album, track)
     if art:
         return art
 
@@ -107,27 +110,22 @@ async def _deezer_cover(artist: str, album: str | None, track: str | None) -> by
 async def _coverartarchive_cover(artist: str, album: str) -> bytes | None:
     """Fetch cover from MusicBrainz Cover Art Archive."""
     try:
-        async with httpx.AsyncClient(timeout=15, follow_redirects=True) as client:
-            # Search MusicBrainz for release
-            resp = await client.get(
-                "https://musicbrainz.org/ws/2/release",
-                params={
-                    "query": f'artist:"{artist}" AND release:"{album}"',
-                    "limit": 1, "fmt": "json",
-                },
-                headers={"User-Agent": "Zonik/0.1.0 (music backend)"},
-            )
-            if resp.status_code != 200:
-                return None
+        # The release search goes through the shared MusicBrainz client so it shares the
+        # 1 request/second pacing (and User-Agent) with every other MusicBrainz call.
+        from backend.services.sources import musicbrainz as mb
+        data = await mb._get("/release", {
+            "query": f"artist:{mb._q(artist)} AND release:{mb._q(album)}", "limit": 1,
+        })
+        releases = (data or {}).get("releases") or []
+        if not releases:
+            return None
 
-            releases = resp.json().get("releases", [])
-            if not releases:
-                return None
+        mbid = releases[0].get("id")
+        if not mbid:
+            return None
 
-            mbid = releases[0].get("id")
-            if not mbid:
-                return None
-
+        async with httpx.AsyncClient(timeout=15, follow_redirects=True,
+                                     headers={"User-Agent": _user_agent()}) as client:
             # Fetch cover from CAA
             img_resp = await client.get(f"https://coverartarchive.org/release/{mbid}/front-500")
             if img_resp.status_code == 200 and len(img_resp.content) > 1000:
@@ -164,37 +162,4 @@ async def _itunes_cover(artist: str, album: str | None, track: str | None) -> by
                 return img_resp.content
     except Exception as e:
         log.debug(f"iTunes cover fetch failed: {e}")
-    return None
-
-
-async def _lastfm_cover(artist: str, album: str | None, track: str | None) -> bytes | None:
-    """Fetch cover from Last.fm."""
-    try:
-        from backend.services.lastfm import lastfm_api
-
-        if album:
-            data = await lastfm_api("album.getInfo", {"artist": artist, "album": album})
-            images = data.get("album", {}).get("image", []) if data else []
-        elif track:
-            data = await lastfm_api("track.getInfo", {"artist": artist, "track": track})
-            images = data.get("track", {}).get("album", {}).get("image", []) if data else []
-        else:
-            return None
-
-        # Get largest image
-        url = ""
-        for img in reversed(images):
-            if img.get("#text"):
-                url = img["#text"]
-                break
-
-        if not url:
-            return None
-
-        async with httpx.AsyncClient(timeout=10) as client:
-            img_resp = await client.get(url)
-            if img_resp.status_code == 200 and len(img_resp.content) > 1000:
-                return img_resp.content
-    except Exception as e:
-        log.debug(f"Last.fm cover fetch failed: {e}")
     return None

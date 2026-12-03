@@ -37,22 +37,24 @@ def fresh_batches():
 
 
 @pytest.fixture
-def no_lastfm(monkeypatch):
-    """Last.fm configured but answering nothing (records which tracks were asked)."""
-    return stub_lastfm(monkeypatch, lambda track: None)
+def no_lookup(monkeypatch):
+    """The length lookup answering nothing (records which tracks were asked)."""
+    return stub_lookup(monkeypatch, lambda track: None)
 
 
-def stub_lastfm(monkeypatch, answer, delay=0.0):
-    import backend.services.lastfm as lastfm
+def stub_lookup(monkeypatch, answer, delay=0.0):
+    """Stub music_data.track_info (lookup_duration's source); answer(track) gives the info
+    dict or None (no source answered)."""
+    import backend.services.music_data as music_data
     calls = []
 
-    async def api(method, params):
-        calls.append(params["track"])
+    async def track_info(artist, track, light=False):
+        assert light  # the duration lookup only needs Deezer's light lookup
+        calls.append(track)
         if delay:
             await asyncio.sleep(delay)
-        return answer(params["track"])
-    monkeypatch.setattr(lastfm, "lastfm_api", api)
-    monkeypatch.setattr(auto, "_lastfm_configured", lambda: True)
+        return answer(track)
+    monkeypatch.setattr(music_data, "track_info", track_info)
     return calls
 
 
@@ -90,7 +92,7 @@ def fake_enqueue(monkeypatch):
 
 # --- download_tracked -----------------------------------------------------------
 
-async def test_backoff_skips_without_downloading(db_ready, fake_enqueue, no_lastfm):
+async def test_backoff_skips_without_downloading(db_ready, fake_enqueue, no_lookup):
     async with async_session() as s:
         s.add(DownloadAttempt(key=attempt_key("A", "Song"), artist="A", track="Song", attempts=1,
                               next_retry_at=datetime.utcnow() + timedelta(days=1)))
@@ -103,7 +105,7 @@ async def test_backoff_skips_without_downloading(db_ready, fake_enqueue, no_last
     assert out["ok"] is True and len(fake_enqueue.calls) == 1
 
 
-async def test_failure_is_recorded(db_ready, fake_enqueue, no_lastfm):
+async def test_failure_is_recorded(db_ready, fake_enqueue, no_lookup):
     fake_enqueue.script["Song"] = ("failed", {"message": "No results for A - Song"})
     out = await auto.download_tracked("A", "Song", source="discovery")
     assert out["ok"] is False and "No results" in out["error"]
@@ -112,7 +114,7 @@ async def test_failure_is_recorded(db_ready, fake_enqueue, no_lastfm):
     assert row.next_retry_at > datetime.utcnow()
 
 
-async def test_success_forgets_the_track(db_ready, fake_enqueue, no_lastfm):
+async def test_success_forgets_the_track(db_ready, fake_enqueue, no_lookup):
     async with async_session() as s:
         s.add(DownloadAttempt(key=attempt_key("A", "Song"), artist="A", track="Song", attempts=2,
                               next_retry_at=datetime.utcnow() - timedelta(hours=1)))
@@ -122,14 +124,14 @@ async def test_success_forgets_the_track(db_ready, fake_enqueue, no_lastfm):
     assert await attempt_row("A", "Song") is None
 
 
-async def test_infra_failure_records_nothing(db_ready, fake_enqueue, no_lastfm):
+async def test_infra_failure_records_nothing(db_ready, fake_enqueue, no_lookup):
     fake_enqueue.script["Song"] = ("failed", {"error": "Soulseek server not connected — try again later"})
     out = await auto.download_tracked("A", "Song", source="similar")
     assert out["ok"] is None
     assert await attempt_row("A", "Song") is None
 
 
-async def test_upgrade_source_neither_checks_nor_feeds_backoff(db_ready, fake_enqueue, no_lastfm):
+async def test_upgrade_source_neither_checks_nor_feeds_backoff(db_ready, fake_enqueue, no_lookup):
     async with async_session() as s:
         s.add(DownloadAttempt(key=attempt_key("A", "Song"), artist="A", track="Song", attempts=1,
                               next_retry_at=datetime.utcnow() + timedelta(days=1)))
@@ -138,11 +140,11 @@ async def test_upgrade_source_neither_checks_nor_feeds_backoff(db_ready, fake_en
     out = await auto.download_tracked("A", "Song", source="upgrade", target_track_id="trk")
     assert out["ok"] is False and len(fake_enqueue.calls) == 1
     assert (await attempt_row("A", "Song")).attempts == 1  # unchanged
-    assert no_lastfm == []  # target track's own duration is used, no lookup
+    assert no_lookup == []  # target track's own duration is used, no lookup
 
 
-async def test_duration_lookup_from_lastfm(db_ready, fake_enqueue, monkeypatch):
-    calls = stub_lastfm(monkeypatch, lambda t: {"track": {"duration": "215400" if t == "Song" else "0"}})
+async def test_duration_lookup_from_music_data(db_ready, fake_enqueue, monkeypatch):
+    calls = stub_lookup(monkeypatch, lambda t: {"duration_ms": 215400 if t == "Song" else 0})
 
     await auto.download_tracked("A", "Song", source="similar")
     await auto.download_tracked("A", "Song", source="similar")  # cached
@@ -153,30 +155,40 @@ async def test_duration_lookup_from_lastfm(db_ready, fake_enqueue, monkeypatch):
 
 
 async def test_duration_lookup_failure_is_tolerated_and_not_cached(db_ready, fake_enqueue, monkeypatch):
-    calls = stub_lastfm(monkeypatch, lambda t: None)  # 429 / non-200 / error: lastfm_api gives None
+    calls = stub_lookup(monkeypatch, lambda t: None)  # every source failed / knew nothing
     out = await auto.download_tracked("A", "Song", source="similar")
     assert out["ok"] is True and fake_enqueue.calls[0]["expected_duration"] is None
     await auto.download_tracked("A", "Song", source="similar")
     assert calls == ["Song", "Song"]  # a failure is asked again, not cached as "no length"
 
 
+async def test_duration_lookup_exception_is_not_cached(db_ready, fake_enqueue, monkeypatch):
+    def boom(t):
+        raise RuntimeError("source down")
+    calls = stub_lookup(monkeypatch, boom)
+    out = await auto.download_tracked("A", "Song", source="similar")
+    assert out["ok"] is True and fake_enqueue.calls[0]["expected_duration"] is None
+    assert auto._duration_cache == {}
+    assert calls == ["Song"]
+
+
 async def test_duration_lookup_times_out(db_ready, fake_enqueue, monkeypatch):
     monkeypatch.setattr(auto, "DURATION_LOOKUP_TIMEOUT", 0.05)
-    stub_lastfm(monkeypatch, lambda t: {"track": {"duration": "200000"}}, delay=5)
+    stub_lookup(monkeypatch, lambda t: {"duration_ms": 200000}, delay=5)
     out = await auto.download_tracked("A", "Song", source="similar")
     assert out["ok"] is True and fake_enqueue.calls[0]["expected_duration"] is None
     assert auto._duration_cache == {}
 
 
-async def test_no_length_lookup_for_manual_or_upgrade(db_ready, fake_enqueue, no_lastfm):
+async def test_no_length_lookup_for_manual_or_upgrade(db_ready, fake_enqueue, no_lookup):
     await auto.download_tracked("A", "Song", source=None)
     await auto.download_tracked("A", "Song2", source="upgrade")
     await auto.download_tracked("A", "Song3", source="manual")
-    assert no_lastfm == []
+    assert no_lookup == []
     assert await attempt_row("A", "Song") is None  # untracked: nothing recorded
 
 
-async def test_deduped_submission_is_not_recorded_twice(db_ready, monkeypatch, no_lastfm):
+async def test_deduped_submission_is_not_recorded_twice(db_ready, monkeypatch, no_lookup):
     """enqueue dedups onto a job another caller owns: its outcome is that caller's to record."""
     await write_job("owner-job", "failed", {"message": "No results for A - Song"})
 
@@ -188,7 +200,7 @@ async def test_deduped_submission_is_not_recorded_twice(db_ready, monkeypatch, n
     assert await attempt_row("A", "Song") is None
 
 
-async def test_enqueue_error_wins_over_missing_row(db_ready, monkeypatch, no_lastfm):
+async def test_enqueue_error_wins_over_missing_row(db_ready, monkeypatch, no_lookup):
     async def enqueue(*a, **k):
         raise RuntimeError("database is locked")
     monkeypatch.setattr(download, "enqueue_download", enqueue)
@@ -220,7 +232,7 @@ async def test_worker_reaper_writes_an_unknown_reason(db_ready):
     assert (await auto.download_job_outcome("stuck"))[0] is None
 
 
-async def test_download_tracked_many_dedupes_and_bounds(db_ready, fake_enqueue, no_lastfm):
+async def test_download_tracked_many_dedupes_and_bounds(db_ready, fake_enqueue, no_lookup):
     items = [{"artist": "A", "track": "Song"}, {"artist": "a", "track": "song"},
              {"artist": "B", "track": "Two"}, {"artist": "", "track": "x"}]
     outs = await auto.download_tracked_many(items, source="playlist", concurrency=2)
@@ -230,7 +242,7 @@ async def test_download_tracked_many_dedupes_and_bounds(db_ready, fake_enqueue, 
 
 # --- batch / origin stamping (DC-21) ------------------------------------------------
 
-async def test_download_tracked_many_forwards_batch(db_ready, fake_enqueue, no_lastfm):
+async def test_download_tracked_many_forwards_batch(db_ready, fake_enqueue, no_lookup):
     b = {"id": "b-1", "label": "Road trip", "kind": "playlist"}
     await auto.download_tracked_many([{"artist": "A", "track": "One"}, {"artist": "B", "track": "Two"}],
                                      source="playlist", batch=b)
@@ -259,7 +271,7 @@ async def test_make_batch():
     assert auto.make_batch({"id": "k", "label": "Z"}, kind="bulk") == {"id": "k", "label": "Z", "kind": "bulk"}
 
 
-async def test_bulk_route_runs_one_labelled_batch(db_ready, fake_enqueue, no_lastfm):
+async def test_bulk_route_runs_one_labelled_batch(db_ready, fake_enqueue, no_lookup):
     await download._process_bulk_download_queue(
         [{"artist": "A", "track": "One"}, {"artist": "B", "track": "Two"}], "similar", "  ")
     got = [c["batch"] for c in fake_enqueue.calls]
@@ -291,7 +303,7 @@ async def test_scheduler_batch_carries_the_sched_job_id(db_ready, monkeypatch):
     assert seen == [None]  # no batch id: nothing stamped
 
 
-async def test_internal_run_stamps_batch_into_the_row(db_ready, fake_slsk, no_lastfm, monkeypatch):
+async def test_internal_run_stamps_batch_into_the_row(db_ready, fake_slsk, no_lookup, monkeypatch):
     """The worker→web hop: InternalDownloadRequest.batch reaches tracks[0] and the
     submitted event of the row the web writes."""
     async def idle(job_id, *args):
@@ -322,7 +334,7 @@ async def blacklist(artist, track=None, reason=None):
         await s.commit()
 
 
-async def test_submit_tracked_skips_blacklisted(db_ready, fake_enqueue, no_lastfm):
+async def test_submit_tracked_skips_blacklisted(db_ready, fake_enqueue, no_lookup):
     async with async_session() as s:
         s.add(DownloadAttempt(key=attempt_key("A", "Song"), artist="A", track="Song", attempts=1,
                               next_retry_at=datetime.utcnow() - timedelta(hours=1)))
@@ -335,14 +347,14 @@ async def test_submit_tracked_skips_blacklisted(db_ready, fake_enqueue, no_lastf
     out = await auto.submit_tracked("banned", "Anything", source=None, skip_in_backoff=False)
     assert out["skipped"] == "blacklisted: Artist blacklisted" and out["blacklisted"] is True
     assert fake_enqueue.calls == []
-    assert no_lastfm == []  # refused before the length lookup
+    assert no_lookup == []  # refused before the length lookup
     assert (await attempt_row("A", "Song")).attempts == 1  # ledger untouched
     # Another track by the same artist is not affected by a track-level entry.
     out = await auto.submit_tracked("A", "Other", source="similar")
     assert out["job_id"] and not out["skipped"]
 
 
-async def test_download_tracked_many_reports_blacklist_skip(db_ready, fake_enqueue, no_lastfm):
+async def test_download_tracked_many_reports_blacklist_skip(db_ready, fake_enqueue, no_lookup):
     await blacklist("A", "Song", "nope")
     outs = await auto.download_tracked_many([{"artist": "A", "track": "Song"}, {"artist": "B", "track": "Two"}],
                                             source="playlist")
@@ -353,7 +365,7 @@ async def test_download_tracked_many_reports_blacklist_skip(db_ready, fake_enque
     assert await attempt_row("A", "Song") is None  # a skip is never recorded
 
 
-async def test_blacklisted_track_exception_is_a_skip(db_ready, monkeypatch, no_lastfm):
+async def test_blacklisted_track_exception_is_a_skip(db_ready, monkeypatch, no_lookup):
     from backend.services.blacklist import BlacklistedTrack
 
     async def enqueue(*a, **k):
@@ -367,7 +379,7 @@ async def test_blacklisted_track_exception_is_a_skip(db_ready, monkeypatch, no_l
     assert await attempt_row("A", "Song") is None
 
 
-async def test_submit_tracked_real_enqueue_skips_blacklisted(db_ready, fake_slsk, no_lastfm, monkeypatch):
+async def test_submit_tracked_real_enqueue_skips_blacklisted(db_ready, fake_slsk, no_lookup, monkeypatch):
     """The real enqueue_download's guard, reached when the entry appears after
     submit_tracked's own check (simulated by skipping that check)."""
     async with async_session() as s:
@@ -408,7 +420,7 @@ def test_infra_error_unchanged_and_reexported():
 
 # --- wait=false: the web creates the row and runs the download in the background --
 
-async def test_internal_run_without_wait(db_ready, fake_slsk, monkeypatch, no_lastfm):
+async def test_internal_run_without_wait(db_ready, fake_slsk, monkeypatch, no_lookup):
     import backend.services.scanner as scanner
 
     async def fake_import(sess, path, artist_hint=None, target_track_id=None, reasons=None, existing_ids=None):
@@ -505,7 +517,7 @@ async def test_batch_records_finished_and_returns_unknown_at_deadline(db_ready, 
 
 # --- recommendations bulk download ------------------------------------------------
 
-async def test_rec_bulk_download_sets_status_from_outcome(db_ready, fake_enqueue, no_lastfm):
+async def test_rec_bulk_download_sets_status_from_outcome(db_ready, fake_enqueue, no_lookup):
     from backend.api import recommendations as recs_api
     from backend.models.recommendation import Recommendation
 
@@ -529,7 +541,7 @@ async def test_rec_bulk_download_sets_status_from_outcome(db_ready, fake_enqueue
 
 # --- detached (wait=false) run failing before the download proper ---------------
 
-async def test_detached_failure_marks_row_failed_as_internal(db_ready, fake_slsk, monkeypatch, no_lastfm):
+async def test_detached_failure_marks_row_failed_as_internal(db_ready, fake_slsk, monkeypatch, no_lookup):
     async def broken(job_id, *args):
         raise RuntimeError("database is locked")
     monkeypatch.setattr(download, "_run_download_job", broken)
@@ -633,7 +645,7 @@ async def wait_for(cond, tries=300):
 TEN = [{"artist": "A", "track": f"Song {i}"} for i in range(10)]
 
 
-async def test_batch_registry_shows_the_backlog(db_ready, gated_enqueue, no_lastfm):
+async def test_batch_registry_shows_the_backlog(db_ready, gated_enqueue, no_lookup):
     task = asyncio.create_task(auto.download_tracked_many(
         TEN, source="playlist", concurrency=4, batch_id="b-reg", label="Road trip", kind="playlist"))
     await wait_for(lambda: len(gated_enqueue.started) == 4)
@@ -655,7 +667,7 @@ async def test_batch_registry_shows_the_backlog(db_ready, gated_enqueue, no_last
     assert auto.get_batch("b-reg") is None and auto.list_batches() == []  # dropped after 10 min
 
 
-async def test_batch_cancel_stops_submissions(db_ready, gated_enqueue, no_lastfm):
+async def test_batch_cancel_stops_submissions(db_ready, gated_enqueue, no_lookup):
     task = asyncio.create_task(auto.download_tracked_many(
         TEN, source="playlist", concurrency=4, batch_id="b-cancel", label="Mix", kind="playlist"))
     await wait_for(lambda: len(gated_enqueue.started) == 4)
@@ -673,7 +685,7 @@ async def test_batch_cancel_stops_submissions(db_ready, gated_enqueue, no_lastfm
     assert auto.cancel_batch("nope") is None
 
 
-async def test_batch_counts_failures_and_skips(db_ready, fake_enqueue, no_lastfm):
+async def test_batch_counts_failures_and_skips(db_ready, fake_enqueue, no_lookup):
     fake_enqueue.script["Bad"] = ("failed", {"message": "No results for A - Bad"})
     async with async_session() as s:
         s.add(DownloadAttempt(key=attempt_key("A", "Later"), artist="A", track="Later", attempts=1,
@@ -686,6 +698,6 @@ async def test_batch_counts_failures_and_skips(db_ready, fake_enqueue, no_lastfm
     assert (d["done"], d["failed"], d["skipped"], d["live"], d["pending"]) == (1, 1, 1, 0, 0)
 
 
-async def test_no_batch_registers_nothing(db_ready, fake_enqueue, no_lastfm):
+async def test_no_batch_registers_nothing(db_ready, fake_enqueue, no_lookup):
     await auto.download_tracked_many([{"artist": "A", "track": "One"}], source="playlist")
     assert auto.list_batches() == []

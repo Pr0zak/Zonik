@@ -68,10 +68,38 @@ url = ""
 api_key = ""
 root_folder = "/music"
 
+# Last.fm reads (charts, similar tracks, track info) need a Pro subscription since
+# 2026-12-01 and now come from [listenbrainz], Deezer and MusicBrainz instead. Last.fm is
+# still used for scrobbling and favorites sync (Settings > Last.fm > Link Last.fm).
 [lastfm]
 api_key = ""
 write_api_key = ""
 write_api_secret = ""
+
+# ListenBrainz: similar tracks and artists, popularity, genre picks. A free user token
+# (listenbrainz.org > Settings > User token) is optional for most reads, but artist+title
+# lookups need one and the limits are higher with it. With a token set, the owner's plays
+# (web player and Subsonic clients) are also submitted to that account as listens.
+[listenbrainz]
+token = ""
+username = ""
+
+# Knobs for the music data layer that replaced Last.fm reads (all optional).
+[music_data]
+# Apple Music most-played feeds merged into the chart (ISO country codes). Deezer's chart
+# follows the server's IP country and has no setting.
+chart_countries = ["US"]
+# ListenBrainz labs similarity algorithms. labs.api is unversioned, so these may need
+# changing when MetaBrainz retires one (an empty result for a well-known seed is the sign).
+# lb_similar_recordings_algorithm = "session_based_days_7500_session_300_contribution_5_threshold_15_limit_50_skip_30"
+# lb_similar_artists_algorithm = "session_based_days_7500_session_300_contribution_5_threshold_10_limit_100_filter_True_skip_30"
+# Popularity band (percent, 0-100) for genre picks from ListenBrainz tag radio.
+genre_pop_begin = 70
+genre_pop_end = 100
+# Cache lifetimes in hours. Deezer entries are capped at 24 h whatever is set (its terms
+# forbid keeping a local copy).
+deezer_cache_hours = 12.0
+cache_hours = 24.0
 
 [analysis]
 enable_essentia = true

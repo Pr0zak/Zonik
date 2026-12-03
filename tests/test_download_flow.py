@@ -239,11 +239,11 @@ async def test_reaped_row_mid_download_is_still_retryable(db_ready, monkeypatch)
 
 @pytest.fixture
 def no_album_lookup(monkeypatch):
-    import backend.services.lastfm as lastfm
+    import backend.services.music_data as music_data
 
-    async def no_info(artist, track):
+    async def no_info(artist, track, light=False):
         return None
-    monkeypatch.setattr(lastfm, "get_track_info", no_info)
+    monkeypatch.setattr(music_data, "track_info", no_info)
 
 
 async def test_not_found_records_funnel(db_ready, fake_slsk, imported, recorder, no_album_lookup):
@@ -468,8 +468,8 @@ async def test_soft_duration_scores_but_never_rejects():
     assert [c["username"] for c in strict] == ["near"]
 
 
-async def test_lastfm_length_is_soft_in_a_download(db_ready, fake_slsk, imported):
-    fake_slsk.results = [dur_result("alpha", 260)]  # Last.fm lists another version's length
+async def test_outside_length_is_soft_in_a_download(db_ready, fake_slsk, imported, no_album_lookup):
+    fake_slsk.results = [dur_result("alpha", 260)]  # the outside source lists another version's length
     async with async_session() as s:
         s.add(Job(id="job-s", type="download", status="running", started_at=datetime.utcnow()))
         await s.commit()

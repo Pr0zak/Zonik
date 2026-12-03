@@ -65,7 +65,9 @@ async def test_post_cancel_unknown_batch_is_404():
 
 async def test_cancel_through_the_route_stops_a_running_import(db_ready, monkeypatch):
     """End to end: a playlist-style run registers, the route cancels it mid-run."""
-    monkeypatch.setattr(auto, "_lastfm_configured", lambda: False)  # no length lookup
+    async def no_length(artist, track):
+        return None
+    monkeypatch.setattr(auto, "lookup_duration", no_length)  # no length lookup
     gate, started = asyncio.Event(), []
 
     async def enqueue(artist, track, job_id=None, **_):

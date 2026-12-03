@@ -60,3 +60,24 @@ def fake_slsk(monkeypatch, tmp_path):
     download.reset_download_semaphore()
     download.cancelled_jobs.clear()
     download.live_download_jobs.clear()
+
+
+# --- music_data stub (opt-in) -------------------------------------------------
+# Recommender and scheduler paths source candidates through backend.services.music_data,
+# which calls Deezer, Apple, ListenBrainz and MusicBrainz. Modules that reach those paths
+# use this fixture (autouse in the module) so no test touches the network: every read
+# answers empty/None. Tests that want data monkeypatch the function again.
+@pytest.fixture
+def no_music_network(monkeypatch):
+    from backend.services import music_data
+
+    async def _empty(*_a, **_k):
+        return []
+
+    async def _none(*_a, **_k):
+        return None
+    for fn in ("chart_tracks", "similar_tracks", "similar_artists", "artist_top_tracks",
+               "search_tracks", "genre_tracks"):
+        monkeypatch.setattr(music_data, fn, _empty)
+    for fn in ("track_info", "artist_info", "canonical_recording"):
+        monkeypatch.setattr(music_data, fn, _none)

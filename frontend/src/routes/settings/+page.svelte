@@ -55,6 +55,8 @@
 		lastfm_api_key: '',
 		lastfm_write_api_key: '',
 		lastfm_write_api_secret: '',
+		listenbrainz_token: '',
+		listenbrainz_username: '',
 		ai_reranking: true,
 		ai_search: true,
 		ai_playlist_gen: true,
@@ -119,6 +121,7 @@
 		{ key: 'shuffle', label: 'Shuffle Mix', group: 'Library', source: 'lib' },
 		{ key: 'soulseek', label: 'Soulseek', group: 'Sources', source: 'slsk' },
 		{ key: 'lastfm', label: 'Last.fm', group: 'Sources', source: 'fm' },
+		{ key: 'listenbrainz', label: 'ListenBrainz', group: 'Sources', source: 'fm' },
 		{ key: 'spotify', label: 'Spotify', group: 'Sources', source: 'fm' },
 		{ key: 'lidarr', label: 'Lidarr', group: 'Sources', source: 'fm' },
 		{ key: 'apple', label: 'Apple Music', group: 'Sources', source: 'fm' },
@@ -188,6 +191,12 @@
 			case 'lastfm':
 				if (sv.has_lastfm_session_key) return { tone: 'ok', text: 'Linked' };
 				return sv.has_lastfm_api_key ? { tone: 'warn', text: 'Not linked' } : { tone: 'off', text: 'Off' };
+			case 'listenbrainz':
+				if (!sv.has_listenbrainz_token) return { tone: 'off', text: 'Not set up' };
+				if (!lbCheck) return { tone: 'note', text: 'Set up' };
+				if (lbCheck.status === 'ok') return { tone: 'ok', text: 'Connected' };
+				if (lbCheck.code === 'token_rejected') return { tone: 'bad', text: 'Token rejected' };
+				return { tone: 'warn', text: 'No answer' };
 			case 'spotify':
 				return sv.spotify_client_id ? { tone: 'ok', text: 'Set up' } : { tone: 'off', text: 'Off' };
 			case 'lidarr':
@@ -234,6 +243,8 @@
 	let lastfmSession = $state({ username: '', authenticated: false });
 	let lastfmAuthLoading = $state(false);
 	let lastfmToken = $state('');
+	// ListenBrainz token check ({status, code, message, username}) for the section's status word.
+	let lbCheck = $state(null);
 	let backups = $state([]);
 	let creatingBackup = $state(false);
 
@@ -255,7 +266,10 @@
 
 		// Load each section independently so one failure doesn't block the page
 		api.getStats().then(d => stats = d).catch(() => {});
-		api.getServices().then(applyServices).catch(() => {});
+		api.getServices().then((d) => {
+			applyServices(d);
+			if (d.has_listenbrainz_token) api.testService('listenbrainz').then(r => lbCheck = r).catch(() => {});
+		}).catch(() => {});
 		api.getShuffleSettings().then(d => shuffle = d).catch(() => {});
 		api.getVersion().then(d => versionInfo = d).catch(() => {});
 		api.getUsers().then(d => users = d).catch(() => {});
@@ -374,7 +388,10 @@
 			await api.saveServices(services);
 			addToast('Settings saved', 'success');
 			dirty = false;
+			const lbBefore = services.listenbrainz_token;
 			services = await api.getServices();
+			// A new token: check it so the section's status word is current.
+			if (lbBefore && services.has_listenbrainz_token) api.testService('listenbrainz').then(r => lbCheck = r).catch(() => {});
 		} catch (e) {
 			addToast(`Couldn't save settings: ${e?.message || 'no answer from the server'}`, 'error');
 		} finally {
@@ -395,6 +412,14 @@
 				const data = await api.testService(service);
 				const word = healthStatusLabel(data.status, data.message);
 				testResults[service] = { status: data.status, message: word === 'Error' && data.message ? `Error: ${data.message}` : word };
+				if (service === 'listenbrainz') {
+					lbCheck = data;
+					if (data.status === 'ok' && data.username) {
+						testResults[service].message = `Connected as ${data.username}`;
+						// Fill in the account name the token belongs to, for the user to save.
+						if (!services.listenbrainz_username) { services.listenbrainz_username = data.username; markDirty(); }
+					}
+				}
 			}
 		} catch (e) {
 			testResults[service] = { status: 'error', message: `Error: ${e.message || 'no answer from the server'}` };
@@ -731,6 +756,7 @@
 		<div id="sec-lastfm" class={activeSection === 'lastfm' ? 'space-y-6' : 'hidden'}>
 		<!-- 3. Last.fm -->
 		<Section source={srcOf('lastfm')} title="Last.fm">
+			<p class="text-sm text-[var(--text-secondary)] mb-3">Charts, similar tracks and track info now come from ListenBrainz, Deezer and MusicBrainz, because Last.fm reads need a Pro subscription. Last.fm is still used for scrobbling and favorites sync.</p>
 			{@render testRow('lastfm')}
 
 			<div class="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -785,6 +811,40 @@
 			{/if}
 
 			<ScheduleLink tasks={['lastfm_sync']} anchor="lastfm" class="mt-4" />
+		</Section>
+
+		</div>
+
+		<div id="sec-listenbrainz" class={activeSection === 'listenbrainz' ? 'space-y-6' : 'hidden'}>
+		<Section source={srcOf('listenbrainz')} title="ListenBrainz">
+			<p class="text-sm text-[var(--text-secondary)] mb-3">Similar tracks, popularity and genre picks come from ListenBrainz. With your token, your plays are also sent there as listens (your own plays only, not other users').</p>
+			{@render testRow('listenbrainz')}
+
+			<div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+				<div>
+					<label for="set-lb-token" class="block text-xs text-[var(--text-muted)] mb-1">User token</label>
+					<div class="relative">
+						<input id="set-lb-token" type={showField.listenbrainz ? 'text' : 'password'} bind:value={services.listenbrainz_token} oninput={markDirty}
+							placeholder={services.has_listenbrainz_token ? SECRET_SET : 'ListenBrainz user token'} class="{inputClass} pr-11 md:pr-9" />
+						<button aria-label="Show value" aria-pressed={!!showField.listenbrainz} type="button" onclick={() => toggleField('listenbrainz')}
+							class="absolute right-0 top-1/2 -translate-y-1/2 w-11 h-11 md:w-9 md:h-9 grid place-items-center text-[var(--text-disabled)] hover:text-[var(--text-secondary)] transition-colors">
+							{#if showField.listenbrainz}
+								<EyeOff class="w-4 h-4" />
+							{:else}
+								<Eye class="w-4 h-4" />
+							{/if}
+						</button>
+					</div>
+				</div>
+				<div>
+					<label for="set-lb-user" class="block text-xs text-[var(--text-muted)] mb-1">Username</label>
+					<input id="set-lb-user" type="text" bind:value={services.listenbrainz_username} oninput={markDirty}
+						placeholder="Your ListenBrainz name" autocomplete="off" class={inputClass} />
+				</div>
+			</div>
+			<p class="text-xs text-[var(--text-disabled)] mt-2">Your token is on
+				<a href="https://listenbrainz.org/settings/" target="_blank" rel="noopener noreferrer" class="underline hover:text-[var(--text-secondary)]">listenbrainz.org, Settings, User token</a>.
+				The account is free.</p>
 		</Section>
 
 		</div>

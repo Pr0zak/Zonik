@@ -2,8 +2,8 @@
 
 Deezer's public search (no key) is the main source: it is typo-tolerant, ranks
 by popularity, and returns clean artist/title plus album, duration, cover art
-and a 30 s preview. Last.fm track search is the fallback when Deezer fails or
-finds nothing. Results are cached briefly, since the phone searches as you type.
+and a 30 s preview. music_data.search_tracks (Deezer through the shared paced client,
+then iTunes Search) is the fallback when this direct Deezer call fails or finds nothing. Results are cached briefly, since the phone searches as you type.
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from collections import OrderedDict
 
 import httpx
 
-from backend.services import lastfm
+from backend.services import music_data
 
 log = logging.getLogger(__name__)
 
@@ -78,21 +78,23 @@ async def _deezer_search(q: str, limit: int) -> list[dict]:
     return out
 
 
-async def _lastfm_search(q: str, limit: int) -> list[dict]:
-    return [
-        {
+async def _fallback_search(q: str, limit: int) -> list[dict]:
+    out = []
+    for t in await music_data.search_tracks(_deezer_query(q), limit=limit):
+        dur_ms = t.get("duration_ms") or 0
+        src = t.get("source") or "itunes"
+        out.append({
             "title": t["name"],
             "artist": t["artist"],
-            "album": None,
-            "duration": None,
-            "cover_url": None,
-            "preview_url": None,
+            "album": t.get("album") or None,
+            "duration": round(dur_ms / 1000) if dur_ms else None,
+            "cover_url": t.get("image") or None,
+            "preview_url": t.get("preview_url") or None,
             "explicit": False,
-            "source": "lastfm",
-            "source_id": t.get("url"),
-        }
-        for t in await lastfm.search_tracks(q, limit=limit)
-    ]
+            "source": src,
+            "source_id": str(t["deezer_id"]) if src == "deezer" and t.get("deezer_id") else (t.get("url") or None),
+        })
+    return out
 
 
 def _dedupe(tracks: list[dict]) -> list[dict]:
@@ -128,11 +130,13 @@ async def search_catalog(q: str, limit: int = 25) -> dict:
         error = "Deezer search is unavailable"
     if not tracks:
         try:
-            tracks = await _lastfm_search(q, limit)
-            source = "lastfm"
+            tracks = await _fallback_search(q, limit)
+            if tracks:
+                source = tracks[0]["source"]
         except Exception as e:
-            log.warning("Catalog: Last.fm search failed for %r: %s", q, e)
-            error = error or "Last.fm search is unavailable"
+            log.warning("Catalog: fallback search failed for %r: %s", q, e)
+        if not tracks and error:
+            error = "Deezer and iTunes search are unavailable"
 
     result = {"tracks": _dedupe(tracks), "source": source}
     if error and not tracks:

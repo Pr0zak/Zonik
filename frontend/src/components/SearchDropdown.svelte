@@ -36,7 +36,7 @@
 		...p2pResults.map(t => ({ type: 'p2p', data: t })),
 	]);
 
-	// Deduplicate: hide Last.fm results that are already in library results
+	// Deduplicate: hide Deezer results that are already in library results
 	let filteredLastfm = $derived(() => {
 		const libraryKeys = new Set(libraryResults.map(t =>
 			`${(t.artist || '').toLowerCase()}|${(t.title || '').toLowerCase()}`
@@ -99,7 +99,7 @@
 			}
 		})();
 
-		// Lane 2: Last.fm (1-3s)
+		// Lane 2: catalog search on Deezer (1-3s)
 		if (q.length >= 3) {
 			lastfmLoading = true;
 			(async () => {
@@ -264,16 +264,16 @@
 		{/each}
 	{/if}
 
-	<!-- Last.fm Section -->
+	<!-- Catalog (Deezer) section -->
 	{#if lastfmLoading && !filteredLastfm().length}
-		<div class="px-3 py-1.5 text-xs text-[var(--color-discovery)] ">Last.fm</div>
+		<div class="px-3 py-1.5 text-xs text-[var(--color-discovery)] ">Deezer</div>
 		<div class="px-3 py-2 space-y-2">
 			<Skeleton class="h-4 w-3/4" />
 			<Skeleton class="h-4 w-1/2" />
 		</div>
 	{:else if filteredLastfm().length}
 		<div class="px-3 py-1.5 text-xs text-[var(--color-discovery)]  flex items-center justify-between">
-			<span>Last.fm</span>
+			<span>Deezer</span>
 			<span class="text-[var(--text-disabled)]">{filteredLastfm().length}</span>
 		</div>
 		{#each filteredLastfm() as track, i}

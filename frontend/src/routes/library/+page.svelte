@@ -1545,7 +1545,7 @@
 			<button onclick={() => switchSimilarTab('lastfm')} aria-pressed={similarTab === 'lastfm'}
 				class="px-3 py-1 rounded-md text-xs font-medium transition-colors
 					{similarTab === 'lastfm' ? 'bg-[var(--color-accent)] text-[var(--on-fill)]' : 'bg-[var(--surface-container-high)] text-[var(--text-secondary)] hover:text-white'}">
-				Last.fm
+				Similar listeners
 			</button>
 			<button onclick={() => switchSimilarTab('vibe')} aria-pressed={similarTab === 'vibe'}
 				class="px-3 py-1 rounded-md text-xs font-medium transition-colors

@@ -1,6 +1,7 @@
 """Subsonic annotation endpoints: star, unstar, scrobble, setRating, getNowPlaying."""
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import datetime, timedelta
 
@@ -18,6 +19,7 @@ from backend.subsonic.personal import personal_view
 from backend.subsonic.responses import subsonic_response, error_response, format_track
 
 router = APIRouter()
+log = logging.getLogger(__name__)
 
 # In-memory now-playing state: {username: {track, track_id, user_id, playerId, started_at}}
 _now_playing: dict[str, dict] = {}
@@ -222,6 +224,17 @@ async def scrobble(request: Request, db: AsyncSession = Depends(get_db)):
             "playerId": params.get("c", ""),
             "started_at": datetime.utcnow(),
         }
+
+    # ListenBrainz (owner's plays only, token set): a completed play is a "single" listen at
+    # the play time, a now-playing notice is "playing_now". Background task, never awaited.
+    try:
+        from backend.services import scrobbler
+        if await scrobbler.listenbrainz_wanted(db, user_id):
+            scrobbler.queue_listenbrainz(
+                track, listen_type="single" if is_submission else "playing_now",
+                listened_at=played_at, client=client or "Subsonic")
+    except Exception as e:
+        log.debug("ListenBrainz hand-off failed: %s", e)
 
     return subsonic_response({}, _get_format(request))
 

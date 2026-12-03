@@ -295,17 +295,41 @@ async def test_recommendations_list_stats_feedback_are_per_user(world):
 
 
 async def test_refresh_replaces_only_that_users_pending(world, monkeypatch):
-    monkeypatch.setattr(get_settings().lastfm, "api_key", "")  # no candidates: refresh only clears
+    # One sourced candidate (music_data mocked, no network): bob's pending is replaced by it.
+    from backend.services import music_data, recommender as rec
     from backend.services.recommender import refresh_recommendations
+
+    async def _none(*a, **k):
+        return []
+    for fn in ("similar_tracks", "similar_artists", "artist_top_tracks", "genre_tracks"):
+        monkeypatch.setattr(music_data, fn, _none)
+
+    async def _chart(*a, **k):
+        return [{"name": "New Song", "artist": "New Artist", "listeners": 1000}]
+    monkeypatch.setattr(music_data, "chart_tracks", _chart)
+
+    async def _no_info(*a, **k):
+        return None
+    monkeypatch.setattr(music_data, "track_info", _no_info)
+
+    async def _noop(*a, **k):
+        return None
+    monkeypatch.setattr(rec, "_batch_fetch_itunes", _noop)
+
+    async def _no_previews(*a, **k):
+        return {"scored": 0}
+    monkeypatch.setattr(rec, "score_previews_with_clap", _no_previews)
     async with async_session() as db:
         await _add_rec(db, "r-admin", "u-admin")
         await _add_rec(db, "r-bob", "u-bob")
         await _add_rec(db, "r-bob-acc", "u-bob", status="accepted")
         await db.commit()
         result = await refresh_recommendations(db, user_id="u-bob")
-        assert result["user_id"] == "u-bob"
-        left = {r.id for r in (await db.execute(select(Recommendation))).scalars().all()}
-    assert left == {"r-admin", "r-bob-acc"}
+        assert result["user_id"] == "u-bob" and result["recommendations_saved"] == 1
+        rows = (await db.execute(select(Recommendation))).scalars().all()
+    left = {r.id for r in rows}
+    assert {"r-admin", "r-bob-acc"} <= left and "r-bob" not in left
+    assert [(r.user_id, r.track) for r in rows if r.id not in ("r-admin", "r-bob-acc")] == [("u-bob", "New Song")]
 
 
 async def test_feedback_multipliers_are_per_user(world):
@@ -434,3 +458,8 @@ async def test_nl_search_play_counts_are_the_callers(world):
         admin = await search_with_filters(db, {"sort_by": "play_count"}, limit=1)
     assert {t["id"] for t in bob} == {"t3", "t4", "t5"} and all(t["play_count"] == 2 for t in bob)
     assert admin[0]["id"] == "t2" and admin[0]["play_count"] == 3
+
+
+@pytest.fixture(autouse=True)
+def _no_music_network(no_music_network):
+    """music_data reads answer empty here (no network); tests stub what they need."""

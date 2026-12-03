@@ -61,11 +61,11 @@ TASK_LABELS = {
 
 TASK_DESCRIPTIONS = {
     "library_scan": "Scan your music directory for new, changed, or removed files. Updates tags, artists, albums, and cover art in the database.",
-    "enrichment": "Fill in missing metadata (genre, year, cover art) from MusicBrainz, Deezer, and Last.fm for tracks that lack it.",
-    "lastfm_top_tracks": "Fetch the current Last.fm global top chart and check which tracks are already in your library.",
-    "discover_similar": "Find tracks similar to your starred favorites using Last.fm's recommendation engine.",
-    "discover_artists": "Discover new artists related to those in your library via Last.fm's similar artist network.",
-    "lastfm_sync": "Sync your Zonik starred tracks to Last.fm as loved tracks. Incremental — only pushes new favorites.",
+    "enrichment": "Fill in missing metadata (genre, year, cover art, artist pictures) from MusicBrainz, Deezer and iTunes for tracks that lack it.",
+    "lastfm_top_tracks": "Fetch the current charts from Deezer and Apple Music and check which tracks are already in your library.",
+    "discover_similar": "Find tracks similar to your starred favorites using ListenBrainz listening data.",
+    "discover_artists": "Discover new artists related to those in your library, from ListenBrainz and Deezer similar artists.",
+    "lastfm_sync": "Sync your starred tracks to Last.fm as loved tracks. Only new favorites are sent. Needs a linked Last.fm account.",
     "playlist_weekly_top": "Auto-generate a playlist from this week's most-played chart tracks found in your library.",
     "playlist_weekly_discover": "Auto-generate a discovery playlist with a random mix of tracks from your library.",
     "playlist_favorites": "Rebuild the Favorites playlist from all currently starred tracks.",
@@ -73,9 +73,9 @@ TASK_DESCRIPTIONS = {
     "audio_analysis": "Run Essentia audio analysis (BPM, key, energy, danceability) on tracks that haven't been analyzed yet.",
     "vibe_embeddings": "Generate CLAP vibe embeddings for tracks that don't have one yet, most-recently-played first. These power vibe search and the Sound Atlas.",
 
-    "recommendation_refresh": "Build a taste profile from your library (genres, artists, audio features, Last.fm history), then find and score new tracks via similar artists, genre matching, and trending charts. Optionally re-ranks with Claude AI.",
+    "recommendation_refresh": "Build a taste profile from your library (genres, artists, audio features, play history), then find and score new tracks from ListenBrainz similar tracks and genre picks, Deezer and ListenBrainz similar artists, and the Deezer and Apple Music charts. Optionally re-ranks with Claude AI.",
     "upgrade_scan": "Find low-quality tracks (low bitrate, lossy formats) and search Soulseek for higher-quality replacements.",
-    "remix_discovery": "Search for remixes, edits, and alternate versions of popular tracks in your library.",
+    "remix_discovery": "Search Deezer and iTunes for remixes, edits and alternate versions of popular tracks in your library.",
     "download_cleanup": "Remove old downloaded files from the downloads directory. Deletes zero-byte files, non-audio files, and audio files older than 24 hours (already imported into library).",
     "lyrics_fetch": "Find lyrics for tracks that have none on record, most recently played first: from the file's tags or a .lrc file beside it, then LRCLIB (timed lyrics) if online lookup is on in the Lyrics section. Misses are tried again after 30 days.",
     "job_cleanup": "Prune the jobs table. Removes completed/failed/cancelled jobs older than 30 days and any job older than 90 days regardless of status, keeping the history small.",
