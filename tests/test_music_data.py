@@ -10,9 +10,9 @@ import pytest
 
 from backend.config import get_settings
 from backend.services import music_data, sources
-from backend.services.sources import apple, deezer, listenbrainz as lb, musicbrainz as mb
+from backend.services.sources import apple, deezer, listenbrainz as lb, musicbrainz as mb, wikipedia
 
-CLIENTS = [deezer._src, apple._rss, apple._search, mb._src, lb._src]
+CLIENTS = [deezer._src, apple._rss, apple._search, mb._src, lb._src, wikipedia._src]
 
 COLDPLAY = "cc197bad-dc9c-440d-a5b5-d52ba2e14234"
 YELLOW = "729cf505-94eb-4fbe-bc76-cbae44cff091"
@@ -74,6 +74,7 @@ def env(monkeypatch):
     monkeypatch.setattr(settings.music_data, "chart_countries", ["US"])
     monkeypatch.setattr(settings.music_data, "deezer_cache_hours", 12.0)
     transport = httpx.MockTransport(router)
+    wikipedia._results.clear()
     for c in CLIENTS:
         c.reset()
         c.transport = transport

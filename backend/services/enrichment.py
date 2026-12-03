@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections import deque
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,7 +19,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.models.track import Track
 from backend.models.artist import Artist
 from backend.models.album import Album
-from backend.services import music_data
+from backend.services import music_data, sources
+from backend.services.sources import TTLCache
 from backend.services.artwork import fetch_and_cache_cover
 
 log = logging.getLogger(__name__)
@@ -140,13 +142,54 @@ async def _lookup_musicbrainz(track: Track, artist_name: str | None) -> dict:
     return changes
 
 
+# Artist biographies (Wikipedia, via music_data.artist_info). Artists that already have an
+# image and an MBID are looked up only for a missing biography; those bio-only lookups are
+# capped per hour (each costs ~5 paced requests) and an artist whose lookup left the
+# biography empty is not tried again for BIO_RETRY_S (in-process memo; a restart forgets).
+BIO_LOOKUPS_PER_WINDOW = 30
+BIO_WINDOW_S = 3600.0
+BIO_RETRY_S = 7 * 24 * 3600.0
+_bio_tried = TTLCache(max_entries=20000)
+_bio_lookups: deque[float] = deque()
+
+
+def _bio_key(artist) -> str:
+    return str(getattr(artist, "id", None) or (artist.name or "").lower())
+
+
+def _bio_budget_take() -> bool:
+    """Spend one bio-only lookup from the rolling window; False when it is used up."""
+    now = sources._now()
+    while _bio_lookups and now - _bio_lookups[0] >= BIO_WINDOW_S:
+        _bio_lookups.popleft()
+    if len(_bio_lookups) >= BIO_LOOKUPS_PER_WINDOW:
+        return False
+    _bio_lookups.append(now)
+    return True
+
+
+def reset_bio_state() -> None:
+    """Forget the no-article memo and the lookup budget (tests)."""
+    _bio_tried.clear()
+    _bio_lookups.clear()
+
+
+def biography_with_attribution(bio: str, url: str) -> str:
+    """The biography text plus a plain source line (Wikipedia text is CC BY-SA and the
+    Artist row has no column for the link)."""
+    bio = (bio or "").strip()
+    return f"{bio}\n\nFrom Wikipedia: {url}" if url else bio
+
+
 async def _lookup_music_data(track: Track, artist_name: str | None) -> dict:
     """Genre and artist details from music_data — returns changes dict.
 
     Genre: the first non-junk MusicBrainz genre/tag of the recording (the artist's when
-    the recording has none), via music_data.track_info. Artist: musicbrainz_id and
-    image_url (Deezer picture) via music_data.artist_info, only filling what is missing.
-    Biography stays as it is (no source yet; never overwritten with nothing).
+    the recording has none), via music_data.track_info. Artist: musicbrainz_id, image_url
+    (Deezer picture) and biography (Wikipedia summary + "From Wikipedia: <url>") via
+    music_data.artist_info, only filling what is missing; a non-empty biography is never
+    overwritten. An artist with image and MBID but no biography gets a bio-only lookup,
+    rate-limited and memoised (see BIO_LOOKUPS_PER_WINDOW / BIO_RETRY_S).
     """
     changes = {}
     if not (artist_name and track.title):
@@ -160,19 +203,28 @@ async def _lookup_music_data(track: Track, artist_name: str | None) -> dict:
             changes["genre"] = genre
 
     artist = track.artist
-    if artist and (not artist.image_url or not artist.musicbrainz_id):
-        a_info = await music_data.artist_info(artist_name)
-        if a_info:
-            image = a_info.get("image_url") or a_info.get("image")
-            if image and not artist.image_url:
-                artist.image_url = image
-                changes["artist_image"] = image
-            if a_info.get("mbid") and not artist.musicbrainz_id:
-                artist.musicbrainz_id = a_info["mbid"]
-                changes["artist_musicbrainz_id"] = a_info["mbid"]
-            if a_info.get("bio") and not artist.biography:
-                artist.biography = a_info["bio"]
-                changes["artist_biography"] = True
+    if not artist:
+        return changes
+    needs_ids = not artist.image_url or not artist.musicbrainz_id
+    needs_bio = not (artist.biography or "").strip()
+    key = _bio_key(artist)
+    if not needs_ids:
+        if not needs_bio or _bio_tried.get(key) is not TTLCache.MISS or not _bio_budget_take():
+            return changes
+    a_info = await music_data.artist_info(artist_name, mbid=artist.musicbrainz_id or "")
+    if a_info:
+        image = a_info.get("image_url") or a_info.get("image")
+        if image and not artist.image_url:
+            artist.image_url = image
+            changes["artist_image"] = image
+        if a_info.get("mbid") and not artist.musicbrainz_id:
+            artist.musicbrainz_id = a_info["mbid"]
+            changes["artist_musicbrainz_id"] = a_info["mbid"]
+        if a_info.get("bio") and not (artist.biography or "").strip():
+            artist.biography = biography_with_attribution(a_info["bio"], a_info.get("bio_url") or "")
+            changes["artist_biography"] = True
+    if needs_bio and not (artist.biography or "").strip():
+        _bio_tried.set(key, True, BIO_RETRY_S)
 
     return changes
 

@@ -19,6 +19,9 @@
 	let fetchedAt = $state(null);
 	let cached = $state(false);
 	let errorMessage = $state(null);
+	// Services that gave results, and why ListenBrainz gave none (state: ok / no_listens / no_match / unavailable).
+	let sources = $state([]);
+	let lbStatus = $state({});
 	let bulkDownloading = $state(false);
 	// Grouped by album unless ?flat=1 (a view filter, so it replaces the history entry).
 	let groupByAlbum = $derived(page.url.searchParams.get('flat') !== '1');
@@ -36,6 +39,34 @@
 	);
 	let total = $derived(tracks.length);
 
+	const SOURCE_NAMES = { listenbrainz: 'ListenBrainz', deezer: 'Deezer', spotify: 'Spotify' };
+	function joinNames(list) {
+		if (list.length <= 1) return list[0] || '';
+		return `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`;
+	}
+	let sourceNames = $derived(joinNames((sources.length ? sources : ['listenbrainz']).map(s => SOURCE_NAMES[s] || s)));
+	let lbEmpty = $derived(!sources.includes('listenbrainz'));
+
+	function formatDate(d) {
+		if (!d || d.length < 10) return d || '';
+		const dt = new Date(`${d.slice(0, 10)}T00:00:00Z`);
+		if (isNaN(dt)) return d;
+		const sameYear = dt.getUTCFullYear() === new Date().getUTCFullYear();
+		return dt.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: sameYear ? undefined : 'numeric', timeZone: 'UTC' });
+	}
+
+	function typeLabel(t) {
+		const v = (t || '').toLowerCase();
+		return v === 'ep' ? 'EP' : v ? v[0].toUpperCase() + v.slice(1) : '';
+	}
+
+	function reasonLabel(g) {
+		if (g.reason === 'library_artist') return 'Artist in your library';
+		if (g.reason === 'listened') return 'Artist you listen to';
+		if (g.reason === 'genre') return g.reason_detail ? `Your genre: ${g.reason_detail.toLowerCase()}` : 'One of your genres';
+		return '';
+	}
+
 	let groupedByAlbum = $derived.by(() => {
 		const groups = new Map();
 		for (const t of tracks) {
@@ -47,7 +78,12 @@
 					year: t.year,
 					cover_url: t.cover_url,
 					spotify_url: t.spotify_url,
+					musicbrainz_url: t.musicbrainz_url,
 					release_date: t.release_date,
+					release_type: t.release_type,
+					reason: t.reason,
+					reason_detail: t.reason_detail,
+					source: t.source,
 					tracks: [],
 				});
 			}
@@ -61,6 +97,8 @@
 		errorMessage = null;
 		try {
 			const data = await fetch('/api/discovery/new-releases').then(r => r.json());
+			sources = data.sources || [];
+			lbStatus = data.listenbrainz || {};
 			if (data.error) {
 				errorMessage = data.error;
 				tracks = [];
@@ -138,7 +176,7 @@
 		</div>
 		<div class="flex-1 min-w-0">
 			<div class="rt truncate">{t.track}</div>
-			<div class="rs truncate">{t.artist}{t.album ? `, ${t.album}` : ''}{t.year ? `, ${t.year}` : ''}</div>
+			<div class="rs truncate">{t.artist}{t.album ? `, ${t.album}` : ''}{!groupByAlbum && t.release_type ? `, ${typeLabel(t.release_type).toLowerCase()}` : ''}{t.release_date ? `, ${formatDate(t.release_date)}` : (t.year ? `, ${t.year}` : '')}</div>
 		</div>
 		<div class="flex items-center gap-1 flex-shrink-0">
 			{#if t.in_library}
@@ -160,16 +198,24 @@
 	</div>
 {/snippet}
 
-<Section source="fm" icon={Rocket} from="From Spotify" title="New releases"
+<Section source="fm" icon={Rocket} from="From {sourceNames}" title="New releases"
 	aside={tracks.length ? `${missingCount.toLocaleString()} missing` : ''}>
 	<div class="dhead">
 		<p class="dline">
 			{#if tracks.length}
-				<b>{total.toLocaleString()}</b> tracks on {groupedByAlbum.length} albums, <b>{inLibraryCount.toLocaleString()}</b> already in your library{fetchedAt ? `. Fetched ${formatAge(fetchedAt)}${cached ? ' (cached)' : ''}` : ''}.
+				<b>{total.toLocaleString()}</b> tracks on {groupedByAlbum.length} {groupedByAlbum.length === 1 ? "release" : "releases"}, <b>{inLibraryCount.toLocaleString()}</b> already in your library{fetchedAt ? `. Fetched ${formatAge(fetchedAt)}${cached ? ' (cached)' : ''}` : ''}.
 			{:else}
-				Recent album drops from Spotify.
+				Recent releases by artists in your library and artists you listen to, from ListenBrainz.
 			{/if}
 		</p>
+		{#if tracks.length && lbEmpty && lbStatus.state}
+			<p class="dline lbnote">
+				{#if lbStatus.username === false}Add your ListenBrainz user name in Settings for releases by artists you listen to.
+				{:else if lbStatus.state === 'no_listens'}ListenBrainz needs some of your listens first, so these come from {sourceNames} charts.
+				{:else if lbStatus.state === 'no_match'}Nothing new on ListenBrainz from your artists or genres yet.
+				{:else}ListenBrainz didn't answer, so these come from {sourceNames}.{/if}
+			</p>
+		{/if}
 		<!-- With nothing to show, the empty state below carries the action. -->
 		{#if tracks.length || loading}
 		<div class="dacts">
@@ -206,19 +252,29 @@
 				</div>
 			{/each}
 		</div>
-	{:else if errorMessage}
-		<EmptyState compact title={errorMessage === 'Spotify not configured' ? 'Spotify is not set up' : "Couldn't load new releases"} description={errorMessage === 'Spotify not configured' ? 'Add Spotify client credentials in Settings to see new releases.' : errorMessage}>
+	{:else if !tracks.length && lbStatus.state === 'no_listens'}
+		<EmptyState compact title="ListenBrainz needs some of your listens first" description="New releases here come from the artists you play. Once ListenBrainz has some of your listens, releases by those artists show up here. Charts from Deezer and Spotify had nothing either.">
 			{#snippet icon()}<Disc3 class="w-12 h-12" />{/snippet}
 			{#snippet action()}
-				{#if errorMessage === 'Spotify not configured'}
-					<Button variant="secondary" size="sm" onclick={() => goto('/settings')}>Open Settings</Button>
-				{:else}
-					<Button variant="secondary" size="sm" onclick={load} loading={loading}>Try again</Button>
-				{/if}
+				<Button variant="secondary" size="sm" onclick={load} loading={loading}><RefreshCw class="w-3.5 h-3.5" /> Refresh</Button>
+			{/snippet}
+		</EmptyState>
+	{:else if !tracks.length && lbStatus.username === false}
+		<EmptyState compact title="No new releases yet" description="Add your ListenBrainz user name and token in Settings to see new releases by artists you listen to.">
+			{#snippet icon()}<Disc3 class="w-12 h-12" />{/snippet}
+			{#snippet action()}
+				<Button variant="secondary" size="sm" onclick={() => goto('/settings')}>Open Settings</Button>
+			{/snippet}
+		</EmptyState>
+	{:else if errorMessage}
+		<EmptyState compact title="Couldn't load new releases" description={errorMessage}>
+			{#snippet icon()}<Disc3 class="w-12 h-12" />{/snippet}
+			{#snippet action()}
+				<Button variant="secondary" size="sm" onclick={load} loading={loading}>Try again</Button>
 			{/snippet}
 		</EmptyState>
 	{:else if !tracks.length}
-		<EmptyState compact title="No new releases" description="Spotify didn't return any new releases. Try again in a few hours.">
+		<EmptyState compact title="No new releases" description="ListenBrainz had nothing new from your artists or genres. Try again in a few hours.">
 			{#snippet icon()}<Disc3 class="w-12 h-12" />{/snippet}
 			{#snippet action()}
 				<Button variant="secondary" size="sm" onclick={load} loading={loading}><RefreshCw class="w-3.5 h-3.5" /> Refresh</Button>
@@ -235,9 +291,19 @@
 						</div>
 						<div class="flex-1 min-w-0">
 							<h3 class="rt truncate m-0">{g.album}</h3>
-							<div class="rs truncate">{g.artist}{g.release_date ? `, ${g.release_date}` : ''}, {g.tracks.length} {g.tracks.length === 1 ? 'track' : 'tracks'}</div>
+							<div class="rs truncate">{g.artist}</div>
+							<div class="rs nr-meta">
+								{#if g.release_type}<span class="nr-type">{typeLabel(g.release_type)}</span>{/if}
+								<span>{g.release_date ? formatDate(g.release_date) : (g.year || '')}</span>
+								{#if reasonLabel(g)}<span class="nr-why">{reasonLabel(g)}</span>{/if}
+							</div>
 						</div>
-						{#if g.spotify_url}
+						{#if g.musicbrainz_url}
+							<a href={g.musicbrainz_url} target="_blank" rel="noopener noreferrer" class="ibtn"
+								title="Open on MusicBrainz" aria-label="Open {g.album} on MusicBrainz">
+								<ExternalLink class="w-4 h-4" aria-hidden="true" />
+							</a>
+						{:else if g.spotify_url}
 							<a href={g.spotify_url} target="_blank" rel="noopener noreferrer" class="ibtn"
 								title="Open on Spotify" aria-label="Open {g.album} on Spotify">
 								<ExternalLink class="w-4 h-4" aria-hidden="true" />
@@ -264,4 +330,11 @@
 	.nr-album { border-radius: 12px; padding: 4px 10px; background: color-mix(in srgb, var(--surface) 55%, transparent); }
 	.nr-ahead { display: flex; align-items: center; gap: 12px; padding: 8px 0 6px; }
 	:global(.disc) .nr-ahead :global(.nr-cover) { width: 48px; height: 48px; }
+	.nr-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-top: 2px; }
+	.nr-type {
+		font-size: 11px; font-weight: 600; line-height: 1; padding: 3px 6px; border-radius: 6px;
+		background: color-mix(in srgb, var(--src-fm) 18%, transparent); color: var(--ink);
+	}
+	.nr-why { opacity: 0.8; }
+	.lbnote { margin-top: 4px; opacity: 0.85; }
 </style>

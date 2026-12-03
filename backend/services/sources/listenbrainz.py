@@ -308,3 +308,72 @@ async def submit_listens(listens: list[dict], token: str | None = None,
                                    json_body={"listen_type": listen_type, "payload": payload},
                                    headers={"Authorization": f"Token {tok}"})
     return isinstance(data, dict) and data.get("status") == "ok"
+
+
+# --- fresh releases ------------------------------------------------------------------------
+
+CAA = "https://coverartarchive.org/release"
+FRESH_TTL_S = 6 * 3600
+FRESH_MAX_DAYS = 90  # the sitewide endpoint answers 400 above this
+
+
+def caa_cover_url(release_mbid: str, size: int = 250) -> str:
+    """Cover Art Archive front cover for a release (redirects to the image; 404 if none)."""
+    return f"{CAA}/{release_mbid}/front-{size}" if release_mbid else ""
+
+
+def _fresh_rows(data) -> list[dict]:
+    rows = (((data or {}).get("payload") or {}).get("releases")) if isinstance(data, dict) else None
+    out = []
+    for r in rows or []:
+        if not isinstance(r, dict) or not r.get("release_name") or not r.get("artist_credit_name"):
+            continue
+        caa_mbid = r.get("caa_release_mbid") or ""
+        has_cover = bool(r.get("caa_id")) and bool(caa_mbid)
+        out.append({
+            "release_name": r["release_name"],
+            "artist_credit_name": r["artist_credit_name"],
+            "release_date": r.get("release_date") or "",
+            "release_mbid": r.get("release_mbid") or "",
+            "release_group_mbid": r.get("release_group_mbid") or "",
+            "artist_mbids": [m for m in r.get("artist_mbids") or [] if m],
+            "caa_id": r.get("caa_id"),
+            "caa_release_mbid": caa_mbid,
+            "cover_url": caa_cover_url(caa_mbid) if has_cover else "",
+            "release_group_primary_type": r.get("release_group_primary_type") or "",
+            "release_group_secondary_type": r.get("release_group_secondary_type") or "",
+            "release_tags": [t for t in r.get("release_tags") or [] if isinstance(t, str) and t],
+            "listen_count": int(r.get("listen_count") or 0),
+            "confidence": int(r.get("confidence") or 0),
+        })
+    return out
+
+
+async def fresh_releases(days: int = 14, sort: str = "release_date", past: bool = True,
+                         future: bool = False) -> list[dict]:
+    """Sitewide releases from the last `days` days (GET /1/explore/fresh-releases/, no token
+    needed; a few thousand rows, about 1.6 MB for 14 days, so cached for 6 h). Each row:
+    {release_name, artist_credit_name, release_date, release_mbid, release_group_mbid,
+     artist_mbids, caa_id, caa_release_mbid, cover_url, release_group_primary_type,
+     release_group_secondary_type, release_tags, listen_count, confidence}.
+    listen_count is 0 for nearly every row; release_tags are filled for under 10 %."""
+    days = max(1, min(int(days), FRESH_MAX_DAYS))
+    params = {"days": days, "sort": sort, "past": str(past).lower(), "future": str(future).lower()}
+    # The path needs its trailing slash: without it LB answers 308.
+    data = await _get(f"{API}/explore/fresh-releases/", params, ttl=FRESH_TTL_S)
+    return _fresh_rows(data)
+
+
+async def user_fresh_releases(username: str, days: int | None = None, sort: str = "release_date",
+                              past: bool = True, future: bool = False) -> list[dict]:
+    """Recent releases by artists `username` listens to (GET /1/user/{name}/fresh_releases,
+    no token needed; LB's default window is about 30 days). Same row shape as fresh_releases,
+    with `confidence` set (how strongly the user follows the artist). Empty for an unknown
+    user (404) or an account without enough listens yet."""
+    if not username:
+        return []
+    params: dict = {"sort": sort, "past": str(past).lower(), "future": str(future).lower()}
+    if days:
+        params["days"] = max(1, min(int(days), FRESH_MAX_DAYS))
+    data = await _get(f"{API}/user/{username}/fresh_releases", params, ttl=FRESH_TTL_S)
+    return _fresh_rows(data)

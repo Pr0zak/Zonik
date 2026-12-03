@@ -18,7 +18,7 @@ from __future__ import annotations
 import logging
 
 from backend.config import get_settings
-from backend.services.sources import apple, deezer, listenbrainz as lb, musicbrainz as mb
+from backend.services.sources import apple, deezer, listenbrainz as lb, musicbrainz as mb, wikipedia
 from backend.services.sources import norm_title, same_artist, track_key, _fold
 
 log = logging.getLogger(__name__)
@@ -359,21 +359,34 @@ async def track_info(artist: str, title: str, light: bool = False) -> dict | Non
     return info
 
 
-async def artist_info(artist: str) -> dict | None:
+async def artist_info(artist: str, mbid: str = "") -> dict | None:
     """Sources: MusicBrainz (mbid, genres/tags, Wikidata/Wikipedia links) + Deezer (picture,
-    fan count as `listeners`). `bio` is None for now (a Wikipedia summary via the Wikidata
-    link is the planned source). None when neither source knows the artist.
-    Shape: {name, mbid, url, listeners, playcount, tags, bio, similar, image, image_url,
-    wikidata_url, wikipedia_url}.
+    fan count as `listeners`) + Wikipedia (`bio`). None when neither MusicBrainz nor Deezer
+    knows the artist. `mbid` (when the library already has it) skips the name search.
+
+    `bio` is the English Wikipedia summary reached through the MusicBrainz artist's own
+    Wikidata/Wikipedia url relation (never a search by name), trimmed at a sentence end to
+    wikipedia.BIO_MAX_CHARS; `bio_url` is the article and `bio_source` "Wikipedia" (CC BY-SA:
+    keep the link with the text). All three are None/"" when there is no article.
+    Shape: {name, mbid, url, listeners, playcount, tags, bio, bio_url, bio_source, similar,
+    image, image_url, wikidata_url, wikipedia_url}.
     """
-    found = await mb.search_artist(artist)
-    a = await mb.artist_lookup(found["mbid"]) if found else None
+    a = await mb.artist_lookup(mbid) if mbid else None
+    if not a:
+        found = await mb.search_artist(artist)
+        a = await mb.artist_lookup(found["mbid"]) if found else None
     dz = await deezer.search_artist_full(artist)
     if dz and not same_artist(dz["name"], artist):
         dz = None
     if not a and not dz:
         return None
     image = dz["picture_url"] if dz else ""
+    wiki = None
+    if a and (a.get("wikidata_url") or a.get("wikipedia_url")):
+        try:
+            wiki = await wikipedia.artist_summary(a.get("wikidata_url", ""), a.get("wikipedia_url", ""))
+        except Exception as e:  # never lose the rest of the artist info over the bio
+            log.warning("wikipedia: artist summary failed for %s: %s", artist, e)
     return {
         "name": (a or {}).get("name") or (dz or {}).get("name") or artist,
         "mbid": (a or {}).get("mbid", ""),
@@ -381,7 +394,9 @@ async def artist_info(artist: str) -> dict | None:
         "listeners": (dz or {}).get("nb_fan", 0),
         "playcount": 0,
         "tags": ((a or {}).get("genres") or (a or {}).get("tags") or []),
-        "bio": None,
+        "bio": wikipedia.trim(wiki["extract"]) if wiki else None,
+        "bio_url": wiki["url"] if wiki else "",
+        "bio_source": "Wikipedia" if wiki else "",
         "similar": [],
         "image": image,
         "image_url": image,

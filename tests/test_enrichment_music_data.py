@@ -41,7 +41,7 @@ def stubs(monkeypatch):
         calls["track_info"].append((artist, title, light))
         return answers["track_info"]
 
-    async def artist_info(artist):
+    async def artist_info(artist, mbid=""):
         calls["artist_info"].append(artist)
         return answers["artist_info"]
 
@@ -51,7 +51,9 @@ def stubs(monkeypatch):
     monkeypatch.setattr(music_data, "track_info", track_info)
     monkeypatch.setattr(music_data, "artist_info", artist_info)
     monkeypatch.setattr(mb, "recording_lookup", recording_lookup)
-    return SimpleNamespace(calls=calls, answers=answers)
+    enrichment.reset_bio_state()
+    yield SimpleNamespace(calls=calls, answers=answers)
+    enrichment.reset_bio_state()
 
 
 def test_pick_genre_skips_junk():
@@ -74,12 +76,13 @@ async def test_genre_and_artist_from_music_data(stubs):
 
 
 async def test_existing_values_are_kept_and_lookups_skipped(stubs):
-    artist = SimpleNamespace(name="Massive Attack", biography=None, image_url="keep.jpg", musicbrainz_id="keep")
+    artist = SimpleNamespace(name="Massive Attack", biography="Kept bio", image_url="keep.jpg",
+                             musicbrainz_id="keep")
     track = make_track(genre="Downtempo", artist=artist)
     changes = await enrichment.enrich_track(FakeDB(), track)
     assert changes == {}
     assert stubs.calls == {"track_info": [], "artist_info": []}
-    assert artist.biography is None
+    assert artist.biography == "Kept bio"
 
 
 async def test_no_source_answers_changes_nothing(stubs):

@@ -33,6 +33,8 @@ router = APIRouter()
 # { country: { "data": <response dict>, "expires_at": <epoch seconds> } }
 _NEW_RELEASES_CACHE: dict[str, dict] = {}
 _NEW_RELEASES_TTL_SECONDS = 6 * 60 * 60  # 6 hours
+# {country: {"sources": [...], "listenbrainz": {...}}} for the latest fetch per country.
+_NEW_RELEASES_META: dict[str, dict] = {}
 
 # Deezer sourcing knobs. See _fetch_deezer_new_releases for why the charts are
 # used instead of the (retired) editorial releases feed.
@@ -344,30 +346,282 @@ async def _fetch_deezer_new_releases() -> list[dict]:
     return tracks
 
 
-async def _get_new_releases_raw(country: str) -> tuple[list[dict] | None, str | None, str | None]:
-    """Cache-aware new-releases fetch — Deezer primary (no auth), Spotify optional
-    secondary (if creds configured). Both run concurrently; results are merged
-    and deduped on normalized (artist, title). Returns (tracks, fetched_at, error).
-    Error is only set when BOTH sources return empty."""
+# --- ListenBrainz fresh releases -------------------------------------------------------
+# "For you": releases by artists the owner listens to (LB user fresh releases, when a
+# username is set) plus LB's sitewide fresh releases kept only when the artist is in the
+# library or the release carries one of the library's top genres. Library artists rank
+# first, then artists you listen to, then genre matches; newest first inside each.
+_LB_DAYS = 14
+_LB_MAX_RELEASES = 40
+_LB_MAX_GENRE_RELEASES = 12       # genre matches are loose; keep them from crowding the tab
+_LB_EXPAND_MAX = 20               # albums/EPs whose track list is read from MusicBrainz (1/s)
+_LB_TRACKS_PER_RELEASE = 5
+_LB_TOP_GENRES = 12
+_LB_SKIP_PRIMARY = {"broadcast", "other"}
+_LB_SKIP_SECONDARY = {"audiobook", "spokenword", "interview", "audio drama", "field recording"}
+_REASON_RANK = {"library_artist": 0, "listened": 1, "genre": 2}
+
+
+def _fold_genre(s: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", (s or "").lower())
+
+
+async def _library_profile(db: AsyncSession) -> dict:
+    """Library artist keys, artist MBIDs and the top genres (folded), for matching
+    ListenBrainz releases against what the owner already has."""
+    from backend.services.library_match import artist_names, key_artist
+    keys: set[str] = set()
+    mbids: set[str] = set()
+    for name, mbid in (await db.execute(select(Artist.name, Artist.musicbrainz_id))).all():
+        if name:
+            keys.add(key_artist(name))
+            keys.update(artist_names(name))
+        if mbid:
+            mbids.add(mbid.lower())
+    keys.discard("")
+    counts: dict[str, int] = {}
+    rows = await db.execute(
+        select(Track.genre, sqfunc.count(Track.id))
+        .where(Track.genre.isnot(None), Track.genre != "")
+        .group_by(Track.genre)
+    )
+    for genre, n in rows.all():
+        for part in re.split(r"[;,/|]", genre or ""):
+            g = _fold_genre(part)
+            if g:
+                counts[g] = counts.get(g, 0) + int(n or 0)
+    top = [g for g, _n in sorted(counts.items(), key=lambda kv: -kv[1])[:_LB_TOP_GENRES]]
+    return {"artist_keys": keys, "artist_mbids": mbids, "genres": top}
+
+
+def _lb_library_artist(rel: dict, profile: dict) -> bool:
+    from backend.services.library_match import artist_names, key_artist
+    if any((m or "").lower() in profile["artist_mbids"] for m in rel.get("artist_mbids") or []):
+        return True
+    credit = rel.get("artist_credit_name") or ""
+    keys = profile["artist_keys"]
+    return key_artist(credit) in keys or bool(artist_names(credit) & keys)
+
+
+def _lb_genre(rel: dict, profile: dict) -> str | None:
+    wanted = set(profile["genres"])
+    for tag in rel.get("release_tags") or []:
+        if _fold_genre(tag) in wanted:
+            return tag
+    return None
+
+
+def _lb_wanted(rel: dict) -> bool:
+    if (rel.get("release_group_primary_type") or "").lower() in _LB_SKIP_PRIMARY:
+        return False
+    return (rel.get("release_group_secondary_type") or "").lower() not in _LB_SKIP_SECONDARY
+
+
+def rank_lb_releases(user_rows: list[dict], site_rows: list[dict], profile: dict) -> list[dict]:
+    """Merge user and sitewide fresh releases into one ranked list of releases, each with
+    `reason` (library_artist / listened / genre) and `reason_detail` (the matched genre).
+    Sitewide rows are kept only for a library artist or a top genre."""
+    picked: list[dict] = []
+    seen: set[str] = set()
+
+    def _key(rel: dict) -> str:
+        return rel.get("release_group_mbid") or (
+            f"{_norm_artist(rel.get('artist_credit_name', ''))}::{_fold_genre(rel.get('release_name', ''))}")
+
+    def _add(rel: dict, reason: str, detail: str | None = None) -> None:
+        k = _key(rel)
+        if k in seen:
+            return
+        seen.add(k)
+        picked.append({**rel, "reason": reason, "reason_detail": detail})
+
+    for rel in user_rows:
+        if _lb_wanted(rel):
+            _add(rel, "library_artist" if _lb_library_artist(rel, profile) else "listened")
+    genre_rows = []
+    for rel in site_rows:
+        if not _lb_wanted(rel):
+            continue
+        if _lb_library_artist(rel, profile):
+            _add(rel, "library_artist")
+        else:
+            tag = _lb_genre(rel, profile)
+            if tag:
+                genre_rows.append((rel, tag))
+    # Genre matches: albums and EPs before singles, then newest.
+    genre_rows.sort(key=lambda p: ((p[0].get("release_group_primary_type") or "") == "Single",
+                                   _neg_date(p[0].get("release_date"))))
+    n_genre = 0
+    for rel, tag in genre_rows:
+        if n_genre >= _LB_MAX_GENRE_RELEASES:
+            break
+        before = len(picked)
+        _add(rel, "genre", tag)
+        n_genre += len(picked) - before
+    picked.sort(key=lambda r: (_REASON_RANK.get(r["reason"], 9), _neg_date(r.get("release_date")),
+                               -int(r.get("confidence") or 0)))
+    return picked[:_LB_MAX_RELEASES]
+
+
+def _neg_date(value: str | None) -> int:
+    """Sort key so newer YYYY-MM-DD dates come first (missing dates last)."""
+    digits = re.sub(r"[^0-9]", "", value or "")[:8]
+    return -int(digits.ljust(8, "0")) if digits else 0
+
+
+def _lb_type(rel: dict) -> str:
+    t = rel.get("release_group_primary_type") or ""
+    return {"album": "Album", "single": "Single", "ep": "EP"}.get(t.lower(), t)
+
+
+async def _mb_release_tracks(release_mbid: str) -> list[dict]:
+    """The release's tracks from MusicBrainz: [{title, artist, recording_mbid, length_ms,
+    position}] in disc order. [] on any failure."""
+    from backend.services.sources import musicbrainz as mb
+    if not release_mbid:
+        return []
+    data = await mb._get(f"/release/{release_mbid}", {"inc": "recordings+artist-credits"})
+    out: list[dict] = []
+    for medium in (data or {}).get("media") or []:
+        for t in medium.get("tracks") or []:
+            rec = t.get("recording") or {}
+            title = t.get("title") or rec.get("title") or ""
+            if not title:
+                continue
+            credit = t.get("artist-credit") or rec.get("artist-credit") or []
+            artist = "".join((c.get("name") or (c.get("artist") or {}).get("name", ""))
+                             + (c.get("joinphrase") or "") for c in credit)
+            out.append({"title": title, "artist": artist, "recording_mbid": rec.get("id") or "",
+                        "length_ms": int(t.get("length") or rec.get("length") or 0),
+                        "position": len(out) + 1})
+    return out
+
+
+def _lb_track_item(rel: dict, title: str, artist: str, *, number: int = 1,
+                   recording_mbid: str = "", duration_ms: int = 0) -> dict:
+    date = rel.get("release_date") or ""
+    mbid = rel.get("release_mbid") or ""
+    return {
+        "source": "listenbrainz",
+        "track": title,
+        "artist": artist or rel.get("artist_credit_name") or "",
+        "album": rel.get("release_name") or "",
+        "album_id": mbid or rel.get("release_group_mbid") or "",
+        "year": date[:4] or None,
+        "release_date": date,
+        "release_type": _lb_type(rel),
+        "cover_url": rel.get("cover_url") or None,
+        "release_mbid": mbid,
+        "recording_mbid": recording_mbid,
+        "musicbrainz_url": f"https://musicbrainz.org/release/{mbid}" if mbid else None,
+        "preview_url": None,
+        "duration_ms": duration_ms,
+        "track_number": number,
+        "reason": rel.get("reason"),
+        "reason_detail": rel.get("reason_detail"),
+    }
+
+
+async def expand_lb_releases(releases: list[dict]) -> list[dict]:
+    """Ranked releases -> track rows in the new-releases item shape. A single is its own
+    title track; albums and EPs read their first tracks from MusicBrainz (at most
+    _LB_EXPAND_MAX lookups, paced 1/s by the MusicBrainz client and cached). A release
+    whose track list can't be read is left out rather than guessed."""
+    tracks: list[dict] = []
+    lookups = 0
+    for rel in releases:
+        if _lb_type(rel) == "Single":
+            tracks.append(_lb_track_item(rel, rel["release_name"], rel.get("artist_credit_name", "")))
+            continue
+        if lookups >= _LB_EXPAND_MAX:
+            continue
+        lookups += 1
+        try:
+            rows = await _mb_release_tracks(rel.get("release_mbid") or "")
+        except Exception:
+            rows = []
+        for r in rows[:_LB_TRACKS_PER_RELEASE]:
+            tracks.append(_lb_track_item(rel, r["title"], r["artist"], number=r["position"],
+                                         recording_mbid=r["recording_mbid"],
+                                         duration_ms=r["length_ms"]))
+    return tracks
+
+
+async def _fetch_listenbrainz_new_releases(db: AsyncSession | None) -> tuple[list[dict], dict]:
+    """(track rows, status) from ListenBrainz. status = {username, for_you, matched,
+    state}; state is ok / no_listens (a username is set but LB has nothing for it yet) /
+    no_match (nothing sitewide by your artists or genres) / unavailable."""
+    from backend.services.sources import listenbrainz as lb
+    username = get_settings().listenbrainz.username or ""
+    status = {"username": bool(username), "for_you": 0, "matched": 0, "state": "ok"}
+    try:
+        user_rows, site_rows = await asyncio.gather(
+            lb.user_fresh_releases(username, days=30) if username else _empty_list(),
+            lb.fresh_releases(days=_LB_DAYS),
+        )
+    except Exception:
+        user_rows, site_rows = [], []
+    status["for_you"] = len(user_rows)
+    if not user_rows and not site_rows:
+        status["state"] = "no_listens" if username else "unavailable"
+        return [], status
+    if db is None:  # the startup warm-up has no request session
+        from backend.database import async_session
+        async with async_session() as own:
+            profile = await _library_profile(own)
+    else:
+        profile = await _library_profile(db)
+    ranked = rank_lb_releases(user_rows, site_rows, profile)
+    status["matched"] = len(ranked)
+    if not ranked:
+        status["state"] = "no_listens" if username and not user_rows else "no_match"
+        return [], status
+    return await expand_lb_releases(ranked), status
+
+
+async def _empty_list() -> list:
+    return []
+
+
+def new_releases_meta(country: str) -> dict:
+    """{sources, listenbrainz} from the latest new-releases fetch for `country`."""
+    meta = _NEW_RELEASES_META.get(country.upper()) or {}
+    return {"sources": list(meta.get("sources") or []),
+            "listenbrainz": dict(meta.get("listenbrainz") or {})}
+
+
+async def _get_new_releases_raw(
+    country: str, db: AsyncSession | None = None,
+) -> tuple[list[dict] | None, str | None, str | None]:
+    """Cache-aware new-releases fetch: ListenBrainz (fresh releases for you, ranked by
+    library artists), Deezer (album charts, no auth) and Spotify (only with credentials)
+    run concurrently; results are merged in that order and deduped on normalized
+    (artist, title). Returns (tracks, fetched_at, error); error is only set when every
+    source is empty. new_releases_meta(country) gives {sources, listenbrainz} for the
+    latest fetch."""
     country = country.upper()
     now = time.time()
     cached = _NEW_RELEASES_CACHE.get(country)
     if cached and cached["expires_at"] > now:
         return [dict(t) for t in cached["tracks"]], cached["fetched_at"], None
 
-    deezer_tracks, spotify_tracks = await asyncio.gather(
+    (lb_tracks, lb_status), deezer_tracks, spotify_tracks = await asyncio.gather(
+        _fetch_listenbrainz_new_releases(db),
         _fetch_deezer_new_releases(),
         _fetch_spotify_new_releases(country),
-        return_exceptions=False,
     )
+    sources = [name for name, rows in (("listenbrainz", lb_tracks), ("deezer", deezer_tracks),
+                                        ("spotify", spotify_tracks)) if rows]
+    meta = {"sources": sources, "listenbrainz": lb_status}
+    _NEW_RELEASES_META[country] = meta
 
-    if not deezer_tracks and not spotify_tracks:
-        return [], None, "No new releases — Deezer and Spotify both empty"
+    if not sources:
+        return [], None, "No new releases: ListenBrainz, Deezer and Spotify all came back empty"
 
     merged: list[dict] = []
     seen: set[tuple[str, str]] = set()
-    # Deezer first so its data wins on dedupe (always available, consistent).
-    for t in list(deezer_tracks) + list(spotify_tracks):
+    # ListenBrainz first (ranked for you), then Deezer, then Spotify; the first copy wins.
+    for t in list(lb_tracks) + list(deezer_tracks) + list(spotify_tracks):
         key = (_norm_artist(t.get("artist", "")), _norm_title(t.get("track", "")))
         if not key[0] and not key[1]:
             continue
@@ -390,14 +644,17 @@ async def new_releases(
     country: str = Query("US", min_length=2, max_length=2),
     db: AsyncSession = Depends(get_db),
 ):
-    """Return recent album drops expanded into per-album top tracks.
+    """Return recent releases expanded into per-release top tracks.
 
-    Sourced from Deezer (no auth) with Spotify merged in when credentials are
-    configured. Cached in-memory for 6h per-country to avoid hammering either.
+    ListenBrainz first (releases by artists in your library or that you listen to, then
+    your top genres), then Deezer's album charts, then Spotify when credentials are
+    configured. Cached in memory for 6 h per country. `sources` names the services that
+    gave results; `listenbrainz.state` explains an empty ListenBrainz part.
     """
     country = country.upper()
     cached_hit = country in _NEW_RELEASES_CACHE and _NEW_RELEASES_CACHE[country]["expires_at"] > time.time()
-    tracks, fetched_at, error = await _get_new_releases_raw(country)
+    tracks, fetched_at, error = await _get_new_releases_raw(country, db)
+    meta = new_releases_meta(country)
     if error:
         return {
             "error": error,
@@ -405,6 +662,7 @@ async def new_releases(
             "total": 0,
             "in_library": 0,
             "missing": 0,
+            **meta,
         }
     await _batch_library_match(db, tracks, name_key="track")
 
@@ -415,6 +673,7 @@ async def new_releases(
         "missing": sum(1 for t in tracks if not t.get("in_library")),
         "fetched_at": fetched_at,
         "cached": cached_hit,
+        **meta,
     }
 
 
@@ -505,7 +764,7 @@ async def weekly_radar(
 
     # new-releases — warm the cache on first General visit so the tab is
     # useful even before the New Releases tab has been opened.
-    nr_tracks, _, _ = await _get_new_releases_raw("US")
+    nr_tracks, _, _ = await _get_new_releases_raw("US", db)
     for raw in nr_tracks or []:
         t = raw.get("track") or ""
         a = raw.get("artist") or ""
@@ -863,7 +1122,7 @@ async def remix_suggestions(
 
 @router.get("/artist-info")
 async def artist_info(artist: str):
-    """Detailed artist info (music_data.artist_info: MusicBrainz + Deezer; `bio` is None)."""
+    """Detailed artist info (music_data.artist_info: MusicBrainz, Deezer and Wikipedia; `bio` comes from Wikipedia with `bio_url` and `bio_source`)."""
     info = await music_data.artist_info(artist)
     if not info:
         return {"error": "Artist not found on MusicBrainz or Deezer"}

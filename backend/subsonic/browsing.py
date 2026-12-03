@@ -232,23 +232,38 @@ async def get_genres(request: Request, db: AsyncSession = Depends(get_db)):
     return subsonic_response({"genres": {"genre": genres}}, _get_format(request))
 
 
-@router.get("/getArtistInfo2")
-@router.get("/getArtistInfo2.view")
-async def get_artist_info2(request: Request, db: AsyncSession = Depends(get_db)):
+def _artist_info_body(artist: Artist) -> dict:
+    """Subsonic artistInfo/artistInfo2: the stored biography (Wikipedia summary ending in a
+    "From Wikipedia: <url>" attribution line, or whatever was there before), the MBID and
+    the image. lastFmUrl stays empty since Last.fm was removed."""
+    body = {"biography": artist.biography or "", "lastFmUrl": ""}
+    if artist.musicbrainz_id:
+        body["musicBrainzId"] = artist.musicbrainz_id
+    if artist.image_url:
+        body.update(smallImageUrl=artist.image_url, mediumImageUrl=artist.image_url,
+                    largeImageUrl=artist.image_url)
+    return body
+
+
+async def _artist_info(request: Request, db: AsyncSession, key: str):
     artist_id = request.query_params.get("id")
     result = await db.execute(select(Artist).where(Artist.id == artist_id))
     artist = result.scalar_one_or_none()
     if not artist:
         return error_response(70, "Artist not found", _get_format(request))
-    return subsonic_response({
-        "artistInfo2": {
-            "biography": artist.biography or "",
-            "musicBrainzId": artist.musicbrainz_id,
-            "smallImageUrl": artist.image_url,
-            "mediumImageUrl": artist.image_url,
-            "largeImageUrl": artist.image_url,
-        }
-    }, _get_format(request))
+    return subsonic_response({key: _artist_info_body(artist)}, _get_format(request))
+
+
+@router.get("/getArtistInfo2")
+@router.get("/getArtistInfo2.view")
+async def get_artist_info2(request: Request, db: AsyncSession = Depends(get_db)):
+    return await _artist_info(request, db, "artistInfo2")
+
+
+@router.get("/getArtistInfo")
+@router.get("/getArtistInfo.view")
+async def get_artist_info(request: Request, db: AsyncSession = Depends(get_db)):
+    return await _artist_info(request, db, "artistInfo")
 
 
 @router.get("/getSimilarSongs2")
