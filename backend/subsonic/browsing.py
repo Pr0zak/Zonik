@@ -245,13 +245,61 @@ def _artist_info_body(artist: Artist) -> dict:
     return body
 
 
+async def _similar_in_library(db: AsyncSession, artist: Artist, count: int) -> list[dict]:
+    """Similar artists (ListenBrainz + Deezer via music_data) that are in this library, in their
+    order, as Subsonic artist entries. Best effort: a slow or failing source gives none."""
+    import asyncio
+    from backend.services import music_data
+    from backend.services.sources import _fold
+    try:
+        rows = await asyncio.wait_for(music_data.similar_artists(artist.name, limit=60), timeout=4)
+    except Exception:
+        return []
+    wanted = [_fold(r["name"]) for r in rows if r.get("name")]
+    if not wanted:
+        return []
+    # Fold in Python: names in the DB carry case and accents the source names may not.
+    lib = (await db.execute(select(Artist).where(Artist.id != artist.id))).scalars().all()
+    by_name: dict[str, Artist] = {}
+    for a in lib:
+        by_name.setdefault(_fold(a.name), a)
+    hits: list[Artist] = []
+    for k in wanted:
+        a = by_name.get(k)
+        if a is not None and a not in hits:
+            hits.append(a)
+        if len(hits) >= count:
+            break
+    if not hits:
+        return []
+    album_counts = dict((await db.execute(
+        select(Album.artist_id, func.count(Album.id))
+        .where(Album.artist_id.in_([a.id for a in hits])).group_by(Album.artist_id)
+    )).all())
+    out = []
+    for a in hits:
+        entry = format_artist(a)
+        entry["albumCount"] = album_counts.get(a.id, 0)
+        out.append(entry)
+    return out
+
+
 async def _artist_info(request: Request, db: AsyncSession, key: str):
     artist_id = request.query_params.get("id")
     result = await db.execute(select(Artist).where(Artist.id == artist_id))
     artist = result.scalar_one_or_none()
     if not artist:
         return error_response(70, "Artist not found", _get_format(request))
-    return subsonic_response({key: _artist_info_body(artist)}, _get_format(request))
+    body = _artist_info_body(artist)
+    try:
+        count = max(0, min(int(request.query_params.get("count", 20)), 50))
+    except ValueError:
+        count = 20
+    if count:
+        similar = await _similar_in_library(db, artist, count)
+        if similar:
+            body["similarArtist"] = similar
+    return subsonic_response({key: body}, _get_format(request))
 
 
 @router.get("/getArtistInfo2")

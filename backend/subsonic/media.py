@@ -464,6 +464,53 @@ async def download(request: Request, db: AsyncSession = Depends(get_db)):
 # Cover art endpoint
 # ---------------------------------------------------------------------------
 
+_ARTIST_IMAGE_MAX = 8 * 1024 * 1024
+_artist_image_locks: dict[str, asyncio.Lock] = {}
+
+
+async def _artist_image(artist_id: str, url: str) -> Path | None:
+    """The artist's picture (a remote URL from enrichment), fetched once into the cover cache.
+    Only http(s) and image responses under 8 MB are kept; failures leave nothing behind."""
+    if not url.lower().startswith(("https://", "http://")):
+        return None
+    safe = "".join(c for c in artist_id if c.isalnum() or c in "-_")
+    if not safe:
+        return None
+    cache_dir = Path(get_settings().library.cover_cache_dir) / "artists"
+    def cached() -> Path | None:
+        for ext in (".jpg", ".png", ".webp"):
+            p = cache_dir / f"{safe}{ext}"
+            if p.exists() and p.stat().st_size > 0:
+                return p
+        return None
+
+    if (hit := cached()) is not None:
+        return hit
+    lock = _artist_image_locks.setdefault(safe, asyncio.Lock())
+    async with lock:
+        if (hit := cached()) is not None:
+            return hit
+        import httpx
+        try:
+            async with httpx.AsyncClient(timeout=10, follow_redirects=True) as client:
+                r = await client.get(url, headers={"User-Agent": "Zonik"})
+            if r.status_code != 200 or not r.headers.get("content-type", "").startswith("image/") \
+                    or len(r.content) > _ARTIST_IMAGE_MAX or not r.content:
+                return None
+            ctype = r.headers["content-type"].split(";")[0].strip().lower()
+            path = cache_dir / (safe + {"image/png": ".png", "image/webp": ".webp"}.get(ctype, ".jpg"))
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".part")
+            tmp.write_bytes(r.content)
+            tmp.replace(path)
+            return path
+        except Exception as e:
+            log.debug("artist image fetch failed for %s: %s", artist_id, e)
+            return None
+        finally:
+            _artist_image_locks.pop(safe, None)
+
+
 @router.head("/getCoverArt")
 @router.head("/getCoverArt.view")
 @router.get("/getCoverArt")
@@ -498,14 +545,22 @@ async def get_cover_art(request: Request, db: AsyncSession = Depends(get_db)):
         media_type = "image/jpeg"
         if source_path.suffix.lower() == ".png":
             media_type = "image/png"
+        elif source_path.suffix.lower() == ".webp":
+            media_type = "image/webp"
         return FileResponse(path=str(source_path), media_type=media_type, headers=_cover_cache)
 
-    # cover_id might be a file path to cached cover art
-    cover_path = Path(cover_id)
-    if cover_path.exists():
-        resp = _serve_cover(cover_path)
-        if resp:
-            return resp
+    # A path id is only honoured inside the cover cache. Before, any existing path was served,
+    # so a signed-in account could read zonik.toml or the database through this endpoint.
+    if "/" in cover_id or "\\" in cover_id:
+        try:
+            cache_root = Path(get_settings().library.cover_cache_dir).resolve()
+            cover_path = Path(cover_id).resolve()
+            if cover_path.is_relative_to(cache_root) and cover_path.is_file():
+                resp = _serve_cover(cover_path)
+                if resp:
+                    return resp
+        except (OSError, ValueError):
+            pass
 
     # Try to find track/album cover
     result = await db.execute(select(Track).where(Track.id == cover_id))
@@ -523,6 +578,17 @@ async def get_cover_art(request: Request, db: AsyncSession = Depends(get_db)):
     if album and album.cover_art_path:
         path = Path(album.cover_art_path)
         if path.exists():
+            resp = _serve_cover(path)
+            if resp:
+                return resp
+
+    # Artist entries carry their own id as coverArt when enrichment found a picture.
+    from backend.models.artist import Artist
+    result = await db.execute(select(Artist).where(Artist.id == cover_id))
+    artist = result.scalar_one_or_none()
+    if artist and artist.image_url:
+        path = await _artist_image(artist.id, artist.image_url)
+        if path is not None:
             resp = _serve_cover(path)
             if resp:
                 return resp
