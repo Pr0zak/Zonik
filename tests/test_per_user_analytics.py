@@ -263,6 +263,46 @@ async def test_taste_profiles_are_per_user(world):
     assert tps["u-bob"].favorite_count == 1
 
 
+async def test_owner_taste_profile_blends_listenbrainz_stats(world, monkeypatch):
+    """The owner's ListenBrainz stats (listenbrainz.username) are blended into top_artists
+    and stored under listenbrainz_top_*; other users' profiles never ask ListenBrainz. An
+    old stored profile with lastfm_top_* keys is simply replaced."""
+    import json
+    from backend.services.recommender import build_taste_profile
+    from backend.services.sources import listenbrainz as lb
+
+    asked = []
+
+    async def top_artists(user, range="half_yearly", count=50):
+        asked.append(("artists", user, range))
+        return [{"name": "Charlie", "playcount": 500, "mbid": ""},
+                {"name": "alpha", "playcount": 4, "mbid": ""}]
+
+    async def top_recordings(user, range="half_yearly", count=100):
+        asked.append(("recordings", user, range))
+        return [{"name": "Hit", "artist": "Charlie", "playcount": 50, "recording_mbid": "m1"}]
+
+    monkeypatch.setattr(lb, "user_top_artists", top_artists)
+    monkeypatch.setattr(lb, "user_top_recordings", top_recordings)
+    monkeypatch.setattr(get_settings().listenbrainz, "username", "owner-lb")
+    async with async_session() as db:
+        db.add(TasteProfile(id="u-admin", profile_data=json.dumps(
+            {"top_artists": [], "lastfm_top_artists": [{"name": "Old", "playcount": 9}],
+             "lastfm_top_tracks": [{"name": "Old song", "artist": "Old"}]})))
+        await db.commit()
+        bob = await build_taste_profile(db, "u-bob")
+        assert asked == []
+        admin = await build_taste_profile(db)
+    assert asked == [("artists", "owner-lb", "half_yearly"), ("recordings", "owner-lb", "half_yearly")]
+    plays = {a["name"]: a["plays"] for a in admin["top_artists"]}
+    assert admin["top_artists"][0]["name"] == "Charlie" and plays["Charlie"] == 500
+    assert plays["Alpha"] == 6 + 4  # admin played Alpha's tracks 1+2+3 times, plus ListenBrainz's 4
+    assert admin["listenbrainz_top_artists"][0]["name"] == "Charlie"
+    assert admin["listenbrainz_top_tracks"][0]["name"] == "Hit"
+    assert not any(k.startswith("lastfm") for k in admin)
+    assert bob["listenbrainz_top_artists"] == [] and bob["listenbrainz_top_tracks"] == []
+
+
 async def _add_rec(db, rid, user_id, status="pending", score=0.8, artist="X", track="Y"):
     db.add(Recommendation(id=rid, user_id=user_id, artist=artist, track=track, source="similar_track",
                           score=score, status=status, created_at=datetime.utcnow()))

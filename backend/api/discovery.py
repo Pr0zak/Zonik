@@ -1,12 +1,10 @@
-"""Discovery API routes - top tracks, similar artists/tracks, remixes, Last.fm auth.
+"""Discovery API routes - top tracks, similar artists/tracks, remixes.
 
 Reads come from backend/services/music_data (Deezer, Apple Music, iTunes, ListenBrainz,
-MusicBrainz) since Last.fm made reads Pro-only on 2026-12-01; Last.fm is still used for
-the account link (auth) and /top-albums."""
+MusicBrainz)."""
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import random
 import re
 import time
@@ -25,7 +23,7 @@ from backend.models.track import Track
 from backend.models.artist import Artist
 from backend.models.favorite import Favorite
 from backend.models.recommendation import Recommendation
-from backend.services import lastfm, music_data
+from backend.services import music_data
 from backend.services.soulseek import normalize_text
 from backend.services.user_data import caller_id
 
@@ -725,16 +723,6 @@ async def discovery_search(
     }
 
 
-@router.get("/top-albums")
-async def discover_albums(
-    artist: str,
-    limit: int = Query(10, le=50),
-):
-    """Get top albums for an artist from Last.fm (still Last.fm; no frontend caller)."""
-    albums = await lastfm.get_artist_top_albums(artist, limit=limit)
-    return {"albums": albums}
-
-
 @router.get("/track-info")
 async def track_info(artist: str, track: str):
     """Detailed track info (music_data.track_info: Deezer + MusicBrainz/ListenBrainz)."""
@@ -880,68 +868,6 @@ async def artist_info(artist: str):
     if not info:
         return {"error": "Artist not found on MusicBrainz or Deezer"}
     return info
-
-
-# --- Last.fm Authentication ---
-
-@router.get("/lastfm/auth-url")
-async def lastfm_auth_url(request: Request):
-    """Get the Last.fm auth URL for the user to visit."""
-    settings = get_settings()
-    api_key = settings.lastfm.write_api_key
-    if not api_key:
-        return {"error": "Last.fm write API key not configured"}
-    # Build callback URL so Last.fm redirects back automatically
-    cb = f"{request.base_url}api/discovery/lastfm/callback"
-    return {"url": f"https://www.last.fm/api/auth/?api_key={api_key}&cb={cb}"}
-
-
-@router.get("/lastfm/callback")
-async def lastfm_callback(token: str, request: Request):
-    """Exchange a Last.fm auth token for a session key."""
-    from fastapi.responses import RedirectResponse
-    settings = get_settings()
-    api_key = settings.lastfm.write_api_key
-    secret = settings.lastfm.write_api_secret
-
-    if not api_key or not secret:
-        return {"error": "Last.fm write credentials not configured"}
-
-    params = {
-        "method": "auth.getSession",
-        "api_key": api_key,
-        "token": token,
-    }
-    sig_string = "".join(f"{k}{v}" for k, v in sorted(params.items())) + secret
-    params["api_sig"] = hashlib.md5(sig_string.encode()).hexdigest()
-    params["format"] = "json"
-
-    import httpx
-    async with httpx.AsyncClient(timeout=10) as client:
-        resp = await client.get("https://ws.audioscrobbler.com/2.0/", params=params)
-        data = resp.json()
-
-    session = data.get("session", {})
-    if session.get("key"):
-        # Persist session key to config
-        from backend.api.config_api import _read_raw_config, _write_config
-        raw = _read_raw_config()
-        if "lastfm" not in raw:
-            raw["lastfm"] = {}
-        raw["lastfm"]["session_key"] = session["key"]
-        raw["lastfm"]["username"] = session.get("name", "")
-        _write_config(raw)
-        # If browser redirect (from Last.fm cb), redirect to settings page
-        if request.headers.get("accept", "").startswith("text/html"):
-            return RedirectResponse(url="/settings?lastfm_auth=ok")
-        return {
-            "session_key": session["key"],
-            "username": session.get("name", ""),
-        }
-    # If browser redirect with error, redirect with error param
-    if request.headers.get("accept", "").startswith("text/html"):
-        return RedirectResponse(url="/settings?lastfm_auth=failed")
-    return {"error": data.get("message", "Authentication failed")}
 
 
 class ArtworkBatchRequest(BaseModel):

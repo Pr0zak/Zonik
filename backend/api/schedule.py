@@ -18,10 +18,9 @@ router = APIRouter()
 DEFAULT_TASKS = [
     {"task_name": "library_scan", "interval_hours": 24, "run_at": "03:00"},
     {"task_name": "enrichment", "interval_hours": 24, "run_at": "03:30"},
-    {"task_name": "lastfm_top_tracks", "interval_hours": 24, "run_at": "04:00", "count": 50},
+    {"task_name": "top_charts", "interval_hours": 24, "run_at": "04:00", "count": 50},
     {"task_name": "discover_similar", "interval_hours": 48, "run_at": "04:30", "count": 10},
     {"task_name": "discover_artists", "interval_hours": 48, "run_at": "05:00", "count": 10},
-    {"task_name": "lastfm_sync", "interval_hours": 24, "run_at": "02:00"},
     {"task_name": "playlist_weekly_top", "interval_hours": 168, "run_at": "06:00", "day_of_week": 0, "count": 50},
     {"task_name": "playlist_weekly_discover", "interval_hours": 168, "run_at": "06:30", "day_of_week": 0, "count": 30},
     {"task_name": "playlist_favorites", "interval_hours": 24, "run_at": "01:00"},
@@ -37,13 +36,48 @@ DEFAULT_TASKS = [
     {"task_name": "lyrics_fetch", "interval_hours": 24, "run_at": "04:15", "count": 300, "enabled": True},
 ]
 
+KNOWN_TASKS = frozenset(d["task_name"] for d in DEFAULT_TASKS)
+
+# Task names from older versions that may still be in the schedule_tasks table (and the jobs
+# history). reconcile_task_names() renames or deletes their rows; the scheduler never runs a
+# name outside KNOWN_TASKS.
+RENAMED_TASKS = {"lastfm_top_tracks": "top_charts"}  # the chart comes from Deezer + Apple Music
+RETIRED_TASKS = frozenset({"lastfm_sync"})  # Love Sync, removed with the Last.fm integration
+
+
+async def reconcile_task_names(db: AsyncSession) -> bool:
+    """Rename and delete schedule rows left by older versions. A renamed row keeps its
+    settings (interval, run_at, count, config, enabled); when the new name already has a row,
+    the old one is dropped. Old job rows get the new type too. True when anything changed."""
+    from sqlalchemy import delete, update
+    from backend.models.job import Job
+
+    old_names = set(RENAMED_TASKS) | set(RETIRED_TASKS)
+    rows = (await db.execute(
+        select(ScheduleTask).where(ScheduleTask.task_name.in_(old_names))
+    )).scalars().all()
+    if not rows:
+        return False
+    present = set((await db.execute(select(ScheduleTask.task_name))).scalars().all())
+    for row in rows:
+        new = RENAMED_TASKS.get(row.task_name)
+        if new and new not in present:
+            row.task_name = new
+            present.add(new)
+        else:
+            await db.delete(row)
+    for old, new in RENAMED_TASKS.items():
+        await db.execute(update(Job).where(Job.type == old).values(type=new))
+    await db.commit()
+    return True
+
+
 TASK_LABELS = {
     "library_scan": "Library Scan",
     "enrichment": "Metadata Enrichment",
-    "lastfm_top_tracks": "Top Charts Sync",
+    "top_charts": "Top Charts Sync",
     "discover_similar": "Similar Track Discovery",
     "discover_artists": "Similar Artist Discovery",
-    "lastfm_sync": "Last.fm Love Sync",
     "playlist_weekly_top": "Weekly Top Playlist",
     "playlist_weekly_discover": "Weekly Discovery Mix",
     "playlist_favorites": "Favorites Playlist",
@@ -62,10 +96,9 @@ TASK_LABELS = {
 TASK_DESCRIPTIONS = {
     "library_scan": "Scan your music directory for new, changed, or removed files. Updates tags, artists, albums, and cover art in the database.",
     "enrichment": "Fill in missing metadata (genre, year, cover art, artist pictures) from MusicBrainz, Deezer and iTunes for tracks that lack it.",
-    "lastfm_top_tracks": "Fetch the current charts from Deezer and Apple Music and check which tracks are already in your library.",
+    "top_charts": "Fetch the current charts from Deezer and Apple Music and check which tracks are already in your library.",
     "discover_similar": "Find tracks similar to your starred favorites using ListenBrainz listening data.",
     "discover_artists": "Discover new artists related to those in your library, from ListenBrainz and Deezer similar artists.",
-    "lastfm_sync": "Sync your starred tracks to Last.fm as loved tracks. Only new favorites are sent. Needs a linked Last.fm account.",
     "playlist_weekly_top": "Auto-generate a playlist from this week's most-played chart tracks found in your library.",
     "playlist_weekly_discover": "Auto-generate a discovery playlist with a random mix of tracks from your library.",
     "playlist_favorites": "Rebuild the Favorites playlist from all currently starred tracks.",
@@ -85,7 +118,7 @@ TASK_DESCRIPTIONS = {
 # Scheduled tasks that feed the download pipeline, mapped to the `source`
 # string their auto-downloads carry (DownloadAttempt.source / Downloads chips).
 DOWNLOAD_TASK_SOURCES = {
-    "lastfm_top_tracks": "discovery",
+    "top_charts": "discovery",
     "discover_similar": "similar",
     "remix_discovery": "remix",
     "recommendation_refresh": "recommendation",
@@ -180,6 +213,7 @@ def next_download_runs(tasks, now: datetime) -> list[dict]:
 @router.get("")
 async def list_schedule(db: AsyncSession = Depends(get_db)):
     """Get all scheduled tasks with their config."""
+    await reconcile_task_names(db)
     result = await db.execute(select(ScheduleTask).order_by(ScheduleTask.task_name))
     tasks = result.scalars().all()
 
@@ -270,7 +304,12 @@ async def update_task(task_name: str, req: TaskUpdateRequest, db: AsyncSession =
 async def run_task_now(task_name: str, background_tasks: BackgroundTasks):
     """Run a scheduled task immediately, returns job_id for polling."""
     import uuid
+    from fastapi import HTTPException
     from backend.workers.scheduler import run_task
+
+    task_name = RENAMED_TASKS.get(task_name, task_name)
+    if task_name not in KNOWN_TASKS:
+        raise HTTPException(404, f"Unknown task: {task_name}")
 
     job_id = str(uuid.uuid4())
 

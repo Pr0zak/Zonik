@@ -12,7 +12,7 @@
 	import { currentUser } from '$lib/auth.js';
 	import InvitesPanel from '../../components/InvitesPanel.svelte';
 	import UserDevices from '../../components/UserDevices.svelte';
-	import { Settings, Shuffle, Eye, EyeOff, Wifi, RefreshCw, Users, Plus, Trash2, Key, Database, RotateCcw, Clock, Copy, Shield, ExternalLink, LogIn, Music, Download, Radio, HardDrive, Server, Info, Sparkles, AudioWaveform, Tv, Smartphone, MonitorSmartphone, ChevronRight, ChevronLeft } from 'lucide-svelte';
+	import { Settings, Shuffle, Eye, EyeOff, Wifi, RefreshCw, Users, Plus, Trash2, Key, Database, RotateCcw, Clock, Copy, Shield, Music, Download, HardDrive, Server, Info, Sparkles, AudioWaveform, Tv, Smartphone, MonitorSmartphone, ChevronRight, ChevronLeft } from 'lucide-svelte';
 	import PageHeader from '../../components/ui/PageHeader.svelte';
 	import Section from '../../components/ui/Section.svelte';
 	import Button from '../../components/ui/Button.svelte';
@@ -52,9 +52,6 @@
 		spotify_client_id: '',
 		spotify_client_secret: '',
 		apple_music_developer_token: '',
-		lastfm_api_key: '',
-		lastfm_write_api_key: '',
-		lastfm_write_api_secret: '',
 		listenbrainz_token: '',
 		listenbrainz_username: '',
 		ai_reranking: true,
@@ -120,7 +117,6 @@
 		{ key: 'analysis', label: 'Audio analysis', group: 'Library', source: 'an' },
 		{ key: 'shuffle', label: 'Shuffle Mix', group: 'Library', source: 'lib' },
 		{ key: 'soulseek', label: 'Soulseek', group: 'Sources', source: 'slsk' },
-		{ key: 'lastfm', label: 'Last.fm', group: 'Sources', source: 'fm' },
 		{ key: 'listenbrainz', label: 'ListenBrainz', group: 'Sources', source: 'fm' },
 		{ key: 'spotify', label: 'Spotify', group: 'Sources', source: 'fm' },
 		{ key: 'lidarr', label: 'Lidarr', group: 'Sources', source: 'fm' },
@@ -188,9 +184,6 @@
 					const word = soulseekState(slskBlock);
 					return { tone: word === 'Connected' ? 'ok' : word === 'Connecting' ? 'warn' : word === 'Not set up' ? 'off' : 'bad', text: word };
 				}
-			case 'lastfm':
-				if (sv.has_lastfm_session_key) return { tone: 'ok', text: 'Linked' };
-				return sv.has_lastfm_api_key ? { tone: 'warn', text: 'Not linked' } : { tone: 'off', text: 'Off' };
 			case 'listenbrainz':
 				if (!sv.has_listenbrainz_token) return { tone: 'off', text: 'Not set up' };
 				if (!lbCheck) return { tone: 'note', text: 'Set up' };
@@ -240,9 +233,6 @@
 	let upgrading = $state(false);
 	let restarting = $state(false);
 
-	let lastfmSession = $state({ username: '', authenticated: false });
-	let lastfmAuthLoading = $state(false);
-	let lastfmToken = $state('');
 	// ListenBrainz token check ({status, code, message, username}) for the section's status word.
 	let lbCheck = $state(null);
 	let backups = $state([]);
@@ -256,9 +246,6 @@
 
 	function applyServices(d) {
 		services = d;
-		if (d.lastfm_session_key) {
-			lastfmSession = { username: d.lastfm_username || 'Authenticated', authenticated: true };
-		}
 	}
 
 	onMount(() => {
@@ -276,17 +263,6 @@
 		api.getBackups().then(d => backups = d).catch(() => {});
 		api.getAIUsage().then(d => aiUsage = d).catch(() => {});
 		loadAnalysisStats();
-
-		// Handle Last.fm OAuth redirect
-		const params = page.url.searchParams;
-		if (params.get('lastfm_auth') === 'ok') {
-			addToast('Last.fm is linked', 'success');
-			goto('/settings?section=lastfm', { replaceState: true, noScroll: true });
-			api.getServices().then(applyServices).catch(() => {});
-		} else if (params.get('lastfm_auth') === 'failed') {
-			addToast("Couldn't link Last.fm: it did not accept the sign-in", 'error');
-			goto('/settings?section=lastfm', { replaceState: true, noScroll: true });
-		}
 	});
 
 	async function checkForUpdates() {
@@ -548,39 +524,6 @@
 
 
 	// inputClass imported from $lib/utils.js
-
-	async function startLastfmAuth() {
-		lastfmAuthLoading = true;
-		try {
-			const data = await api.getLastfmAuthUrl();
-			if (data.error) {
-				addToast(data.error, 'error');
-			} else {
-				window.open(data.url, '_blank');
-				addToast('Authorize on Last.fm, then paste the token below', 'info');
-			}
-		} catch (e) {
-			addToast(`Couldn't start linking Last.fm: ${e?.message || 'no answer from the server'}`, 'error');
-		} finally {
-			lastfmAuthLoading = false;
-		}
-	}
-
-	async function submitLastfmToken() {
-		if (!lastfmToken.trim()) return;
-		try {
-			const data = await api.lastfmCallback(lastfmToken.trim());
-			if (data.error) {
-				addToast(`Couldn't link Last.fm: ${data.error}`, 'error');
-			} else {
-				lastfmSession = { username: data.username || 'Authenticated', authenticated: true };
-				lastfmToken = '';
-				addToast(`Linked to Last.fm as ${data.username}`, 'success');
-			}
-		} catch (e) {
-			addToast(`Couldn't link Last.fm: ${e?.message || 'no answer from the server'}`, 'error');
-		}
-	}
 </script>
 
 <!-- Test button with its result as a word beside it. -->
@@ -753,71 +696,9 @@
 
 		</div>
 
-		<div id="sec-lastfm" class={activeSection === 'lastfm' ? 'space-y-6' : 'hidden'}>
-		<!-- 3. Last.fm -->
-		<Section source={srcOf('lastfm')} title="Last.fm">
-			<p class="text-sm text-[var(--text-secondary)] mb-3">Charts, similar tracks and track info now come from ListenBrainz, Deezer and MusicBrainz, because Last.fm reads need a Pro subscription. Last.fm is still used for scrobbling and favorites sync.</p>
-			{@render testRow('lastfm')}
-
-			<div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-				{#each [
-					{ key: 'lastfm_read', bind: 'lastfm_api_key', label: 'Read API key', placeholder: 'Last.fm API key' },
-					{ key: 'lastfm_write', bind: 'lastfm_write_api_key', label: 'Write API key', placeholder: 'Write API key' },
-					{ key: 'lastfm_secret', bind: 'lastfm_write_api_secret', label: 'Write API secret', placeholder: 'Write API secret' },
-				] as field}
-					<div>
-						<label for="set-{field.key}" class="block text-xs text-[var(--text-muted)] mb-1">{field.label}</label>
-						<div class="relative">
-							<input id="set-{field.key}" type={showField[field.key] ? 'text' : 'password'} bind:value={services[field.bind]} oninput={markDirty}
-								placeholder={services['has_' + field.bind] ? SECRET_SET : field.placeholder} class="{inputClass} pr-11 md:pr-9" />
-							<button aria-label="Show value" aria-pressed={!!showField[field.key]} type="button" onclick={() => toggleField(field.key)}
-								class="absolute right-0 top-1/2 -translate-y-1/2 w-11 h-11 md:w-9 md:h-9 grid place-items-center text-[var(--text-disabled)] hover:text-[var(--text-secondary)] transition-colors">
-								{#if showField[field.key]}
-									<EyeOff class="w-4 h-4" />
-								{:else}
-									<Eye class="w-4 h-4" />
-								{/if}
-							</button>
-						</div>
-					</div>
-				{/each}
-			</div>
-
-			<!-- Authentication -->
-			<div class="text-xs font-semibold text-[var(--text-muted)] mt-4 mb-2">Authentication</div>
-			<div class="flex items-center gap-3 flex-wrap">
-				{#if lastfmSession.authenticated}
-					<Badge variant="success">Linked as {lastfmSession.username}</Badge>
-				{:else}
-					<Badge variant="default">Not linked, so scrobbling and favorites sync are off</Badge>
-				{/if}
-				<button onclick={startLastfmAuth} disabled={lastfmAuthLoading}
-					class="flex items-center gap-1.5 px-3 min-h-[44px] md:min-h-[32px] text-xs rounded-md bg-[var(--surface-container)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-container-high)] transition-colors">
-					<ExternalLink class="w-3 h-3" />
-					{lastfmSession.authenticated ? 'Link again' : 'Link Last.fm'}
-				</button>
-			</div>
-			{#if !lastfmSession.authenticated}
-				<div class="flex items-center gap-2 mt-2">
-					<input type="text" bind:value={lastfmToken} aria-label="Last.fm token" placeholder="Paste the token from the Last.fm redirect address"
-						class="{inputClass} flex-1 text-xs" />
-					<button onclick={submitLastfmToken} disabled={!lastfmToken.trim()}
-						class="flex items-center gap-1.5 px-3 min-h-[44px] md:min-h-[32px] text-xs rounded-md bg-green-600/20 text-green-400 hover:bg-green-600/30 transition-colors disabled:cursor-not-allowed disabled:!bg-[var(--disabled-fill)] disabled:!text-[var(--disabled-ink)]">
-						<LogIn class="w-3 h-3" />
-						Submit token
-					</button>
-				</div>
-				<p class="text-xs text-[var(--text-disabled)] mt-1">Select Link Last.fm, allow access on Last.fm, then copy the <code>token</code> part of the address it sends you to and paste it above.</p>
-			{/if}
-
-			<ScheduleLink tasks={['lastfm_sync']} anchor="lastfm" class="mt-4" />
-		</Section>
-
-		</div>
-
 		<div id="sec-listenbrainz" class={activeSection === 'listenbrainz' ? 'space-y-6' : 'hidden'}>
 		<Section source={srcOf('listenbrainz')} title="ListenBrainz">
-			<p class="text-sm text-[var(--text-secondary)] mb-3">Similar tracks, popularity and genre picks come from ListenBrainz. With your token, your plays are also sent there as listens (your own plays only, not other users').</p>
+			<p class="text-sm text-[var(--text-secondary)] mb-3">Similar tracks, popularity and genre picks come from ListenBrainz. With your token, your plays are also sent there as listens (your own plays only, not other users'). With your username, your ListenBrainz listening history also shapes your recommendations.</p>
 			{@render testRow('listenbrainz')}
 
 			<div class="grid grid-cols-1 md:grid-cols-2 gap-3">

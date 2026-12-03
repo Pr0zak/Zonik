@@ -256,10 +256,10 @@ Message types: `job_update`, `transfer_progress`, `log_entry`, `ping`
 - **Peer reputation**: Redis-backed (in-memory fallback). 3 failures = 24h block. Adjusts quality scoring
 - **Quality scoring**: FLAC preference, size/bitrate bonuses, per-user dedup, peer speed/slots bonus (native)
 - **Text normalization**: `normalize_text()` strips accents, special chars for fuzzy matching
-- **Cover art**: Deezer -> Cover Art Archive -> iTunes -> Last.fm fallback chain
+- **Cover art**: Deezer -> Cover Art Archive -> iTunes fallback chain
 - **FTS5**: Full-text search populated during library scan, prefix matching
 - **Transcoding**: ffmpeg streaming via `asyncio.create_subprocess_exec`
-- **Enrichment**: Per-track 45s timeout, concurrent MB+Last.fm lookups, cover art 20s timeout, cancel support
+- **Enrichment**: Per-track 45s timeout, concurrent MusicBrainz + Deezer lookups, cover art 20s timeout, cancel support
 - **Essentia process pool**: Runs in `ProcessPoolExecutor` (CPU count - 1 workers, nice 15). Pool resets on both `BrokenProcessPool` and `TimeoutError` — hung workers can't be cancelled via `asyncio.wait_for`, so the entire pool must be recreated. Jobs abort after 20 consecutive failures to avoid grinding for hours on a dead pool.
 - **SQLite single writer**: Never use concurrent sessions for writes; progress updates go via WebSocket only
 - **db.get() for dedup**: Use `await db.get(Model, id)` in get_or_create patterns to check identity map first

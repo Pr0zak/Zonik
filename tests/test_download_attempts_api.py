@@ -46,7 +46,7 @@ async def seed_schedule():
         # enabled, never ran → due now (no run_at)
         s.add(ScheduleTask(task_name="discover_similar", enabled=True, interval_hours=48))
         # enabled, ran recently → next run after the interval
-        s.add(ScheduleTask(task_name="lastfm_top_tracks", enabled=True, interval_hours=24,
+        s.add(ScheduleTask(task_name="top_charts", enabled=True, interval_hours=24,
                            last_run_at=NOW - timedelta(hours=1)))
         # disabled download task and an enabled non-download task: both left out
         s.add(ScheduleTask(task_name="remix_discovery", enabled=False, interval_hours=24))
@@ -98,7 +98,7 @@ async def test_summary_next_runs_and_due_counts(db_ready):
         plain = await api.attempts_summary(due_before=None, db=db)
     assert resp["due_now"] == 1 and resp["due_before"] == 2 and resp["total"] == 3
     runs = resp["next_runs"]
-    assert [r["task_name"] for r in runs] == ["discover_similar", "lastfm_top_tracks"]
+    assert [r["task_name"] for r in runs] == ["discover_similar", "top_charts"]
     assert [r["source"] for r in runs] == ["similar", "discovery"]
     assert set(runs[0]) == {"task_name", "label", "source", "next_run_at"}
     assert runs[0]["next_run_at"] <= runs[1]["next_run_at"]

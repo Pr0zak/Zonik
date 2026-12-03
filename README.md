@@ -78,13 +78,13 @@ All 103, animated: [docs/tv-visualizer.md](docs/tv-visualizer.md).
 - **OpenSubsonic API** - Full Subsonic/OpenSubsonic implementation for the included mobile app and any Subsonic client
 - **Track-focused** - Download individual tracks, not full discographies
 - **Native Soulseek client** - Built-in P2P client with multi-strategy search and quality scoring
-- **Last.fm integration** - Discovery, scrobbling, loved track sync, similar artists/tracks
+- **Music data** - Charts, similar artists and tracks, popularity and track info from ListenBrainz, MusicBrainz, Deezer and Apple Music; plays scrobbled to ListenBrainz
 - **Audio analysis** - BPM, key, energy, danceability via Essentia
 - **Vibe embeddings** - CLAP-based 512-dim audio embeddings for similarity search
 - **AI recommendations** - Claude-powered taste profiling, playlist curation, and track suggestions
 - **Playlist discovery** - Find and import playlists from Spotify/Deezer, preview tracks, download missing
 - **Echo Match** - Find tracks with similar vibes using audio embeddings
-- **Remix discovery** - Find remixes, edits, and versions of library tracks via Last.fm
+- **Remix discovery** - Find remixes, edits, and versions of library tracks via Deezer and iTunes
 - **Track upgrades** - Automatically find and replace low-quality tracks with better versions
 - **Stream transcoding** - On-the-fly ffmpeg transcoding (FLAC to MP3/OGG/Opus)
 - **Music Map** - Your library laid out by key, tempo and sound; explore, plot a journey, find neglected gems, save any selection as a playlist
@@ -105,7 +105,7 @@ OpenSubsonic API ──┬── mobile/app (Android phone, Auto, TV)
      │             ├── mobile/wear (Pixel Watch — standalone)
      │             └── any Subsonic client      - Audio analysis (Essentia)
      ├── Native Soulseek P2P                    - Vibe embeddings (CLAP)
-     ├── Last.fm API                            - AI recommendations
+     ├── ListenBrainz / MusicBrainz APIs        - AI recommendations
      ├── Spotify / Deezer APIs                  - Discovery & enrichment
      └── Claude API (AI features)               - Scheduled jobs
 ```
@@ -148,10 +148,9 @@ music_dir = "/music"
 username = "your-username"
 password = "your-password"
 
-[lastfm]
-api_key = "your-key"
-write_api_key = "your-key"
-write_api_secret = "your-secret"
+[listenbrainz]
+token = "your-user-token"
+username = "your-listenbrainz-name"
 ```
 
 See [Configuration Reference](docs/configuration.md) for all options.
@@ -213,7 +212,7 @@ See [mobile/README.md](mobile/README.md) for the full mobile docs — features, 
 | Audio Analysis | Essentia |
 | Vibe Embeddings | CLAP |
 | AI | Claude API |
-| Metadata | Last.fm + Spotify + Deezer |
+| Metadata | ListenBrainz + MusicBrainz + Deezer + Apple Music + Spotify |
 | Downloads | Native Soulseek P2P client |
 | Mobile (phone, TV + watch) | Kotlin · Jetpack Compose · Wear Compose Material 3 · Media3 ExoPlayer · Retrofit · Hilt |
 | TV visualizer | OpenGL ES 2.0 fragment shaders · Android `Visualizer` FFT + waveform |

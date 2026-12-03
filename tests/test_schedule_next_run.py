@@ -15,7 +15,7 @@ from backend.api.schedule import (
 )
 
 
-def task(name="lastfm_top_tracks", *, enabled=True, interval_hours=24, run_at=None,
+def task(name="top_charts", *, enabled=True, interval_hours=24, run_at=None,
          day_of_week=None, last_run_at=None):
     return SimpleNamespace(task_name=name, enabled=enabled, interval_hours=interval_hours,
                            run_at=run_at, day_of_week=day_of_week, last_run_at=last_run_at)
@@ -87,14 +87,14 @@ def test_aware_now_is_treated_as_utc():
 
 def test_next_download_runs_sorted_and_filtered():
     tasks = [
-        task("lastfm_top_tracks", run_at="16:00"),
+        task("top_charts", run_at="16:00"),
         task("discover_similar", run_at="12:00"),
         task("upgrade_scan", enabled=False, run_at="11:00"),
         task("library_scan", run_at="10:30"),  # not a download task
         task("remix_discovery", run_at="09:00"),  # tomorrow
     ]
     runs = next_download_runs(tasks, NOW)
-    assert [r["task_name"] for r in runs] == ["discover_similar", "lastfm_top_tracks", "remix_discovery"]
+    assert [r["task_name"] for r in runs] == ["discover_similar", "top_charts", "remix_discovery"]
     assert runs[0] == {
         "task_name": "discover_similar",
         "label": "Similar Track Discovery",
@@ -106,7 +106,7 @@ def test_next_download_runs_sorted_and_filtered():
 
 def test_download_task_sources():
     assert DOWNLOAD_TASK_SOURCES == {
-        "lastfm_top_tracks": "discovery",
+        "top_charts": "discovery",
         "discover_similar": "similar",
         "remix_discovery": "remix",
         "recommendation_refresh": "recommendation",

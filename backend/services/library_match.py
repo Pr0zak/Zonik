@@ -9,7 +9,7 @@ The match is permissive: title and artist are reduced to lowercase
 alphanumerics, a trailing "(...)"/"[...]" on the title ("(Remastered 2014)")
 and a "feat./featuring/ft." section on the artist are dropped, and only the
 primary (first comma-separated) artist counts. That absorbs the usual naming
-differences between Spotify, Deezer, Last.fm and file tags.
+differences between Spotify, Deezer, ListenBrainz and file tags.
 """
 from __future__ import annotations
 
@@ -85,7 +85,7 @@ def key_title(s: str, strict: bool = False) -> str:
 def _index_keys(artist: str) -> list[str]:
     """Artist keys a library track is indexed under: the primary artist first, then
     every other credited name. Files tag collaborations as "Miss Monique & Glowal" or
-    "Miss Monique and Glowal" while Last.fm says "Miss Monique, Glowal"; keyed only by
+    "Miss Monique and Glowal" while another source says "Miss Monique, Glowal"; keyed only by
     the primary-artist rule that was one track the library never owned, so the
     recommendation downloaded it again every night."""
     keys = [key_artist(artist)]

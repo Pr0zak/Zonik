@@ -2,7 +2,7 @@
 Live, dashboard, Music Map listening layers, AI context).
 
 Thin additions on top of backend.services.user_data (the shared contract): resolving a
-"whose data" id when a caller passes None, and the owner-only bits (the Last.fm account in
+"whose data" id when a caller passes None, and the owner-only bits (the ListenBrainz account in
 zonik.toml and pre-multi-user leftovers belong to the owner).
 """
 from __future__ import annotations

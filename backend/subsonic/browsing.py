@@ -319,7 +319,7 @@ async def get_top_songs(request: Request, db: AsyncSession = Depends(get_db)):
         ).join(Artist).where(Artist.name.ilike(f"%{artist_name}%"))
         .order_by(Track.play_count.desc()).limit(count)
     )
-    # Ordered by library-wide popularity (like Last.fm's top songs); counts shown are the caller's.
+    # Ordered by library-wide popularity (an artist's top songs); counts shown are the caller's.
     tracks = result.scalars().all()
     personal = await personal_view(request, db, tracks=tracks)
     songs = [format_track(t, personal=personal) for t in tracks]

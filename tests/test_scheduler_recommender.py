@@ -69,11 +69,11 @@ def test_weighted_score_renormalised():
 
 def test_score_candidate_reports_dead_terms_as_zero():
     score, bd = score_candidate(
-        {"artist": "Nobody", "track": "x", "source": "trending", "lastfm_listeners": 1_000_000, "lastfm_match": 1.0},
+        {"artist": "Nobody", "track": "x", "source": "trending", "listeners": 1_000_000, "match": 1.0},
         {"favorite_artists": [], "top_artists": [], "genre_distribution": {}, "audio": {"avg_bpm": 120}},
     )
     assert bd["audio_match"] == 0.0 and bd["clap_similarity"] == 0.0
-    # lastfm 0.20 + popularity 0.05 + novelty 0.05 over a 0.75 total weight
+    # similar 0.20 + popularity 0.05 + novelty 0.05 over a 0.75 total weight
     assert score == round(0.30 / 0.75, 3)
 
 
@@ -115,10 +115,10 @@ def test_chart_gate_realistic_profile():
     threshold = AssistantConfig().chart_min_score
     fav, _ = score_candidate(
         {"artist": "Radiohead", "track": "x", "source": "trending", "source_detail": "Trending in the charts",
-         "lastfm_listeners": 800_000, "lastfm_match": 0.0, "tags": ["alternative rock", "indie"]}, profile)
+         "listeners": 800_000, "match": 0.0, "tags": ["alternative rock", "indie"]}, profile)
     other, _ = score_candidate(
         {"artist": "Some Pop Star", "track": "y", "source": "trending", "source_detail": "Trending in the charts",
-         "lastfm_listeners": 900_000, "lastfm_match": 0.0, "tags": ["pop", "dance pop"]}, profile)
+         "listeners": 900_000, "match": 0.0, "tags": ["pop", "dance pop"]}, profile)
     assert fav >= threshold > other
 
 
@@ -196,7 +196,7 @@ def test_primary_artist_ends_at_semicolon_too():
 
 
 def test_library_match_sees_every_credited_artist():
-    """A file tagged "Miss Monique & Glowal" (or "... and Glowal") owns a Last.fm
+    """A file tagged "Miss Monique & Glowal" (or "... and Glowal") owns a
     recommendation for "Miss Monique, Glowal", and vice versa. Without this one
     track was re-downloaded nightly for a week."""
     from backend.services.library_match import _index_keys, _find

@@ -37,7 +37,7 @@ def _unit(seed: int) -> np.ndarray:
 def test_weighted_score_without_clap_is_unchanged():
     cfg = AssistantConfig()
     assert abs(weighted_score(cfg, 1, 1, 1, 1, 1) - 1.0) < 1e-9
-    # lastfm 0.20 + popularity 0.05 over 0.75
+    # similar 0.20 + popularity 0.05 over 0.75
     assert abs(weighted_score(cfg, 0, 0, 1, 1, 0) - 0.25 / 0.75) < 1e-9
 
 
@@ -67,7 +67,7 @@ def test_clap_cosine():
 
 def test_apply_clap_similarity_rescores_and_keeps_multipliers():
     cfg = AssistantConfig()
-    bd = {"artist_affinity": 0.0, "genre_match": 0.0, "lastfm_similar": 1.0, "popularity": 0.0,
+    bd = {"artist_affinity": 0.0, "genre_match": 0.0, "similar": 1.0, "popularity": 0.0,
           "novelty": 1.0, "audio_match": 0.0, "clap_similarity": 0.0}
     c = {"score": round(0.25 / 0.75, 3), "breakdown": dict(bd)}
     apply_clap_similarity(c, 0.8, cfg)
@@ -90,7 +90,7 @@ def test_apply_clap_similarity_leaves_claude_score():
 
 def test_explanation_mentions_strong_clap():
     cand = {"source": "trending"}
-    base = {"artist_affinity": 0.0, "genre_match": 0.0, "lastfm_similar": 0.0, "popularity": 0.4,
+    base = {"artist_affinity": 0.0, "genre_match": 0.0, "similar": 0.0, "popularity": 0.4,
             "novelty": 0.0, "audio_match": 0.0}
     strong = _generate_explanation(cand, {**base, "clap_similarity": 0.6})
     assert strong == "Currently trending in the charts. widely popular. sounds like what you play"
@@ -114,7 +114,7 @@ async def db():
 
 
 def _cand(url, **bd):
-    breakdown = {"artist_affinity": 0.0, "genre_match": 0.0, "lastfm_similar": 0.5, "popularity": 0.0,
+    breakdown = {"artist_affinity": 0.0, "genre_match": 0.0, "similar": 0.5, "popularity": 0.0,
                  "novelty": 1.0, "audio_match": 0.0, "clap_similarity": 0.0, **bd}
     return {"artist": "a", "track": url, "preview_url": url, "score": 0.0, "breakdown": breakdown}
 

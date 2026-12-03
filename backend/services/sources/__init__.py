@@ -1,4 +1,4 @@
-"""Clients for the public music-data services that replace Last.fm reads.
+"""Clients for the public music-data services (charts, similarity, metadata).
 
 One module per service (deezer, apple, musicbrainz, listenbrainz). Each owns one
 `SourceClient`: a shared httpx.AsyncClient, a pacing lock, and a TTL cache of
@@ -202,6 +202,8 @@ class SourceClient:
                 self.blocked_until = max(self.blocked_until, _now() + wait)
                 self._warn(method, url, f"HTTP {resp.status_code}, retrying in {wait:.0f}s")
                 continue
+            if resp.status_code == 204:  # no content (e.g. ListenBrainz stats not computed yet)
+                return None
             if resp.status_code != 200:
                 self._warn(method, url, f"HTTP {resp.status_code}")
                 return None

@@ -108,10 +108,6 @@ class ServiceConfig(BaseModel):
     lidarr_enabled: bool = False
     lidarr_url: str = ""
     lidarr_api_key: str = ""
-    # Last.fm
-    lastfm_api_key: str = ""
-    lastfm_write_api_key: str = ""
-    lastfm_write_api_secret: str = ""
     # ListenBrainz (token is a secret: empty means "leave unchanged")
     listenbrainz_token: str = ""
     listenbrainz_username: str | None = None
@@ -143,7 +139,7 @@ async def get_service_config():
 
     Secrets are returned as empty strings plus a has_* flag rather than in the clear. This
     endpoint carries no authentication, so its response used to hand out the Claude API key,
-    the Last.fm write secret, the Spotify client secret and the Soulseek password to anyone
+    the Spotify client secret and the Soulseek password to anyone
     who could reach the host. The PUT handler treats an empty secret as "leave unchanged",
     so the settings form still round-trips correctly without ever holding the real value.
     """
@@ -164,15 +160,6 @@ async def get_service_config():
         "lidarr_url": settings.lidarr.url,
         "lidarr_api_key": "",
         "has_lidarr_api_key": bool(settings.lidarr.api_key),
-        "lastfm_api_key": "",
-        "has_lastfm_api_key": bool(settings.lastfm.api_key),
-        "lastfm_write_api_key": "",
-        "has_lastfm_write_api_key": bool(settings.lastfm.write_api_key),
-        "lastfm_write_api_secret": "",
-        "has_lastfm_write_api_secret": bool(settings.lastfm.write_api_secret),
-        "lastfm_session_key": "",
-        "has_lastfm_session_key": bool(settings.lastfm.session_key),
-        "lastfm_username": settings.lastfm.username,
         "listenbrainz_token": "",
         "has_listenbrainz_token": bool(settings.listenbrainz.token),
         "listenbrainz_username": settings.listenbrainz.username,
@@ -227,15 +214,6 @@ async def update_service_config(req: ServiceConfig):
     if req.lidarr_api_key:
         lidarr["api_key"] = req.lidarr_api_key
     raw["lidarr"] = {**settings.lidarr.model_dump(), **lidarr}
-
-    lastfm = raw.get("lastfm", {})
-    if req.lastfm_api_key:
-        lastfm["api_key"] = req.lastfm_api_key
-    if req.lastfm_write_api_key:
-        lastfm["write_api_key"] = req.lastfm_write_api_key
-    if req.lastfm_write_api_secret:
-        lastfm["write_api_secret"] = req.lastfm_write_api_secret
-    raw["lastfm"] = {**settings.lastfm.model_dump(), **lastfm}
 
     listenbrainz = raw.get("listenbrainz", {})
     if req.listenbrainz_token:
@@ -402,30 +380,7 @@ async def test_service(service: str):
     """Test connectivity to a configured service."""
     settings = get_settings()
 
-    if service == "lastfm":
-        api_key = settings.lastfm.api_key
-        if not api_key:
-            return {"status": "error", "message": "No API key configured"}
-        import httpx
-        try:
-            async with httpx.AsyncClient(timeout=10) as client:
-                resp = await client.get("https://ws.audioscrobbler.com/2.0/", params={
-                    "method": "chart.gettopartists",
-                    "api_key": api_key,
-                    "format": "json",
-                    "limit": 1,
-                })
-                data = resp.json()
-                if data.get("error") == 33:
-                    from backend.services.lastfm import PRO_REQUIRED_MESSAGE
-                    return {"status": "error", "code": "pro_required", "message": PRO_REQUIRED_MESSAGE}
-                if "error" in data:
-                    return {"status": "error", "message": data.get("message", "Invalid API key")}
-                return {"status": "ok", "message": "Connected"}
-        except Exception as e:
-            return {"status": "error", "message": str(e)}
-
-    elif service == "listenbrainz":
+    if service == "listenbrainz":
         return await _listenbrainz_check(settings.listenbrainz.token, timeout=10)
 
     elif service == "soulseek":
@@ -823,29 +778,6 @@ async def health_check():
             checks["soulseek"] = {"status": "error", "message": "Client not started"}
     else:
         checks["soulseek"] = {"status": "warning", "message": "Not configured"}
-
-    # Last.fm
-    if settings.lastfm.api_key:
-        try:
-            async with httpx.AsyncClient(timeout=5) as client:
-                resp = await client.get("https://ws.audioscrobbler.com/2.0/", params={
-                    "method": "chart.gettopartists", "api_key": settings.lastfm.api_key,
-                    "format": "json", "limit": 1,
-                })
-                data = resp.json()
-                if data.get("error") == 33:
-                    from backend.services.lastfm import PRO_REQUIRED_MESSAGE
-                    # Its reads are replaced by ListenBrainz, Deezer and MusicBrainz, so this
-                    # only affects scrobbling and loves: a warning, not an outage.
-                    checks["lastfm"] = {"status": "warning", "code": "pro_required", "message": PRO_REQUIRED_MESSAGE}
-                elif "error" in data:
-                    checks["lastfm"] = {"status": "error", "message": data.get("message", "API error")}
-                else:
-                    checks["lastfm"] = {"status": "ok", "message": "Connected"}
-        except Exception as e:
-            checks["lastfm"] = {"status": "error", "message": str(e)}
-    else:
-        checks["lastfm"] = {"status": "warning", "message": "Not configured"}
 
     # ListenBrainz
     checks["listenbrainz"] = await _listenbrainz_check(settings.listenbrainz.token, timeout=5)

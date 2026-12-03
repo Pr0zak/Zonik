@@ -24,6 +24,9 @@ class Recommendation(CreatedAtMixin, Base):
     status: Mapped[str] = mapped_column(String, default="pending", index=True)  # pending, accepted, rejected, downloaded, expired
     feedback: Mapped[str | None] = mapped_column(String)  # thumbs_up, thumbs_down
     explanation: Mapped[str | None] = mapped_column(Text)
+    # Historical column names (from when the data came from Last.fm); kept so no migration
+    # is needed. lastfm_listeners holds the popularity number (Deezer rank or ListenBrainz
+    # listener count) and lastfm_match the similarity (0..1) from ListenBrainz / Deezer.
     lastfm_listeners: Mapped[int | None] = mapped_column(Integer)
     lastfm_match: Mapped[float | None] = mapped_column(Float)
     image_url: Mapped[str | None] = mapped_column(String)

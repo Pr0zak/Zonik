@@ -1,7 +1,7 @@
 <script>
 	// Weekday × hour heatmap of plays (server-local time), optionally tinted by
 	// the genre family you played most in each slot. Plain colour is the
-	// listening (Last.fm) source colour; brightness is mixed in, not opacity.
+	// listening source colour; brightness is mixed in, not opacity.
 	import { onMount } from 'svelte';
 	import { familyColor } from '../map/explore.js';
 	import { api } from '$lib/api.js';

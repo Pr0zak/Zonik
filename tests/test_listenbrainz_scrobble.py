@@ -1,7 +1,6 @@
 """ListenBrainz: listens are submitted for the owner's plays only (web player and Subsonic
 scrobble.view), in the background, and only with a token set; settings never echo the token;
-the health check and Test connection report the token's state; Last.fm's Pro refusal is a
-warning. No network: submit_listens and httpx are mocked.
+the health check and Test connection report the token's state. No network: submit_listens and httpx are mocked.
 
 Run: uv run --with pytest --with pytest-asyncio pytest tests/test_listenbrainz_scrobble.py
 """
@@ -34,7 +33,6 @@ async def lb_env(env, monkeypatch):
 
     monkeypatch.setattr(lb, "submit_listens", fake_submit)
     monkeypatch.setattr(get_settings().listenbrainz, "token", "tok-123")
-    monkeypatch.setattr(get_settings().lastfm, "session_key", "")
     monkeypatch.setattr(scrobbler, "_lb_failing", False)
     async with async_session() as db:
         t = await db.get(Track, "t1")
@@ -217,14 +215,11 @@ async def test_listenbrainz_not_configured(monkeypatch):
     assert r["status"] == "warning" and r["message"] == "Not configured"
 
 
-async def test_health_lastfm_pro_is_a_warning_and_lists_listenbrainz(env, monkeypatch):
-    monkeypatch.setattr(get_settings().lastfm, "api_key", "k")
+async def test_health_lists_listenbrainz(env, monkeypatch):
     monkeypatch.setattr(get_settings().listenbrainz, "token", "tok")
     monkeypatch.setattr(get_settings().soulseek, "username", "")
 
     def handler(req):
-        if "audioscrobbler" in req.url.host:
-            return httpx.Response(200, json={"error": 33, "message": "Pro required"})
         return httpx.Response(200, json={"valid": True, "user_name": "alice"})
 
     _mock_httpx(monkeypatch, handler)
@@ -240,7 +235,5 @@ async def test_health_lastfm_pro_is_a_warning_and_lists_listenbrainz(env, monkey
     monkeypatch.setattr(aioredis, "from_url", lambda *a, **k: NoRedis())
     from backend.api.config_api import health_check
     h = await health_check()
-    assert h["services"]["lastfm"]["status"] == "warning"
-    assert h["services"]["lastfm"]["code"] == "pro_required"
     assert h["services"]["listenbrainz"]["status"] == "ok"
     assert h["status"] == "ok"

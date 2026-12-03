@@ -1,4 +1,4 @@
-"""Catalog search: tracks from Deezer / Last.fm, marked owned or not."""
+"""Catalog search: tracks from Deezer / iTunes, marked owned or not."""
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query
@@ -30,7 +30,7 @@ async def catalog_search(
     download of it is already queued or running.
 
     Returns {tracks, source, error?, ai_tracks?, ai_available}. `source` says
-    which catalog answered ("deezer", or "lastfm" as the fallback); `error` is
+    which catalog answered ("deezer", or "itunes" as the fallback); `error` is
     set only when both were unavailable. `ai_tracks` holds songs Claude thinks
     q describes ("the song from the Drive soundtrack"), each with a `reason`:
     fetched when ai=true, or on its own when the catalog finds nothing for a

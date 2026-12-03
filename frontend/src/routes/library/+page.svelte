@@ -196,7 +196,7 @@
 	let similarSource = $state(null);
 	let similarTracks = $state([]);
 	let similarLoading = $state(false);
-	let similarTab = $state('lastfm');
+	let similarTab = $state('listeners');
 	let similarDownloading = $state(new Set());
 
 	// Remix discovery modal
@@ -636,11 +636,11 @@
 		openOverlay('similar');
 		similarTracks = [];
 		similarLoading = true;
-		similarTab = 'lastfm';
+		similarTab = 'listeners';
 		similarDownloading = new Set();
-		await loadSimilarLastfm();
+		await loadSimilarListeners();
 	}
-	async function loadSimilarLastfm() {
+	async function loadSimilarListeners() {
 		if (!similarSource?.artist) { similarTracks = []; similarLoading = false; return; }
 		similarLoading = true;
 		try {
@@ -673,7 +673,7 @@
 
 	async function switchSimilarTab(t) {
 		similarTab = t;
-		if (t === 'lastfm') await loadSimilarLastfm(); else await loadSimilarVibe();
+		if (t === 'listeners') await loadSimilarListeners(); else await loadSimilarVibe();
 	}
 	async function downloadSimilar(t) {
 		const key = `${t.artist}::${t.name}`.toLowerCase();
@@ -1542,9 +1542,9 @@
 			<p class="text-sm text-[var(--text-secondary)] mb-3">{similarSource.title} - {similarSource.artist}</p>
 		{/if}
 		<div class="flex gap-1 mb-4">
-			<button onclick={() => switchSimilarTab('lastfm')} aria-pressed={similarTab === 'lastfm'}
+			<button onclick={() => switchSimilarTab('listeners')} aria-pressed={similarTab === 'listeners'}
 				class="px-3 py-1 rounded-md text-xs font-medium transition-colors
-					{similarTab === 'lastfm' ? 'bg-[var(--color-accent)] text-[var(--on-fill)]' : 'bg-[var(--surface-container-high)] text-[var(--text-secondary)] hover:text-white'}">
+					{similarTab === 'listeners' ? 'bg-[var(--color-accent)] text-[var(--on-fill)]' : 'bg-[var(--surface-container-high)] text-[var(--text-secondary)] hover:text-white'}">
 				Similar listeners
 			</button>
 			<button onclick={() => switchSimilarTab('vibe')} aria-pressed={similarTab === 'vibe'}

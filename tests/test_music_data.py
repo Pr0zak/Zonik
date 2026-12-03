@@ -1,5 +1,5 @@
 """music_data facade and the source clients, with every HTTP call answered by an
-httpx.MockTransport (no network): Last.fm-compatible shapes, fallbacks, dedupe,
+httpx.MockTransport (no network): result shapes, fallbacks, dedupe,
 cache expiry, Deezer's error-in-200, and ListenBrainz rate-limit headers."""
 import asyncio
 import json
@@ -122,13 +122,13 @@ def test_user_agent_names_only_the_software():
 
 # --- shapes -------------------------------------------------------------------------------
 
-LASTFM_CHART_KEYS = {"name", "artist", "playcount", "listeners", "url"}
-LASTFM_SIMILAR_TRACK_KEYS = {"name", "artist", "match"}
-LASTFM_SIMILAR_ARTIST_KEYS = {"name", "match", "url"}
-LASTFM_TOP_TRACK_KEYS = {"name", "artist", "playcount", "listeners"}
-LASTFM_SEARCH_KEYS = {"name", "artist", "listeners", "url"}
-LASTFM_TRACK_INFO_KEYS = {"name", "artist", "album", "duration_ms", "listeners", "playcount", "tags", "url", "mbid"}
-LASTFM_ARTIST_INFO_KEYS = {"name", "mbid", "url", "listeners", "playcount", "tags", "bio", "similar", "image"}
+CHART_KEYS = {"name", "artist", "playcount", "listeners", "url"}
+SIMILAR_TRACK_KEYS = {"name", "artist", "match"}
+SIMILAR_ARTIST_KEYS = {"name", "match", "url"}
+TOP_TRACK_KEYS = {"name", "artist", "playcount", "listeners"}
+SEARCH_KEYS = {"name", "artist", "listeners", "url"}
+TRACK_INFO_KEYS = {"name", "artist", "album", "duration_ms", "listeners", "playcount", "tags", "url", "mbid"}
+ARTIST_INFO_KEYS = {"name", "mbid", "url", "listeners", "playcount", "tags", "bio", "similar", "image"}
 
 
 def test_chart_merges_deezer_and_apple_and_dedupes(env):
@@ -151,7 +151,7 @@ def test_chart_merges_deezer_and_apple_and_dedupes(env):
         ("Ella Langley", "Choosin' Texas"),
     ]
     for t in out:
-        assert LASTFM_CHART_KEYS <= t.keys()
+        assert CHART_KEYS <= t.keys()
     assert out[1]["listeners"] == 990000 and out[1]["sources"] == ["deezer", "apple"]
     assert out[0]["sources"] == ["deezer", "apple"] and out[0]["image"] == "https://img/1.jpg"
     assert out[2]["listeners"] == 0 and out[2]["sources"] == ["apple"]
@@ -183,7 +183,7 @@ def test_similar_tracks_from_listenbrainz(env):
     out = run(music_data.similar_tracks("Coldplay", "Yellow", limit=10))
     assert [(t["artist"], t["name"], t["match"]) for t in out] == [
         ("Oasis", "Wonderwall", 1.0), ("Radiohead", "Creep", 0.5)]
-    assert all(LASTFM_SIMILAR_TRACK_KEYS <= t.keys() for t in out)
+    assert all(SIMILAR_TRACK_KEYS <= t.keys() for t in out)
     sim = [c for c in r.calls if c.url.path == "/similar-recordings/json"][0]
     assert sim.url.params["recording_mbids"] == YELLOW  # the canonical (most-listened) one
     assert sim.url.params["algorithm"] == env.settings.music_data.lb_similar_recordings_algorithm
@@ -250,7 +250,7 @@ def test_similar_artists_merges_listenbrainz_and_deezer(env):
     names = [a["name"] for a in out]
     assert names[0] == "Portishead" and out[0]["match"] == 1.0
     assert set(names) == {"Portishead", "Radiohead", "Tricky"}
-    assert all(LASTFM_SIMILAR_ARTIST_KEYS <= a.keys() and 0 <= a["match"] <= 1 for a in out)
+    assert all(SIMILAR_ARTIST_KEYS <= a.keys() and 0 <= a["match"] <= 1 for a in out)
     assert out[0]["sources"] == ["listenbrainz", "deezer"] and out[0]["mbid"] == "p"
     assert out[0]["url"] == "https://dz/2"
 
@@ -275,7 +275,7 @@ def test_artist_top_tracks_deezer_then_listenbrainz(env):
     ]})
     out = run(music_data.artist_top_tracks("Massive Attack", limit=5))
     assert [t["name"] for t in out] == ["Teardrop", "Angel"]  # remaster deduped
-    assert all(LASTFM_TOP_TRACK_KEYS <= t.keys() for t in out)
+    assert all(TOP_TRACK_KEYS <= t.keys() for t in out)
     assert out[0]["listeners"] == 839576
 
 
@@ -302,7 +302,7 @@ def test_search_tracks_with_itunes_dedupes(env):
     out = run(music_data.search_tracks("teardrop remix", limit=10, include_itunes=True))
     assert [(t["name"], t["source"]) for t in out] == [
         ("Teardrop (Mazaruni Dub One)", "deezer"), ("Teardrop (Mad Professor Mazaruni Vocal Mix)", "itunes")]
-    assert all(LASTFM_SEARCH_KEYS <= t.keys() for t in out)
+    assert all(SEARCH_KEYS <= t.keys() for t in out)
     # Without include_itunes and with Deezer answering, iTunes is not asked.
     run(music_data.search_tracks("another query", limit=10))
     assert r.count("itunes.apple.com/search") == 1
@@ -352,7 +352,7 @@ def test_track_info_combines_sources(env):
     r.add(f"musicbrainz.org/ws/2/recording/{YELLOW}", {"id": YELLOW, "title": "Yellow", "genres": [
         {"name": "britpop", "count": 2}, {"name": "alternative rock", "count": 5}]})
     info = run(music_data.track_info("Coldplay", "Yellow"))
-    assert LASTFM_TRACK_INFO_KEYS <= info.keys()
+    assert TRACK_INFO_KEYS <= info.keys()
     assert info["duration_ms"] == 266000 and info["album"] == "Parachutes"
     assert info["mbid"] == YELLOW and info["listeners"] == 237049 and info["playcount"] == 3061528
     assert info["tags"] == ["alternative rock", "britpop"]
@@ -375,7 +375,7 @@ def test_artist_info_shape(env):
     r.add("api.deezer.com/search/artist", {"data": [
         {"id": 612, "name": "Massive Attack", "picture_xl": "https://img/ma.jpg", "nb_fan": 1200000}]})
     info = run(music_data.artist_info("Massive Attack"))
-    assert LASTFM_ARTIST_INFO_KEYS <= info.keys()
+    assert ARTIST_INFO_KEYS <= info.keys()
     assert info["mbid"] == MASSIVE and info["tags"] == ["trip hop"] and info["bio"] is None
     assert info["image_url"] == "https://img/ma.jpg" and info["listeners"] == 1200000
     assert info["wikidata_url"].endswith("Q357418")
@@ -491,3 +491,31 @@ def test_submit_listens(env):
     assert len(seen) == 2
     with pytest.raises(ValueError):
         run(lb.submit_listens([listen, listen], token="t"))
+
+
+# --- ListenBrainz user stats (taste profile) ------------------------------------------------
+
+def test_lb_user_stats(env):
+    env.router.add("api.listenbrainz.org/1/stats/user/alice/artists", {"payload": {"artists": [
+        {"artist_name": "Coldplay", "artist_mbid": COLDPLAY, "listen_count": 120},
+        {"artist_name": "Massive Attack", "artist_mbids": [MASSIVE], "listen_count": 30},
+        {"artist_name": "", "listen_count": 5}]}})
+    env.router.add("api.listenbrainz.org/1/stats/user/alice/recordings", {"payload": {"recordings": [
+        {"track_name": "Yellow", "artist_name": "Coldplay", "recording_mbid": YELLOW, "listen_count": 40}]}})
+    artists = run(lb.user_top_artists("alice", count=10))
+    assert artists == [{"name": "Coldplay", "playcount": 120, "mbid": COLDPLAY},
+                       {"name": "Massive Attack", "playcount": 30, "mbid": MASSIVE}]
+    recs = run(lb.user_top_recordings("alice"))
+    assert recs == [{"name": "Yellow", "artist": "Coldplay", "playcount": 40, "recording_mbid": YELLOW}]
+    req = [r for r in env.router.calls if r.url.path.endswith("/artists")][0]
+    assert req.url.params["range"] == "half_yearly" and req.url.params["count"] == "10"
+
+
+def test_lb_user_stats_not_computed_yet(env, caplog):
+    env.router.add("api.listenbrainz.org/1/stats/user/bob/artists", httpx.Response(204))
+    env.router.add("api.listenbrainz.org/1/stats/user/bob/recordings", httpx.Response(204))
+    with caplog.at_level(logging.WARNING):
+        assert run(lb.user_top_artists("bob")) == []
+        assert run(lb.user_top_recordings("bob")) == []
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert run(lb.user_top_artists("")) == []

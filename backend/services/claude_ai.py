@@ -37,7 +37,7 @@ def build_prompt(profile: dict, candidates: list[dict]) -> str:
             "track": c["track"],
             "score": c.get("score", 0),
             "source": c.get("source", ""),
-            "listeners": c.get("lastfm_listeners", 0),
+            "listeners": c.get("listeners", 0),
         })
 
     return f"""You are a music recommendation expert. Analyze this user's taste profile and re-rank the candidate tracks.

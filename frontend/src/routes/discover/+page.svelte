@@ -722,7 +722,7 @@
 		startPollingJob(jobId, name, {
 			onComplete: async () => {
 				addToast(`${jobTypeLabel(name)} finished`, 'success');
-				if (name === 'lastfm_top_tracks') scanTopTracks();
+				if (name === 'top_charts') scanTopTracks();
 				else if (name === 'discover_similar') scanSimilarTracks();
 				else if (name === 'discover_artists') scanSimilarArtists();
 				else if (name === 'recommendation_refresh') loadRecommendations();
@@ -876,7 +876,7 @@
 			const res = await fetch('/api/schedule');
 			const tasks = res.ok ? await res.json() : [];
 			for (const t of tasks) schedTasks[t.task_name] = t;
-			if (schedTasks.lastfm_top_tracks?.count) topLimit = schedTasks.lastfm_top_tracks.count;
+			if (schedTasks.top_charts?.count) topLimit = schedTasks.top_charts.count;
 			if (schedTasks.discover_similar?.count) similarLimit = schedTasks.discover_similar.count;
 		} catch {}
 		// The tab effect loads whatever the URL's tab shows (For you by default).
@@ -983,7 +983,7 @@
 <div class="disc max-w-6xl">
 	<PageHeader title="Discover" />
 
-	<ScheduleLink tasks={['recommendation_refresh', 'lastfm_top_tracks', 'discover_similar', 'discover_artists', 'remix_discovery']} anchor="discover" class="mb-4" />
+	<ScheduleLink tasks={['recommendation_refresh', 'top_charts', 'discover_similar', 'discover_artists', 'remix_discovery']} anchor="discover" class="mb-4" />
 
 	<!-- Where to look: three places, then the views of the open one. Plain buttons with
 	     aria-current (the view is in ?tab=, so Back steps back through them); arrow keys move along a row. -->

@@ -152,7 +152,6 @@ def test_every_api_route_is_behind_the_gate():
     ("PUT", "/api/tv/visualizer/config", "library.manage"),
     ("GET", "/api/map/graph", "library.read"),
     ("POST", "/api/map/soundscape/recompute", "library.manage"),
-    ("GET", "/api/discovery/lastfm/auth-url", "settings.manage"),
     ("GET", "/api/live/now-playing", "library.read"),
 ])
 def test_policy_spot_checks(method, path, perm):

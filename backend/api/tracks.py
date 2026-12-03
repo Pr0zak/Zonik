@@ -270,7 +270,7 @@ async def update_track(track_id: str, req: TrackUpdateRequest, db: AsyncSession 
 @router.post("/{track_id}/play")
 async def record_play(track_id: str, request: Request, db: AsyncSession = Depends(get_db)):
     """Record the caller's play of a track (their stats, history and the library totals),
-    then scrobble to Last.fm and (owner's plays only) ListenBrainz. play_count in the reply
+    then scrobble to ListenBrainz (owner's plays only). play_count in the reply
     is the caller's."""
     result = await db.execute(
         select(Track).options(selectinload(Track.artist), selectinload(Track.album))
@@ -284,17 +284,6 @@ async def record_play(track_id: str, request: Request, db: AsyncSession = Depend
     await user_data.record_play(db, uid, track, source="web")
     await db.commit()
     mine = await db.get(UserTrackStats, (uid, track.id)) if uid else None
-
-    # Forward scrobble to Last.fm in background
-    try:
-        from backend.services.scrobbler import forward_scrobble
-        await forward_scrobble(
-            artist=track.artist.name if track.artist else "Unknown",
-            track=track.title,
-            album="",
-        )
-    except Exception as e:
-        log.debug("Last.fm scrobble failed: %s", e)
 
     # ListenBrainz: background task, so a slow LB never delays the reply.
     try:

@@ -148,10 +148,9 @@ export function formatCountdown(iso) {
 const JOB_TYPE_LABELS = {
 	library_scan: 'Library Scan',
 	enrichment: 'Metadata Enrichment',
-	lastfm_top_tracks: 'Top Charts Sync',
+	top_charts: 'Top Charts Sync',
 	discover_similar: 'Similar Track Discovery',
 	discover_artists: 'Similar Artist Discovery',
-	lastfm_sync: 'Last.fm Love Sync',
 	playlist_weekly_top: 'Weekly Top Playlist',
 	playlist_weekly_discover: 'Weekly Discovery Mix',
 	playlist_favorites: 'Favorites Playlist',

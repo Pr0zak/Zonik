@@ -57,12 +57,9 @@ url = ""                                 # Lidarr API URL (e.g. http://lidarr.ex
 api_key = ""                             # Lidarr API key
 root_folder = "/music"                   # Lidarr root folder
 
-[lastfm]
-api_key = ""               # Last.fm read API key
-write_api_key = ""         # Last.fm write API key (for scrobbling / loved-track sync)
-write_api_secret = ""      # Last.fm write API secret
-session_key = ""           # Filled in by the Last.fm authorisation flow
-username = ""              # Filled in by the Last.fm authorisation flow
+[listenbrainz]
+token = ""                 # ListenBrainz user token: artist+title lookups, higher limits, and the owner's plays are submitted as listens
+username = ""              # The owner's ListenBrainz name: their listening stats feed the taste profile
 
 [spotify]
 client_id = ""             # Spotify app credentials, used for playlist import
@@ -109,7 +106,7 @@ ai_playlist_curator = true    # Playlist curation
 # Recommendation scoring weights
 w_artist_affinity = 0.25
 w_genre_match = 0.20
-w_lastfm_similar = 0.20
+w_similar = 0.20
 w_audio_match = 0.15
 w_clap_similarity = 0.10
 w_popularity = 0.05
@@ -124,13 +121,13 @@ w_novelty = 0.05
 
 ## Web UI Settings
 
-Most service settings can be edited at **Settings** in the web UI (sections: Library & Storage, Soulseek, Last.fm, Lidarr, Spotify, Apple Music, Subsonic, AI Assistant). Saving writes the values back to `zonik.toml`.
+Most service settings can be edited at **Settings** in the web UI (sections: Library & Storage, Soulseek, ListenBrainz, Lidarr, Spotify, Apple Music, Subsonic, AI Assistant). Saving writes the values back to `zonik.toml`.
 
 Notes:
 
 - Saving rewrites the whole file, so comments in `zonik.toml` are not preserved.
 - Secret fields (passwords, API keys, tokens) are only overwritten when a new value is entered; leaving them blank keeps the existing value.
-- **Test Connection** is available for Soulseek, Last.fm, Lidarr, Subsonic and Claude.
+- **Test Connection** is available for Soulseek, ListenBrainz, Lidarr, Subsonic and Claude.
 - Settings not exposed in the UI (`[server]`, `[database]`, `[redis]`, `[analysis]`, `[streaming]`, the scoring weights, `model_pricing`, `track_ai_usage`, `claude_fast_model`) are edited in the file directly.
 
 ## File Naming Scheme
@@ -187,12 +184,11 @@ The UI no longer offers slskd mode, and saving from Settings always writes `use_
 
 ## Getting API Keys
 
-### Last.fm
+### ListenBrainz
 
-1. Go to https://www.last.fm/api/account/create
-2. Create an application
-3. Copy the API Key and Shared Secret into `write_api_key` / `write_api_secret` (and the key into `api_key` for read access)
-4. In **Settings > Last.fm**, start the authorisation. Last.fm redirects back to `/api/discovery/lastfm/callback`, which stores `session_key` and `username` in `zonik.toml`
+1. Create a free account at https://listenbrainz.org
+2. Copy the user token from listenbrainz.org, Settings, User token
+3. Enter the token and your ListenBrainz name at **Settings > ListenBrainz**
 
 ### Lidarr
 
@@ -214,11 +210,10 @@ Configure via the web UI at `/schedule`. Tasks are stored in the database and ar
 | Task | Description | Default schedule |
 |------|-------------|-----------------|
 | library_scan | Scan music directory for new/changed/removed files | 24h at 03:00 |
-| enrichment | Fill missing metadata from MusicBrainz, Deezer and Last.fm | 24h at 03:30 |
-| lastfm_top_tracks | Check the Last.fm global chart against the library | 24h at 04:00, 50 |
+| enrichment | Fill missing metadata from MusicBrainz, Deezer and iTunes | 24h at 03:30 |
+| top_charts | Check the Deezer and Apple Music charts against the library | 24h at 04:00, 50 |
 | discover_similar | Find tracks similar to favorites | 48h at 04:30, 10 |
 | discover_artists | Find artists similar to those in the library | 48h at 05:00, 10 |
-| lastfm_sync | Push starred tracks to Last.fm as loved | 24h at 02:00 |
 | playlist_weekly_top | Generate Weekly Top Tracks playlist | 7d, Mon 06:00, 50 |
 | playlist_weekly_discover | Generate Weekly Discovery Mix | 7d, Mon 06:30, 30 |
 | playlist_favorites | Rebuild Favorites playlist | 24h at 01:00 |

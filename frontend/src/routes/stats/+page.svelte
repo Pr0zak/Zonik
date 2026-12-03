@@ -182,7 +182,7 @@
 	let bandwidthChart = null;
 
 	// ---- Chart theme: the design tokens, read from the CSS, and Barlow ----------
-	// One colour per meaning: plays are Last.fm/listening orange, jobs the scheduler
+	// One colour per meaning: plays are listening orange, jobs the scheduler
 	// violet, Soulseek its blue, states good / warn / crit. Read once, on first build.
 	let C = null;
 	let chartDefaults = null;

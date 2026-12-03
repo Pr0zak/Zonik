@@ -2,7 +2,7 @@
 	import ErrorState from '../../components/ui/ErrorState.svelte';
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import { Clock, Music, AudioWaveform, Compass, ListMusic, Radio, Trash2, CalendarClock } from 'lucide-svelte';
+	import { Clock, Music, AudioWaveform, Compass, ListMusic, Trash2, CalendarClock } from 'lucide-svelte';
 	import PageHeader from '../../components/ui/PageHeader.svelte';
 	import Section from '../../components/ui/Section.svelte';
 	import Skeleton from '../../components/ui/Skeleton.svelte';
@@ -22,21 +22,19 @@
 			tasks: ['library_scan', 'enrichment', 'upgrade_scan', 'lyrics_fetch'] },
 		{ id: 'analysis', label: 'Analysis', icon: AudioWaveform, href: '/analysis', source: 'an', from: 'From the analyzer',
 			tasks: ['audio_analysis', 'vibe_embeddings'] },
-		{ id: 'discover', label: 'Discover', icon: Compass, href: '/discover', source: 'fm', from: 'From Last.fm and discovery',
-			tasks: ['recommendation_refresh', 'lastfm_top_tracks', 'discover_similar', 'discover_artists', 'remix_discovery'] },
+		{ id: 'discover', label: 'Discover', icon: Compass, href: '/discover', source: 'fm', from: 'From discovery',
+			tasks: ['recommendation_refresh', 'top_charts', 'discover_similar', 'discover_artists', 'remix_discovery'] },
 		{ id: 'playlists', label: 'Playlists', icon: ListMusic, href: '/playlists', source: 'sched', from: 'From the scheduler',
 			tasks: ['playlist_weekly_top', 'playlist_weekly_discover', 'playlist_favorites', 'playlist_unfavorites'] },
-		{ id: 'lastfm', label: 'Last.fm', link: 'Open Last.fm settings', icon: Radio, href: '/settings#lastfm', source: 'fm', from: 'From Last.fm',
-			tasks: ['lastfm_sync'] },
 		{ id: 'housekeeping', label: 'Housekeeping', link: 'Open logs', icon: Trash2, href: '/logs', source: 'sched', from: 'From the scheduler',
 			tasks: ['download_cleanup', 'job_cleanup'] },
 	];
 
 	// Tasks with a "download what's missing" switch, and what the count field means per task.
-	const AUTO_DOWNLOAD = new Set(['upgrade_scan', 'recommendation_refresh', 'lastfm_top_tracks', 'discover_similar', 'remix_discovery']);
+	const AUTO_DOWNLOAD = new Set(['upgrade_scan', 'recommendation_refresh', 'top_charts', 'discover_similar', 'remix_discovery']);
 	const COUNT_LABEL = {
 		lyrics_fetch: 'Tracks per run', audio_analysis: 'Tracks per run', vibe_embeddings: 'Tracks per run',
-		lastfm_top_tracks: 'Chart size', upgrade_scan: 'Tracks per run',
+		top_charts: 'Chart size', upgrade_scan: 'Tracks per run',
 		discover_similar: 'Tracks per run', discover_artists: 'Artists per run', remix_discovery: 'Tracks per run',
 		playlist_weekly_top: 'Playlist length', playlist_weekly_discover: 'Playlist length',
 	};

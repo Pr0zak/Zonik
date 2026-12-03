@@ -229,15 +229,11 @@ export const api = {
 	// Schedule
 	getSchedule: () => request('/schedule'),
 
-	// Last.fm Auth
-	getLastfmAuthUrl: () => request('/discovery/lastfm/auth-url'),
-	lastfmCallback: (token) => request(`/discovery/lastfm/callback?token=${encodeURIComponent(token)}`),
-
 	// AI Usage
 	getAIUsage: () => request('/config/ai-usage'),
 	getAIUsageDashboard: (days = 30) => request(`/ai-usage/dashboard?days=${days}`),
 
-	// Discovery Search (Last.fm)
+	// Discovery Search (Deezer / iTunes catalog)
 	discoverySearch: (q, limit = 5, signal) => request(buildUrl('/discovery/search', { q, limit }), { signal }),
 
 	// P2P Search (Soulseek)

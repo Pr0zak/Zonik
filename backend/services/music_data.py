@@ -1,17 +1,14 @@
-"""Music data facade: the Last.fm read API's replacements, in Last.fm's shapes.
+"""Music data facade: charts, similarity, search and track/artist details.
 
-Since 2026-12-01 Last.fm refuses every read without a Pro key. Each function here
-answers one of the Last.fm reads Zonik used, built from public services
-(backend/services/sources): ListenBrainz + MusicBrainz for similarity, MBIDs, tags and
-listen counts; Deezer for charts, popularity rank, search and track details; Apple
-for a second chart and iTunes search for remixes. The returned dicts carry the keys
-the matching backend/services/lastfm.py function returned (name, artist, match,
-listeners, playcount, url, ...) plus extra keys (source, mbid, image, ...), so a caller
-can switch by changing the import.
+Built from public services (backend/services/sources): ListenBrainz + MusicBrainz for
+similarity, MBIDs, tags and listen counts; Deezer for charts, popularity rank, search
+and track details; Apple for a second chart and iTunes search for remixes. The returned
+dicts share one shape (name, artist, match, listeners, playcount, url, ...) plus extra
+keys (source, mbid, image, ...).
 
 Popularity numbers: `listeners` is Deezer's `rank` (0..~1,000,000) when the item came
 from Deezer, and ListenBrainz's distinct-user count when it came from ListenBrainz
-(about 10-50x smaller than Last.fm's numbers, same ordering). `source` says which.
+(far smaller numbers). `source` says which.
 
 Every function returns [] / None on failure; the source modules log one warning per
 failed request.
@@ -112,9 +109,7 @@ def _from_deezer(t: dict, **extra) -> dict:
 # --- charts -------------------------------------------------------------------------------
 
 async def chart_tracks(limit: int = 50, page: int = 1, enrich_ranks: bool = False) -> list[dict]:
-    """Replaces chart.getTopTracks (lastfm.get_top_tracks).
-
-    Sources: Deezer chart (server IP's country) + Apple Music most-played for each
+    """Sources: Deezer chart (server IP's country) + Apple Music most-played for each
     music_data.chart_countries, merged and deduped by normalized artist+title. Order: best
     position in any feed, ties to the entry found in more feeds. Popularity (`listeners`,
     `rank`) is Deezer's rank; Apple-only entries have 0 unless enrich_ranks=True, which
@@ -169,9 +164,7 @@ async def chart_tracks(limit: int = 50, page: int = 1, enrich_ranks: bool = Fals
 # --- similarity ---------------------------------------------------------------------------
 
 async def similar_tracks(artist: str, title: str, limit: int = 20) -> list[dict]:
-    """Replaces track.getSimilar (lastfm.get_similar_tracks).
-
-    Source: ListenBrainz labs similar-recordings on the canonical recording MBID
+    """Source: ListenBrainz labs similar-recordings on the canonical recording MBID
     (see canonical_recording); `match` = score / best score (0..1].
     Fallback (unknown track or no LB result): Deezer artist radio minus the seed track,
     `match` falling from 0.5 to ~0 by position (radio is unscored and artist-level).
@@ -197,9 +190,7 @@ async def similar_tracks(artist: str, title: str, limit: int = 20) -> list[dict]
 
 
 async def similar_artists(artist: str, limit: int = 20) -> list[dict]:
-    """Replaces artist.getSimilar (lastfm.get_similar_artists).
-
-    Sources, merged: ListenBrainz labs similar-artists (scored, up to 100, needs the
+    """Sources, merged: ListenBrainz labs similar-artists (scored, up to 100, needs the
     MusicBrainz artist MBID) and Deezer related artists (20, unscored, tight). LB score is
     normalized to 0..1 by the best score; Deezer position i of n scores 1 - 0.5*i/n. An
     artist in both gets max + 0.25*min. Final `match` is rescaled so the best is 1.0.
@@ -244,9 +235,7 @@ async def similar_artists(artist: str, limit: int = 20) -> list[dict]:
 # --- artist / search / genre --------------------------------------------------------------
 
 async def artist_top_tracks(artist: str, limit: int = 20) -> list[dict]:
-    """Replaces artist.getTopTracks (lastfm.get_artist_top_tracks).
-
-    Source: Deezer artist top (listeners = Deezer rank), deduped by title.
+    """Source: Deezer artist top (listeners = Deezer rank), deduped by title.
     Fallback: ListenBrainz top recordings for the artist's MBID (playcount = LB listens,
     listeners = LB users).
     Shape: [{name, artist, playcount, listeners, mbid, source, ...}].
@@ -264,9 +253,7 @@ async def artist_top_tracks(artist: str, limit: int = 20) -> list[dict]:
 
 
 async def search_tracks(query: str, limit: int = 30, include_itunes: bool = False) -> list[dict]:
-    """Replaces track.search (lastfm.search_tracks).
-
-    Source: Deezer plain search (fuzzy, popularity-ranked; listeners = Deezer rank).
+    """Source: Deezer plain search (fuzzy, popularity-ranked; listeners = Deezer rank).
     include_itunes=True (remix/version discovery) appends iTunes Search results not
     already found (listeners 0), so up to `limit` from each source. Fallback: iTunes alone
     when Deezer fails or finds nothing.
@@ -324,9 +311,7 @@ async def genre_tracks(tag: str, limit: int = 20) -> list[dict]:
 # --- info ---------------------------------------------------------------------------------
 
 async def track_info(artist: str, title: str, light: bool = False) -> dict | None:
-    """Replaces track.getInfo (lastfm.get_track_info).
-
-    Sources: Deezer track (duration, album, image, ISRC, rank) + the canonical
+    """Sources: Deezer track (duration, album, image, ISRC, rank) + the canonical
     ListenBrainz/MusicBrainz recording (mbid, LB listen/user counts) + MusicBrainz genres/tags
     for the recording, falling back to the artist's when the recording has none.
     light=True: Deezer only (one search + one track call), for duration/album lookups;
@@ -375,9 +360,7 @@ async def track_info(artist: str, title: str, light: bool = False) -> dict | Non
 
 
 async def artist_info(artist: str) -> dict | None:
-    """Replaces artist.getInfo (lastfm.get_artist_info).
-
-    Sources: MusicBrainz (mbid, genres/tags, Wikidata/Wikipedia links) + Deezer (picture,
+    """Sources: MusicBrainz (mbid, genres/tags, Wikidata/Wikipedia links) + Deezer (picture,
     fan count as `listeners`). `bio` is None for now (a Wikipedia summary via the Wikidata
     link is the planned source). None when neither source knows the artist.
     Shape: {name, mbid, url, listeners, playcount, tags, bio, similar, image, image_url,

@@ -1,4 +1,4 @@
-"""Discovery features on the music_data layer (Last.fm reads need Pro since 2026-12-01):
+"""Discovery features on the music_data layer:
 remix discovery, catalog fallback, recommender sourcing and tags, the scheduler's chart /
 similar / remix tasks and the discovery routes. music_data is mocked; no network."""
 import json
@@ -115,14 +115,13 @@ async def test_candidate_tags_capped_cached_and_artist_fallback(monkeypatch, cle
 
 
 def test_explanations_are_source_neutral():
-    base = {"artist_affinity": 0.0, "genre_match": 0.0, "lastfm_similar": 0.9, "popularity": 0.0,
+    base = {"artist_affinity": 0.0, "genre_match": 0.0, "similar": 0.9, "popularity": 0.0,
             "novelty": 0.0}
     lb = rec._generate_explanation({"source": "similar_track", "source_detail": "Similar to X — Y",
                                     "match_source": "listenbrainz"}, base)
     assert lb == "Similar to X — Y. played by similar listeners on ListenBrainz"
     dz = rec._generate_explanation({"source": "x", "match_source": "deezer"}, base)
-    assert "Deezer" in dz and "Last.fm" not in dz
-    assert "Last.fm" not in rec._generate_explanation({"source": "trending"}, base)
+    assert "Deezer" in dz
 
 
 # --- recommender sourcing and the keep-existing guard ----------------------------------------
@@ -166,11 +165,11 @@ async def test_source_candidates_all_strategies(db_ready, monkeypatch):
         cands = await rec.source_candidates(db, profile)
     by = {c["track"]: c for c in cands}
     assert set(by) == {"Sim", "Hit", "G", "Top"}
-    assert by["Sim"]["source"] == "similar_track" and by["Sim"]["lastfm_match"] == 0.8
+    assert by["Sim"]["source"] == "similar_track" and by["Sim"]["match"] == 0.8
     assert by["Sim"]["match_source"] == "listenbrainz"
-    assert by["Hit"]["source"] == "similar_artist" and by["Hit"]["lastfm_listeners"] == 700_000
+    assert by["Hit"]["source"] == "similar_artist" and by["Hit"]["listeners"] == 700_000
     assert by["G"]["source"] == "tag" and by["G"]["source_detail"] == "Top indie track"
-    assert by["Top"]["source"] == "trending" and "Last.fm" not in by["Top"]["source_detail"]
+    assert by["Top"]["source"] == "trending"
 
 
 @pytest.mark.asyncio
@@ -209,15 +208,11 @@ async def test_refresh_empty_without_existing_says_why(db_ready, monkeypatch):
 
 # --- scheduler -------------------------------------------------------------------------------
 
-def test_no_scheduled_task_skipped_for_lastfm():
-    assert not scheduler._LASTFM_READ_TASKS
-
-
 @pytest.mark.asyncio
 async def test_top_charts_task_fails_loudly_when_no_chart(monkeypatch):
     monkeypatch.setattr(music_data, "chart_tracks", _async([]))
     with pytest.raises(Exception, match="No chart data"):
-        await scheduler._run_lastfm_top_tracks(None, SimpleNamespace(), count=10)
+        await scheduler._run_top_charts(None, SimpleNamespace(), count=10)
 
 
 @pytest.mark.asyncio
@@ -227,7 +222,7 @@ async def test_top_charts_task_uses_chart(db_ready, monkeypatch):
         [{"name": "Top", "artist": "T", "listeners": 5}, {"name": "Two", "artist": "U", "listeners": 1}]))
     job = SimpleNamespace()
     async with async_session() as db:
-        await scheduler._run_lastfm_top_tracks(db, job, count=2)
+        await scheduler._run_top_charts(db, job, count=2)
     assert json.loads(job.result)["missing"] == 2
     assert [m["track"] for m in json.loads(job.tracks)] == ["Top", "Two"]
 

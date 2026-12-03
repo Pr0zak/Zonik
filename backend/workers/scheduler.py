@@ -28,7 +28,7 @@ log = logging.getLogger(__name__)
 
 # Friendly labels for task names (used in WebSocket broadcasts)
 _TASK_LABELS = {
-    "lastfm_top_tracks": "Top Charts Scan",
+    "top_charts": "Top Charts Scan",
     "discover_similar": "Similar Tracks Scan",
     "discover_artists": "Similar Artists Scan",
     "library_scan": "Library Scan",
@@ -44,14 +44,13 @@ _TASK_LABELS = {
 }
 
 
-# Scheduled tasks whose only data source is Last.fm reads; run_task skips them while Last.fm
-# refuses reads. Empty since the chart, similarity and remix tasks moved to
-# backend/services/music_data (Deezer, Apple, iTunes, ListenBrainz, MusicBrainz).
-_LASTFM_READ_TASKS: set[str] = set()
-
-
 async def run_task(task_name: str, db: AsyncSession, job_id: str | None = None):
-    """Execute a scheduled task by name."""
+    """Execute a scheduled task by name. Names outside the current task list (a row left by
+    an older version, see RETIRED_TASKS) are skipped quietly, without a job."""
+    from backend.api.schedule import KNOWN_TASKS
+    if task_name not in KNOWN_TASKS:
+        log.debug(f"Scheduled task {task_name} is not a known task; skipped")
+        return
     # Load task config for count
     task_row = (await db.execute(
         select(ScheduleTask).where(ScheduleTask.task_name == task_name)
@@ -76,16 +75,7 @@ async def run_task(task_name: str, db: AsyncSession, job_id: str | None = None):
     await broadcast_job_update({"id": job_id, "type": task_name, "status": "running", "progress": 0, "total": 1, "description": desc})
 
     try:
-        # Tasks that only work with Last.fm data are skipped, with the reason in the job result,
-        # while Last.fm refuses reads (error 33 "Pro Required" since 2026-12-01).
-        skip_reason = None
-        if task_name in _LASTFM_READ_TASKS:
-            from backend.services.lastfm import read_block_reason
-            skip_reason = await read_block_reason()
-        if skip_reason:
-            log.info(f"Scheduled task {task_name} skipped: {skip_reason}")
-            job.result = json.dumps({"skipped": True, "reason": skip_reason})
-        elif task_name == "library_scan":
+        if task_name == "library_scan":
             from backend.services.scanner import scan_library
             result = await scan_library(db)
             job.result = json.dumps(result)
@@ -99,17 +89,14 @@ async def run_task(task_name: str, db: AsyncSession, job_id: str | None = None):
             result = await enrich_batch(db, tracks)
             job.result = json.dumps(result)
 
-        elif task_name == "lastfm_top_tracks":
-            await _run_lastfm_top_tracks(db, job, count=count or 50)
+        elif task_name == "top_charts":
+            await _run_top_charts(db, job, count=count or 50)
 
         elif task_name == "discover_similar":
             await _run_discover_similar(db, job, count=count or 10)
 
-        elif task_name == "lastfm_sync":
-            await _run_lastfm_loved_sync(db, job)
-
         elif task_name == "playlist_weekly_top":
-            await _run_auto_playlist(db, "Weekly Top Tracks", "lastfm_top", count=count or 50)
+            await _run_auto_playlist(db, "Weekly Top Tracks", "top_charts", count=count or 50)
 
         elif task_name == "playlist_weekly_discover":
             await _run_auto_playlist(db, "Weekly Discover", "discover", count=count or 30)
@@ -280,7 +267,7 @@ async def run_task(task_name: str, db: AsyncSession, job_id: str | None = None):
         # after their last commit, the rollback below then discards it, and the auto-download
         # stage at the end of this function re-reads it from the database and finds NULL. That
         # silently disabled auto-download for every task that hands work over this way —
-        # lastfm_top_tracks, discover_similar, upgrade_scan and remix_discovery — while each
+        # top_charts, discover_similar, upgrade_scan and remix_discovery — while each
         # one went on reporting "completed" with a healthy-looking tracks_found in its result.
         # `total` and `progress` are captured for the same reason: they were being dropped, so
         # every scheduled job displayed 0/0 in the UI regardless of what it actually did.
@@ -325,7 +312,7 @@ async def run_task(task_name: str, db: AsyncSession, job_id: str | None = None):
         if (
             final_status == "completed"
             and task_config.get("auto_download")
-            and task_name in ("lastfm_top_tracks", "discover_similar", "upgrade_scan", "remix_discovery")
+            and task_name in ("top_charts", "discover_similar", "upgrade_scan", "remix_discovery")
         ):
             try:
                 tracks_json = json.loads(final_result or "{}").get("tracks") if final_result else None
@@ -623,7 +610,7 @@ async def _auto_download_missing(missing: list[dict], source: str, batch_id: str
         return []
 
     # Map scheduler source to download source label
-    dl_source = {"lastfm_top_tracks": "discovery", "discover_similar": "similar", "remix_discovery": "remix", "recommendation_refresh": "recommendation", "upgrade_scan": "upgrade"}.get(source, "discovery")
+    dl_source = {"top_charts": "discovery", "discover_similar": "similar", "remix_discovery": "remix", "recommendation_refresh": "recommendation", "upgrade_scan": "upgrade"}.get(source, "discovery")
 
     if source != "upgrade_scan":
         # Two entries that normalise to the same attempt key would race on the
@@ -642,7 +629,7 @@ async def _auto_download_missing(missing: list[dict], source: str, batch_id: str
     outcomes: list[dict] = []
     outstanding: list[dict] = []  # submitted, job not settled: {artist, track, job_id, upgrade_id, error}
     skipped_backoff = 0
-    sem = asyncio.Semaphore(4)  # concurrent submissions (backoff check, Last.fm, web call)
+    sem = asyncio.Semaphore(4)  # concurrent submissions (backoff check, web call)
     # (not "batch": the submit loop below uses that name for its slice of the queue)
     run_batch = ({"id": batch_id, "label": _TASK_LABELS.get(source, source), "kind": "scheduled"}
                  if batch_id else None)
@@ -783,9 +770,9 @@ async def _prepare_upgrade(upgrade_id: str, job_id: str) -> tuple[bool, str | No
     return True, target_track_id
 
 
-async def _run_lastfm_top_tracks(db: AsyncSession, job: Job, count: int = 50):
+async def _run_top_charts(db: AsyncSession, job: Job, count: int = 50):
     """Pull the top chart (music_data.chart_tracks: Deezer + Apple Music), find missing
-    tracks, store list for download. The task keeps its historical `lastfm_top_tracks` name."""
+    tracks, store list for download."""
     from backend.services import music_data
     chart = await music_data.chart_tracks(limit=count)
     if not chart:
@@ -810,8 +797,8 @@ async def _run_lastfm_top_tracks(db: AsyncSession, job: Job, count: int = 50):
         cands = [{
             "artist": m["artist"], "track": m["track"], "source": "trending",
             "source_detail": "Trending in the charts",
-            "lastfm_listeners": listeners.get((m["artist"], m["track"]), 0),
-            "lastfm_match": 0.0,
+            "listeners": listeners.get((m["artist"], m["track"]), 0),
+            "match": 0.0,
         } for m in missing]
         # Chart entries carry no tags, so without this genre_match is 0 for all of them and
         # nothing can clear the bar. Capped and cached inside _fetch_candidate_tags (the
@@ -851,13 +838,13 @@ async def _load_stored_taste_profile(db: AsyncSession) -> dict | None:
 
 
 async def _chart_min_score(db: AsyncSession) -> float:
-    """Chart-specific bar: `chart_min_score` in the lastfm_top_tracks task config, else
+    """Chart-specific bar: `chart_min_score` in the top_charts task config, else
     AssistantConfig.chart_min_score. (Not the recommendation threshold: chart entries have
     no similarity score, so their ceiling is much lower.)"""
     from backend.config import get_settings
     default = get_settings().assistant.chart_min_score
     row = (await db.execute(
-        select(ScheduleTask.config).where(ScheduleTask.task_name == "lastfm_top_tracks")
+        select(ScheduleTask.config).where(ScheduleTask.task_name == "top_charts")
     )).scalar_one_or_none()
     try:
         return float((json.loads(row) if row else {}).get("chart_min_score", default))
@@ -944,7 +931,7 @@ async def _run_auto_playlist(db: AsyncSession, name: str, source: str, count: in
 
     # Get track IDs based on source
     track_ids = []
-    if source == "lastfm_top":  # historical name: the chart now comes from Deezer + Apple Music
+    if source == "top_charts":  # the Deezer + Apple Music chart
         from backend.services.music_data import chart_tracks
         chart = await chart_tracks(limit=count)
         if not chart:
@@ -1039,44 +1026,6 @@ async def _run_unfavorites_playlist(db: AsyncSession):
     for i, tid in enumerate(unfav_tracks):
         db.add(PlaylistTrack(id=str(uuid.uuid4()), playlist_id=playlist.id, track_id=tid, position=i))
     await db.commit()
-
-
-async def _run_lastfm_loved_sync(db: AsyncSession, job: Job):
-    """Sync Zonik favorites → Last.fm loved tracks."""
-    from backend.config import get_settings
-    from backend.services.scrobbler import sync_loved_tracks
-
-    settings = get_settings()
-    session_key = settings.lastfm.session_key
-    if not session_key:
-        job.total = 1
-        job.progress = 1
-        job.result = json.dumps({"error": "No Last.fm session key. Authenticate via Settings > Last.fm."})
-        raise Exception("No Last.fm session key. Authenticate via Settings > Last.fm.")
-
-    username = settings.lastfm.username
-
-    async def on_progress(current, total):
-        # Use separate session to avoid concurrent ops on the main db session
-        if current % 10 == 0 or current == total:
-            async with async_session() as progress_db:
-                from sqlalchemy import update as _update
-                await progress_db.execute(
-                    _update(Job).where(Job.id == job.id).values(
-                        progress=current, total=total,
-                    )
-                )
-                await progress_db.commit()
-        await broadcast_job_update({
-            "id": job.id, "type": "lastfm_sync", "status": "running",
-            "progress": current, "total": total,
-            "description": "Last.fm Favorites Sync",
-        })
-
-    result = await sync_loved_tracks(session_key, username=username, on_progress=on_progress)
-    job.total = result["total"]
-    job.progress = result["synced"] + result["skipped"]
-    job.result = json.dumps(result)
 
 
 async def _run_upgrade_scan(db: AsyncSession, job: Job, count: int = 50, config: dict | None = None):

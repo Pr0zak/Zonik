@@ -580,7 +580,7 @@ async def test_tick_deadline_cuts_a_second_batch_short(db_ready, monkeypatch):
     first = await scheduler._auto_download_missing([{"artist": "A", "track": "One"}], "discover_similar")
     assert time.monotonic() - started < 5  # stopped by the tick, not the 45-min batch deadline
     assert [o["ok"] for o in first] == [None]
-    second = await scheduler._auto_download_missing([{"artist": "A", "track": "Two"}], "lastfm_top_tracks")
+    second = await scheduler._auto_download_missing([{"artist": "A", "track": "Two"}], "top_charts")
     assert second == [] and submitted == ["One"]  # no new batch after the tick deadline
 
 

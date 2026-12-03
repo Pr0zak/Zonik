@@ -68,23 +68,16 @@ url = ""
 api_key = ""
 root_folder = "/music"
 
-# Last.fm reads (charts, similar tracks, track info) need a Pro subscription since
-# 2026-12-01 and now come from [listenbrainz], Deezer and MusicBrainz instead. Last.fm is
-# still used for scrobbling and favorites sync (Settings > Last.fm > Link Last.fm).
-[lastfm]
-api_key = ""
-write_api_key = ""
-write_api_secret = ""
-
 # ListenBrainz: similar tracks and artists, popularity, genre picks. A free user token
 # (listenbrainz.org > Settings > User token) is optional for most reads, but artist+title
 # lookups need one and the limits are higher with it. With a token set, the owner's plays
-# (web player and Subsonic clients) are also submitted to that account as listens.
+# (web player and Subsonic clients) are also submitted to that account as listens, and
+# with `username` set, that account's listening stats feed the taste profile.
 [listenbrainz]
 token = ""
 username = ""
 
-# Knobs for the music data layer that replaced Last.fm reads (all optional).
+# Knobs for the music data layer (all optional).
 [music_data]
 # Apple Music most-played feeds merged into the chart (ISO country codes). Deezer's chart
 # follows the server's IP country and has no setting.
@@ -131,12 +124,12 @@ claude_model = "claude-sonnet-5-5"
 # Record one ai_usage row per Claude API call (powers the AI usage dashboard)
 track_ai_usage = true
 
-# Recommendation score weights (artist_affinity, genre_match, lastfm_similar, popularity,
+# Recommendation score weights (artist_affinity, genre_match, similar, popularity,
 # novelty, and clap_similarity when a candidate has one) are renormalised to sum to 1 over
 # the terms present. w_audio_match is accepted but ignored (it was a constant).
 # w_artist_affinity = 0.25
 # w_genre_match = 0.20
-# w_lastfm_similar = 0.20
+# w_similar = 0.20
 # w_clap_similarity = 0.10
 # w_popularity = 0.05
 # w_novelty = 0.05
@@ -148,9 +141,9 @@ track_ai_usage = true
 # clap_preview_limit = 100
 #
 # Auto-download gating lives in the schedule task config: "min_score" on the
-# recommendation_refresh task (default 0.5). The Last.fm global chart (lastfm_top_tracks) is
+# recommendation_refresh task (default 0.5). The chart (top_charts task: Deezer + Apple Music) is
 # filtered by the taste profile with its own bar, since chart entries have no similarity score:
-# chart_min_score = 0.3   # or "chart_min_score" in the lastfm_top_tracks task config
+# chart_min_score = 0.3   # or "chart_min_score" in the top_charts task config
 
 # Optional: override the built-in pricing snapshot in
 # backend/services/ai/pricing.py. model-id -> [input, output] USD per 1M tokens.

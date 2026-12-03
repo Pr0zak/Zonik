@@ -71,7 +71,8 @@ async def run_scheduled_tasks(ctx: dict):
     async with async_session() as db:
         # A task added in a new version (and on by default) is scheduled without anyone
         # having to open the Schedule page first, which is where the list was filled in.
-        from backend.api.schedule import DEFAULT_TASKS
+        from backend.api.schedule import DEFAULT_TASKS, reconcile_task_names
+        await reconcile_task_names(db)
         existing = set((await db.execute(select(ScheduleTask.task_name))).scalars().all())
         if existing:
             missing = [d for d in DEFAULT_TASKS if d["task_name"] not in existing]

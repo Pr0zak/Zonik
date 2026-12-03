@@ -40,7 +40,7 @@ the Subsonic endpoint (`http://<host>:3000/rest`) and the default login
 > fresh `create-ct.sh` install if you want BPM/key/mood analysis and the Music
 > Map.
 
-Service connections (Soulseek, Lidarr, Last.fm, Spotify, AI assistant) are
+Service connections (Soulseek, Lidarr, ListenBrainz, Spotify, AI assistant) are
 configured in the web UI under **Settings** after install. The native Soulseek
 client connects directly — no slskd container needed.
 

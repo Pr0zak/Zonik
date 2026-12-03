@@ -46,7 +46,6 @@ _RAW_RULES: list[tuple[frozenset | None, str, str]] = [
     (_ANY, r"/api/ai-usage(/.*)?", "settings.manage"),
     (_ANY, r"/api/download/blacklist(/.*)?", "downloads.admin"),
     (_ANY, r"/api/library/(scan|cleanup(/.*)?|duplicates(/.*)?)", "library.manage"),
-    (_ANY, r"/api/discovery/lastfm/.*", "settings.manage"),  # connects the Last.fm account
     (_ANY, r"/api/map/soundscape/recompute", "library.manage"),
     # Config: user-safe reads first, everything else (third-party API keys, restart,
     # upgrade, backups, Soulseek settings) is admin.

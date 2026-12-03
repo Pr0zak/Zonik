@@ -5,7 +5,7 @@ import tomllib
 from pathlib import Path
 from functools import lru_cache
 
-from pydantic import BaseModel
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 _log = logging.getLogger(__name__)
 
@@ -96,24 +96,17 @@ class LidarrConfig(BaseModel):
     root_folder: str = "/music"
 
 
-class LastfmConfig(BaseModel):
-    api_key: str = ""
-    write_api_key: str = ""
-    write_api_secret: str = ""
-    session_key: str = ""
-    username: str = ""
-
-
 class ListenBrainzConfig(BaseModel):
     # A free ListenBrainz user token (listenbrainz.org/settings). Optional for most reads, but
     # /1/metadata/lookup (artist + title -> recording MBID) and some other endpoints answer 401
-    # without one, and limits are higher with it. Also used to submit listens.
+    # without one, and limits are higher with it. Also used to submit the owner's listens.
     token: str = ""
+    # The owner's ListenBrainz user name: their listening stats feed the taste profile.
     username: str = ""
 
 
 class MusicDataConfig(BaseModel):
-    """Knobs for the Last.fm replacement layer (backend/services/music_data.py)."""
+    """Knobs for the music data layer (backend/services/music_data.py)."""
     # Apple Music most-played feeds merged into the chart (ISO country codes). Deezer's chart
     # follows the server's IP country and has no setting.
     chart_countries: list[str] = ["US"]
@@ -194,7 +187,8 @@ class AssistantConfig(BaseModel):
     max_suggestions_per_call: int = 20
     w_artist_affinity: float = 0.25
     w_genre_match: float = 0.20
-    w_lastfm_similar: float = 0.20
+    # Similarity from ListenBrainz / Deezer. Older configs call it w_lastfm_similar.
+    w_similar: float = Field(0.20, validation_alias=AliasChoices("w_similar", "w_lastfm_similar"))
     # w_audio_match is ignored (kept so old configs still load): it was a constant 0.5.
     # w_clap_similarity weighs the CLAP similarity of a candidate's 30 s iTunes preview to the
     # taste centroid. The weights of the terms present for a candidate are renormalised to sum
@@ -203,8 +197,8 @@ class AssistantConfig(BaseModel):
     w_clap_similarity: float = 0.10
     w_popularity: float = 0.05
     w_novelty: float = 0.05
-    # Bar for Last.fm global-chart entries (lastfm_top_tracks). Chart entries have no
-    # Last.fm similarity score, so the usual 0.5 recommendation threshold is unreachable.
+    # Bar for chart entries (the top_charts task). Chart entries have no similarity score,
+    # so the usual 0.5 recommendation threshold is unreachable.
     # Overridable per task with "chart_min_score" in the task config.
     chart_min_score: float = 0.3
     # Download each top candidate's iTunes preview (<= 3 MB) during the recommendation refresh,
@@ -235,6 +229,10 @@ class AssistantConfig(BaseModel):
 
 
 class Settings(BaseModel):
+    # Unknown sections are ignored, so a zonik.toml written by an older version still loads
+    # (e.g. the [lastfm] section, removed on 2026-12-03).
+    model_config = ConfigDict(extra="ignore")
+
     server: ServerConfig = ServerConfig()
     auth: AuthConfig = AuthConfig()
     library: LibraryConfig = LibraryConfig()
@@ -242,7 +240,6 @@ class Settings(BaseModel):
     redis: RedisConfig = RedisConfig()
     soulseek: SoulseekConfig = SoulseekConfig()
     lidarr: LidarrConfig = LidarrConfig()
-    lastfm: LastfmConfig = LastfmConfig()
     listenbrainz: ListenBrainzConfig = ListenBrainzConfig()
     music_data: MusicDataConfig = MusicDataConfig()
     analysis: AnalysisConfig = AnalysisConfig()

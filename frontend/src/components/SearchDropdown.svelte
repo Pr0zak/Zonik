@@ -10,10 +10,10 @@
 	let { query = '', onclose = () => {}, onnavigate = () => {} } = $props();
 
 	let libraryResults = $state([]);
-	let lastfmResults = $state([]);
+	let catalogResults = $state([]);
 	let p2pResults = $state([]);
 	let libraryLoading = $state(false);
-	let lastfmLoading = $state(false);
+	let catalogLoading = $state(false);
 	let p2pLoading = $state(false);
 	let downloadingKeys = $state(new Set());
 	let selectedIndex = $state(-1);
@@ -32,28 +32,28 @@
 	// Flat list of all results for keyboard nav
 	let allResults = $derived([
 		...libraryResults.map(t => ({ type: 'library', data: t })),
-		...lastfmResults.map(t => ({ type: 'lastfm', data: t })),
+		...catalogResults.map(t => ({ type: 'catalog', data: t })),
 		...p2pResults.map(t => ({ type: 'p2p', data: t })),
 	]);
 
 	// Deduplicate: hide Deezer results that are already in library results
-	let filteredLastfm = $derived(() => {
+	let filteredCatalog = $derived(() => {
 		const libraryKeys = new Set(libraryResults.map(t =>
 			`${(t.artist || '').toLowerCase()}|${(t.title || '').toLowerCase()}`
 		));
-		return lastfmResults.filter(t => {
+		return catalogResults.filter(t => {
 			const key = `${(t.artist || '').toLowerCase()}|${(t.name || '').toLowerCase()}`;
 			return !libraryKeys.has(key);
 		});
 	});
 
-	let anyLoading = $derived(libraryLoading || lastfmLoading || p2pLoading);
-	let hasResults = $derived(libraryResults.length > 0 || filteredLastfm().length > 0 || p2pResults.length > 0);
+	let anyLoading = $derived(libraryLoading || catalogLoading || p2pLoading);
+	let hasResults = $derived(libraryResults.length > 0 || filteredCatalog().length > 0 || p2pResults.length > 0);
 
-	// Re-derive flat results with deduped lastfm
+	// Re-derive flat results with deduped catalog
 	let flatResults = $derived([
 		...libraryResults.map(t => ({ type: 'library', data: t })),
-		...filteredLastfm().map(t => ({ type: 'lastfm', data: t })),
+		...filteredCatalog().map(t => ({ type: 'catalog', data: t })),
 		...p2pResults.map(t => ({ type: 'p2p', data: t })),
 	]);
 
@@ -61,7 +61,7 @@
 		const q = query.trim();
 		if (!q) {
 			libraryResults = [];
-			lastfmResults = [];
+			catalogResults = [];
 			p2pResults = [];
 			selectedIndex = -1;
 			return;
@@ -101,20 +101,20 @@
 
 		// Lane 2: catalog search on Deezer (1-3s)
 		if (q.length >= 3) {
-			lastfmLoading = true;
+			catalogLoading = true;
 			(async () => {
 				try {
 					const data = await api.discoverySearch(q, 5, ac.signal);
-					if (!ac.signal.aborted) lastfmResults = (data.tracks || []).slice(0, 5);
+					if (!ac.signal.aborted) catalogResults = (data.tracks || []).slice(0, 5);
 				} catch (e) {
-					if (e.name !== 'AbortError' && !ac.signal.aborted) lastfmResults = [];
+					if (e.name !== 'AbortError' && !ac.signal.aborted) catalogResults = [];
 				} finally {
-					if (!ac.signal.aborted) lastfmLoading = false;
+					if (!ac.signal.aborted) catalogLoading = false;
 				}
 			})();
 		} else {
-			lastfmResults = [];
-			lastfmLoading = false;
+			catalogResults = [];
+			catalogLoading = false;
 		}
 
 		// Lane 3: P2P (10-25s) — only if query looks like "Artist - Track"
@@ -149,8 +149,8 @@
 		return name.length > 40 ? name.slice(0, 37) + '...' : name;
 	}
 
-	async function downloadLastfm(track) {
-		const key = `lastfm:${track.artist}:${track.name}`;
+	async function downloadCatalog(track) {
+		const key = `catalog:${track.artist}:${track.name}`;
 		if (downloadingKeys.has(key)) return;
 		downloadingKeys = new Set([...downloadingKeys, key]);
 		try {
@@ -224,7 +224,7 @@
 			if (selectedIndex >= 0 && selectedIndex < total) {
 				const item = flatResults[selectedIndex];
 				if (item.type === 'library') handlePlay(item.data);
-				else if (item.type === 'lastfm') downloadLastfm(item.data);
+				else if (item.type === 'catalog') downloadCatalog(item.data);
 				else if (item.type === 'p2p') downloadP2P(item.data);
 			} else {
 				goToDownloads();
@@ -265,20 +265,20 @@
 	{/if}
 
 	<!-- Catalog (Deezer) section -->
-	{#if lastfmLoading && !filteredLastfm().length}
+	{#if catalogLoading && !filteredCatalog().length}
 		<div class="px-3 py-1.5 text-xs text-[var(--color-discovery)] ">Deezer</div>
 		<div class="px-3 py-2 space-y-2">
 			<Skeleton class="h-4 w-3/4" />
 			<Skeleton class="h-4 w-1/2" />
 		</div>
-	{:else if filteredLastfm().length}
+	{:else if filteredCatalog().length}
 		<div class="px-3 py-1.5 text-xs text-[var(--color-discovery)]  flex items-center justify-between">
 			<span>Deezer</span>
-			<span class="text-[var(--text-disabled)]">{filteredLastfm().length}</span>
+			<span class="text-[var(--text-disabled)]">{filteredCatalog().length}</span>
 		</div>
-		{#each filteredLastfm() as track, i}
+		{#each filteredCatalog() as track, i}
 			{@const flatIdx = libraryResults.length + i}
-			{@const key = `lastfm:${track.artist}:${track.name}`}
+			{@const key = `catalog:${track.artist}:${track.name}`}
 			<div class="w-full flex items-center gap-3 px-3 py-2 hover:bg-[var(--surface-container-high)] transition-colors {selectedIndex === flatIdx ? 'bg-[var(--surface-container-high)]' : ''}">
 				<div class="flex-1 min-w-0">
 					<p class="text-sm text-[var(--text-primary)] truncate">{track.name}</p>
@@ -292,7 +292,7 @@
 				{:else if downloadingKeys.has(key)}
 					<Loader2 class="w-3.5 h-3.5 text-[var(--color-downloads)] animate-spin flex-shrink-0" />
 				{:else}
-					<button onclick={() => downloadLastfm(track)}
+					<button onclick={() => downloadCatalog(track)}
 						class="p-1 rounded hover:bg-[var(--surface-container)] text-[var(--text-disabled)] hover:text-[var(--color-downloads)] transition-colors flex-shrink-0"
 						title="Download" aria-label="Download">
 						<Download class="w-3.5 h-3.5" />
@@ -315,7 +315,7 @@
 			<span class="text-[var(--text-disabled)]">{p2pResults.length}</span>
 		</div>
 		{#each p2pResults as result, i}
-			{@const flatIdx = libraryResults.length + filteredLastfm().length + i}
+			{@const flatIdx = libraryResults.length + filteredCatalog().length + i}
 			{@const key = `p2p:${result.username}:${result.filename}`}
 			<div class="w-full flex items-center gap-2 px-3 py-2 hover:bg-[var(--surface-container-high)] transition-colors {selectedIndex === flatIdx ? 'bg-[var(--surface-container-high)]' : ''}">
 				<div class="flex-1 min-w-0">

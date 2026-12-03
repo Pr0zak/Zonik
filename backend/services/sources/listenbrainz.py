@@ -235,6 +235,40 @@ async def sitewide_top_recordings(range_: str = "week", count: int = 50) -> list
             for r in rows if r.get("track_name")]
 
 
+async def user_top_artists(username: str, range: str = "half_yearly", count: int = 50) -> list[dict]:
+    """A user's most-listened artists from ListenBrainz stats. [{name, playcount, mbid}].
+    204 (stats not computed yet) or any failure gives []."""
+    if not username:
+        return []
+    data = await _get(f"{API}/stats/user/{username}/artists", {"range": range, "count": count},
+                      ttl=6 * 3600)
+    rows = (((data or {}).get("payload") or {}).get("artists")) or []
+    out = []
+    for r in rows:
+        name = r.get("artist_name") or ""
+        if not name:
+            continue
+        mbids = r.get("artist_mbids") or []
+        out.append({"name": name, "playcount": int(r.get("listen_count") or 0),
+                    "mbid": r.get("artist_mbid") or (mbids[0] if mbids else "")})
+    return out
+
+
+async def user_top_recordings(username: str, range: str = "half_yearly", count: int = 100) -> list[dict]:
+    """A user's most-listened recordings from ListenBrainz stats.
+    [{name, artist, playcount, recording_mbid}]. 204 (stats not computed yet) or any failure
+    gives []."""
+    if not username:
+        return []
+    data = await _get(f"{API}/stats/user/{username}/recordings", {"range": range, "count": count},
+                      ttl=6 * 3600)
+    rows = (((data or {}).get("payload") or {}).get("recordings")) or []
+    return [{"name": r.get("track_name", ""), "artist": r.get("artist_name", ""),
+             "playcount": int(r.get("listen_count") or 0),
+             "recording_mbid": r.get("recording_mbid") or ""}
+            for r in rows if r.get("track_name")]
+
+
 def make_listen(artist: str, title: str, *, album: str = "", listened_at: int | None = None,
                 duration_ms: int = 0, recording_mbid: str = "", client: str = "Zonik") -> dict:
     """One listen in the submit-listens payload shape (omit listened_at for playing_now)."""

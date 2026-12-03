@@ -50,8 +50,8 @@ async def build_taste_profile(db: AsyncSession, user_id: str | None = None) -> d
     The genre histogram is library-wide for the owner (the library is their collection,
     unchanged from before multi-user); for anyone else it comes from the tracks they
     played or favorited, falling back to the library until there are enough of those.
-    The Last.fm history in zonik.toml is the owner's account, so only the owner's profile
-    blends it in."""
+    The ListenBrainz account in zonik.toml (listenbrainz.username) is the owner's, so only
+    the owner's profile blends its listening stats in."""
     user_id = await resolve_user_id(db, user_id)
     owner = await is_owner(db, user_id) or user_id is None
     uts = UserTrackStats
@@ -207,54 +207,40 @@ async def build_taste_profile(db: AsyncSession, user_id: str | None = None) -> d
                 if sims:
                     clap_similar_threshold = round(float(np.median(sims)), 3)
 
-    # Last.fm user history (if authenticated)
-    lastfm_top_artists = []
-    lastfm_top_tracks = []
+    # The owner's ListenBrainz listening stats (listenbrainz.username is the owner's account).
+    # Profiles stored before 2026-12-03 may still carry lastfm_top_* keys; nothing reads them.
+    lb_top_artists: list[dict] = []
+    lb_top_tracks: list[dict] = []
     settings = get_settings()
-    from backend.services.lastfm import read_block_reason
-    if owner and settings.lastfm.api_key and settings.lastfm.username and await read_block_reason():
-        # Last.fm refuses reads: reuse the history stored with the previous profile rather than
-        # overwriting it with nothing (it is not blended into top_artists a second time).
-        prev = await db.get(TasteProfile, user_id or "default")
-        if prev and prev.profile_data:
-            try:
-                prev_data = json.loads(prev.profile_data) if isinstance(prev.profile_data, str) else prev.profile_data
-                lastfm_top_artists = prev_data.get("lastfm_top_artists") or []
-                lastfm_top_tracks = prev_data.get("lastfm_top_tracks") or []
-            except (ValueError, TypeError, AttributeError):
-                pass
-    elif owner and settings.lastfm.api_key and settings.lastfm.username:
+    lb_user = settings.listenbrainz.username
+    if owner and lb_user:
         try:
-            from backend.services.lastfm import get_user_top_artists, get_user_top_tracks
-            lastfm_top_artists = await get_user_top_artists(settings.lastfm.username, period="6month", limit=50)
-            lastfm_top_tracks = await get_user_top_tracks(settings.lastfm.username, period="6month", limit=100)
-            log.info(f"Last.fm history: {len(lastfm_top_artists)} top artists, {len(lastfm_top_tracks)} top tracks")
+            from backend.services.sources import listenbrainz as lb
+            lb_top_artists = await lb.user_top_artists(lb_user, range="half_yearly", count=50)
+            lb_top_tracks = await lb.user_top_recordings(lb_user, range="half_yearly", count=100)
+            log.info(f"ListenBrainz history: {len(lb_top_artists)} top artists, {len(lb_top_tracks)} top tracks")
 
-            # Merge Last.fm top artists into local top_artists (blend play counts)
-            local_artist_names = {a["name"].lower() for a in top_artists}
-            for lfm_artist in lastfm_top_artists:
-                name_lower = lfm_artist["name"].lower()
-                found = False
+            # Blend ListenBrainz artist listen counts into the local top_artists
+            for lb_artist in lb_top_artists:
+                name_lower = lb_artist["name"].lower()
                 for local in top_artists:
                     if local["name"].lower() == name_lower:
-                        local["plays"] = local["plays"] + lfm_artist["playcount"]
-                        found = True
+                        local["plays"] = local["plays"] + lb_artist["playcount"]
                         break
-                if not found:
-                    top_artists.append({"name": lfm_artist["name"], "plays": lfm_artist["playcount"]})
-            # Re-sort by combined plays
+                else:
+                    top_artists.append({"name": lb_artist["name"], "plays": lb_artist["playcount"]})
             top_artists.sort(key=lambda a: a["plays"], reverse=True)
             top_artists = top_artists[:30]
         except Exception as e:
-            log.warning(f"Failed to fetch Last.fm history: {e}")
+            log.warning(f"Failed to fetch ListenBrainz history: {e}")
 
     profile_data = {
         "genre_distribution": genre_distribution,
         "top_artists": top_artists,
         "favorite_artists": all_fav_artists,
         "blacklisted_artists": blacklisted_artists,
-        "lastfm_top_artists": lastfm_top_artists[:20],
-        "lastfm_top_tracks": lastfm_top_tracks[:50],
+        "listenbrainz_top_artists": lb_top_artists[:20],
+        "listenbrainz_top_tracks": lb_top_tracks[:50],
         "audio": {
             "avg_bpm": round(avg_bpm, 1) if avg_bpm else None,
             "bpm_std": bpm_std,
@@ -442,9 +428,8 @@ async def source_candidates(db: AsyncSession, profile: dict, user_id: str | None
     backend/services/music_data (ListenBrainz, MusicBrainz, Deezer, Apple Music): their
     favorites and rejections steer it; library, blacklist and backoff are global.
 
-    Candidate keys keep their historical names: `lastfm_match` is the similarity (0..1) from
-    music_data (`match_source` says which service), `lastfm_listeners` is the popularity
-    number, Deezer's rank (0..~1,000,000) or ListenBrainz's user count (far smaller), which
+    `match` is the similarity (0..1) from music_data (`match_source` says which service),
+    `listeners` is the popularity number, Deezer's rank (0..~1,000,000) or ListenBrainz's user count (far smaller), which
     score_candidate divides by 1,000,000."""
     from backend.services import music_data
 
@@ -485,8 +470,8 @@ async def source_candidates(db: AsyncSession, profile: dict, user_id: str | None
             return
         if key in candidates:
             # Keep highest match score
-            if match > (candidates[key].get("lastfm_match") or 0):
-                candidates[key]["lastfm_match"] = match
+            if match > (candidates[key].get("match") or 0):
+                candidates[key]["match"] = match
                 candidates[key]["match_source"] = match_source
             return
         candidates[key] = {
@@ -494,8 +479,8 @@ async def source_candidates(db: AsyncSession, profile: dict, user_id: str | None
             "track": track,
             "source": source,
             "source_detail": source_detail,
-            "lastfm_listeners": listeners,
-            "lastfm_match": match,
+            "listeners": listeners,
+            "match": match,
             "match_source": match_source,
         }
 
@@ -579,7 +564,7 @@ SOURCING_EMPTY_MESSAGE = ("No candidates from the music data sources (ListenBrai
                           "Deezer, Apple Music): they did not answer or knew none of the seeds")
 
 
-def weighted_score(cfg, artist_affinity: float, genre_match: float, lastfm_similar: float,
+def weighted_score(cfg, artist_affinity: float, genre_match: float, similar: float,
                    popularity: float, novelty: float, clap_similarity: float | None = None) -> float:
     """Weighted sum of the signals present, with their weights renormalised to sum to 1.
 
@@ -587,9 +572,9 @@ def weighted_score(cfg, artist_affinity: float, genre_match: float, lastfm_simil
     when it is None (no preview, or CLAP unavailable) the term and its weight are left out
     entirely rather than counted as 0. audio_match never contributes (w_audio_match stays in
     the config for compatibility but is ignored). Negative similarities count as 0."""
-    weights = [cfg.w_artist_affinity, cfg.w_genre_match, cfg.w_lastfm_similar,
+    weights = [cfg.w_artist_affinity, cfg.w_genre_match, cfg.w_similar,
                cfg.w_popularity, cfg.w_novelty]
-    values = [artist_affinity, genre_match, lastfm_similar, popularity, novelty]
+    values = [artist_affinity, genre_match, similar, popularity, novelty]
     if clap_similarity is not None:
         weights.append(cfg.w_clap_similarity)
         values.append(min(1.0, max(0.0, clap_similarity)))
@@ -643,9 +628,9 @@ def score_candidate(candidate: dict, profile: dict, clap_centroid: bytes | None 
                 break
     breakdown["genre_match"] = round(genre_match, 3)
 
-    # Similarity score from music_data (ListenBrainz / Deezer); key name kept for the API and UI
-    lastfm_similar = candidate.get("lastfm_match") or 0.0
-    breakdown["lastfm_similar"] = round(lastfm_similar, 3)
+    # Similarity score from music_data (ListenBrainz / Deezer)
+    similar = candidate.get("match") or 0.0
+    breakdown["similar"] = round(similar, 3)
 
     # audio_match is NOT scored: it was a constant 0.5 (we have no audio for a candidate
     # before download). clap_similarity is not known yet either; refresh_recommendations
@@ -657,7 +642,7 @@ def score_candidate(candidate: dict, profile: dict, clap_centroid: bytes | None 
 
     # Popularity. Deezer's rank runs to ~1,000,000, so the scale fits Deezer items; ListenBrainz
     # user counts (genre picks, LB-only artist tops) are 10-50x smaller and score low here.
-    listeners = candidate.get("lastfm_listeners") or 0
+    listeners = candidate.get("listeners") or 0
     popularity = min(1.0, listeners / 1_000_000)
     breakdown["popularity"] = round(popularity, 3)
 
@@ -671,7 +656,7 @@ def score_candidate(candidate: dict, profile: dict, clap_centroid: bytes | None 
     breakdown["novelty"] = round(novelty, 3)
 
     # Weighted sum
-    score = weighted_score(cfg, artist_affinity, genre_match, lastfm_similar, popularity, novelty)
+    score = weighted_score(cfg, artist_affinity, genre_match, similar, popularity, novelty)
 
     return round(min(1.0, max(0.0, score)), 3), breakdown
 
@@ -706,7 +691,7 @@ def _generate_explanation(candidate: dict, breakdown: dict, clap_threshold: floa
     signal_labels = {
         "artist_affinity": "matches your favorite artists",
         "genre_match": "fits your preferred genres",
-        "lastfm_similar": _similar_label(candidate.get("match_source", "")),
+        "similar": _similar_label(candidate.get("match_source", "")),
         "novelty": "introduces a new artist",
         "popularity": "widely popular",
     }
@@ -770,7 +755,7 @@ def apply_clap_similarity(candidate: dict, similarity: float, cfg) -> None:
         return
     base = weighted_score(
         cfg,
-        bd.get("artist_affinity", 0.0), bd.get("genre_match", 0.0), bd.get("lastfm_similar", 0.0),
+        bd.get("artist_affinity", 0.0), bd.get("genre_match", 0.0), bd.get("similar", 0.0),
         bd.get("popularity", 0.0), bd.get("novelty", 0.0),
         clap_similarity=similarity,
     )
@@ -1243,7 +1228,7 @@ async def refresh_recommendations(
     # Step 2b: Fetch tags for top candidates (improves genre scoring). The best-matched
     # candidates go first; _fetch_candidate_tags caps the uncached lookups (MusicBrainz is
     # paced at 1/s) and caches the rest for the next refresh.
-    tag_order = sorted(candidates, key=lambda c: -(c.get("lastfm_match") or 0))
+    tag_order = sorted(candidates, key=lambda c: -(c.get("match") or 0))
     await _fetch_candidate_tags(tag_order[:200])
 
     if on_progress:
@@ -1320,8 +1305,8 @@ async def refresh_recommendations(
                         "source_detail": a.get("explanation", "AI suggestion"),
                         "score": a.get("score", 0.7),
                         "breakdown": {"claude_score": a.get("score", 0.7)},
-                        "lastfm_listeners": None,
-                        "lastfm_match": None,
+                        "listeners": None,
+                        "match": None,
                     })
 
                 # Re-sort after Claude adjustments
@@ -1409,8 +1394,8 @@ async def refresh_recommendations(
             explanation=_generate_explanation(
                 c, c["breakdown"], clap_threshold=(profile.get("audio") or {}).get("clap_similar_threshold"),
             ),
-            lastfm_listeners=c.get("lastfm_listeners"),
-            lastfm_match=c.get("lastfm_match"),
+            lastfm_listeners=c.get("listeners"),
+            lastfm_match=c.get("match"),
             image_url=c.get("image_url"),
             preview_url=c.get("preview_url"),
             created_at=now,

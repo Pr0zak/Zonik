@@ -135,7 +135,7 @@ async def test_musicbrainz_calls_use_the_shared_paced_client(monkeypatch):
 
 # --- artwork --------------------------------------------------------------------------
 
-async def test_cover_order_without_lastfm(monkeypatch):
+async def test_cover_order(monkeypatch):
     order = []
 
     def src(name, result=None):
@@ -148,7 +148,6 @@ async def test_cover_order_without_lastfm(monkeypatch):
     monkeypatch.setattr(artwork, "_itunes_cover", src("itunes", b"img"))
     assert await artwork.fetch_cover_art("A", "Album", "T") == b"img"
     assert order == ["deezer", "caa", "itunes"]
-    assert not hasattr(artwork, "_lastfm_cover")
 
     order.clear()
     monkeypatch.setattr(artwork, "_itunes_cover", src("itunes"))

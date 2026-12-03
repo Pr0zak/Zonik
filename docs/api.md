@@ -143,7 +143,7 @@ Also outside `/api`: `GET /app` redirects to the newest phone/TV APK attached to
 | `/api/tracks/{id}` | GET | Track details with analysis |
 | `/api/tracks/{id}` | PUT | Update track metadata `{title?, genre?, year?, track_number?}` (also writes file tags) |
 | `/api/tracks/{id}` | DELETE | Delete track and file |
-| `/api/tracks/{id}/play` | POST | Record a play (play count, last played, Last.fm scrobble) |
+| `/api/tracks/{id}/play` | POST | Record a play (play count, last played, ListenBrainz listen for the owner) |
 | `/api/tracks/{id}/rating?rating=` | PUT | Set 0-5 rating (0 removes it) |
 | `/api/tracks/{id}/waveform?bars=` | GET | Waveform amplitude data (`bars` 10-1000, default 200; cached) |
 | `/api/tracks/bulk-delete` | POST | Bulk delete `{track_ids: [...]}` |
@@ -160,7 +160,7 @@ Also outside `/api`: `GET /app` redirects to the newest phone/TV APK attached to
 |----------|--------|-------------|
 | `/api/search/ai` | POST | Natural-language library search `{query, limit?=50}` |
 | `/api/search/detect-nl` | POST | Check whether a query looks like natural language `{query}` |
-| `/api/search/catalog?q=&limit=&ai=` | GET | Catalog search (Deezer, Last.fm fallback); each result carries `in_library`/`track_id`, and `job_id` when a download is already queued or running. `ai=true` also asks Claude which songs `q` describes |
+| `/api/search/catalog?q=&limit=&ai=` | GET | Catalog search (Deezer, iTunes fallback); each result carries `in_library`/`track_id`, and `job_id` when a download is already queued or running. `ai=true` also asks Claude which songs `q` describes |
 
 ### Assistant
 
@@ -192,23 +192,21 @@ Also outside `/api`: `GET /app` redirects to the newest phone/TV APK attached to
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
-| `/api/discovery/top-tracks?limit=&page=` | GET | Last.fm chart with library status |
+| `/api/discovery/top-tracks?limit=&page=` | GET | Deezer and Apple Music chart with library status |
 | `/api/discovery/similar-tracks?limit=` | GET | Similar to favorites |
 | `/api/discovery/similar-artists?limit=` | GET | Similar artists |
-| `/api/discovery/search?q=&limit=` | GET | Last.fm track search with library status |
+| `/api/discovery/search?q=&limit=` | GET | Deezer track search with library status |
 | `/api/discovery/top-albums?artist=&limit=` | GET | Artist top albums |
-| `/api/discovery/track-info?artist=&track=` | GET | Last.fm track info |
-| `/api/discovery/artist-info?artist=` | GET | Last.fm artist info |
-| `/api/discovery/similar-by-track?artist=&track=&limit=` | GET | Similar tracks to a specific track via Last.fm (with library status) |
-| `/api/discovery/remixes?artist=&track=&limit=` | GET | Remixes, dubs and edits of one track via Last.fm |
+| `/api/discovery/track-info?artist=&track=` | GET | Track info from Deezer and MusicBrainz |
+| `/api/discovery/artist-info?artist=` | GET | Artist info from MusicBrainz and Deezer |
+| `/api/discovery/similar-by-track?artist=&track=&limit=` | GET | Similar tracks to a specific track via ListenBrainz (with library status) |
+| `/api/discovery/remixes?artist=&track=&limit=` | GET | Remixes, dubs and edits of one track via Deezer and iTunes |
 | `/api/discovery/remix-suggestions?source=&tracks_to_scan=&limit=` | GET | Find remixes across library tracks (source: popular/favorites/random) |
 | `/api/discovery/new-releases?country=` | GET | Recent album drops expanded into per-album top tracks. Sourced from Deezer, with Spotify merged in when credentials are configured. Cached 6h per country. Returns `{tracks, total, in_library, missing, fetched_at, cached}` |
-| `/api/discovery/weekly-radar?mode=` | GET | `mode=tailored` reads taste-driven pending recommendations; `mode=general` mixes new releases + Last.fm chart, with in-library tracks filtered out |
+| `/api/discovery/weekly-radar?mode=` | GET | `mode=tailored` reads taste-driven pending recommendations; `mode=general` mixes new releases + the Deezer and Apple Music chart, with in-library tracks filtered out |
 | `/api/discovery/artwork/batch` | POST | Batch artwork lookup via iTunes Search `{items: [...]}` (up to 100) |
 | `/api/discovery/playlists` | POST | Discover external playlists matching the library taste profile `{limit?=10}` |
 | `/api/discovery/playlists/ai-rank` | POST | AI-rank discovered playlists by taste compatibility |
-| `/api/discovery/lastfm/auth-url` | GET | Last.fm OAuth URL |
-| `/api/discovery/lastfm/callback?token=` | GET | Exchange token for session |
 
 **Library-match note:** every `/api/discovery/*` endpoint that flags `in_library` uses a permissive matcher: parenthetical title suffixes (`(Radio Edit)`, `(Remastered 2014)`), `feat./featuring/ft` artist sections, and comma-joined primary artists are all normalized before comparison.
 
@@ -301,15 +299,15 @@ All favorites endpoints take an optional `user_id` query param (default `admin`)
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
-| `/api/config/services` | GET | Service connection settings (Soulseek, Lidarr, Last.fm, Spotify, Apple Music, Claude/AI feature toggles, directories) |
+| `/api/config/services` | GET | Service connection settings (Soulseek, Lidarr, ListenBrainz, Spotify, Apple Music, Claude/AI feature toggles, directories) |
 | `/api/config/services` | PUT | Update those settings (written to `zonik.toml`) |
-| `/api/config/test/{service}` | POST | Test connectivity: `lastfm`, `soulseek`, `lidarr`, `claude` |
+| `/api/config/test/{service}` | POST | Test connectivity: `listenbrainz`, `soulseek`, `lidarr`, `claude` |
 | `/api/config/ai-usage` | GET | Current-session AI token usage |
 | `/api/config/version` | GET | Current version and git commit hash |
 | `/api/config/updates` | GET | Compare local HEAD with GitHub `main` (5-min cache) |
 | `/api/config/upgrade` | POST | Trigger upgrade via `upgrade.sh` (returns `{job_id}`) |
 | `/api/config/restart` | POST | Restart Zonik services |
-| `/api/config/health` | GET | System health check (database, Redis, Soulseek, Last.fm, Lidarr) |
+| `/api/config/health` | GET | System health check (database, Redis, Soulseek, ListenBrainz, Lidarr) |
 | `/api/config/backup` | POST | Create database backup |
 | `/api/config/backups` | GET | List available backups |
 | `/api/config/restore/{filename}` | POST | Restore from backup (requires a service restart) |
@@ -371,13 +369,12 @@ Available scheduled tasks:
 | Task Name | Description |
 |-----------|-------------|
 | `library_scan` | Scan the music directory for new, changed, or removed files |
-| `enrichment` | Fill missing genre, year and cover art from MusicBrainz, Deezer and Last.fm |
+| `enrichment` | Fill missing genre, year and cover art from MusicBrainz, Deezer and iTunes |
 | `audio_analysis` | Run Essentia audio analysis (BPM, key, energy, danceability) on unanalyzed tracks |
 | `vibe_embeddings` | Generate CLAP vibe embeddings for tracks without one, most recently played first |
-| `lastfm_top_tracks` | Pull Last.fm top chart and check which tracks are in the library |
-| `discover_similar` | Find tracks similar to favorites using Last.fm |
+| `top_charts` | Pull the Deezer and Apple Music charts and check which tracks are in the library |
+| `discover_similar` | Find tracks similar to favorites using ListenBrainz |
 | `discover_artists` | Discover new artists related to those in your library |
-| `lastfm_sync` | Push new starred tracks to Last.fm as loved tracks (incremental) |
 | `playlist_weekly_top` | Auto-generate playlist of chart tracks found in library |
 | `playlist_weekly_discover` | Auto-generate discovery playlist with random library mix |
 | `playlist_favorites` | Rebuild Favorites playlist from all starred tracks |

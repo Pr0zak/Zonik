@@ -1,7 +1,4 @@
-"""Multi-source cover art fetcher: Deezer > Cover Art Archive > iTunes.
-
-Last.fm's album.getInfo fallback was dropped on 2026-12-03 (Last.fm reads need a Pro key
-since 2026-12-01, and its images came from the same labels Deezer/iTunes already serve)."""
+"""Multi-source cover art fetcher: Deezer > Cover Art Archive > iTunes."""
 from __future__ import annotations
 
 import hashlib

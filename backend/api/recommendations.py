@@ -18,6 +18,15 @@ from backend.services.user_data import caller, caller_id
 router = APIRouter()
 
 
+def _breakdown(raw: str | None) -> dict:
+    """The stored score breakdown. Rows scored before 2026-12-03 call the similarity term
+    "lastfm_similar"; it is shown as "similar"."""
+    bd = json.loads(raw) if raw else {}
+    if "lastfm_similar" in bd and "similar" not in bd:
+        bd["similar"] = bd.pop("lastfm_similar")
+    return bd
+
+
 def _mine(user_id: str | None):
     """The caller's recommendations (multi-user P2). Rows without a user (only left where
     the migration found no owner) are shown to everyone."""
@@ -92,12 +101,12 @@ async def list_recommendations(
                 "source": r.source,
                 "source_detail": r.source_detail,
                 "score": r.score,
-                "score_breakdown": json.loads(r.score_breakdown) if r.score_breakdown else {},
+                "score_breakdown": _breakdown(r.score_breakdown),
                 "status": r.status,
                 "feedback": r.feedback,
                 "explanation": r.explanation,
-                "lastfm_listeners": r.lastfm_listeners,
-                "lastfm_match": r.lastfm_match,
+                "listeners": r.lastfm_listeners,
+                "match": r.lastfm_match,
                 "image_url": r.image_url,
                 "preview_url": r.preview_url,
                 "created_at": r.created_at.isoformat() if r.created_at else None,

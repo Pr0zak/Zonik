@@ -77,7 +77,7 @@
 	}
 	const RUN_TASKS = [
 		{ label: 'Music Discovery AI', hint: 'Score new music against your taste', run: () => startTask('/api/recommendations/refresh', 'Music Discovery AI', { limit: 100 }) },
-		{ label: 'Top Charts Sync', hint: "Last.fm top tracks you don't have yet", run: () => startTask('/api/schedule/lastfm_top_tracks/run', 'Top Charts Sync') },
+		{ label: 'Top Charts Sync', hint: "Chart tracks you don't have yet", run: () => startTask('/api/schedule/top_charts/run', 'Top Charts Sync') },
 		{ label: 'Audio Analysis', hint: 'Tempo, key and sound of new tracks', run: () => startTask('/api/schedule/audio_analysis/run', 'Audio Analysis') },
 	];
 	let runMenuEl = $state(null);

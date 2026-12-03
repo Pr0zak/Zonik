@@ -248,7 +248,7 @@
 						<span class="text-xs font-mono font-semibold text-emerald-400 bg-emerald-500/15 px-2 py-0.5 rounded-full">From online sources</span>
 					</div>
 					<p class="text-lg font-bold text-[var(--text-primary)]">Tags and artwork</p>
-					<p class="text-xs text-[var(--text-muted)] mt-1.5 leading-relaxed">Fill missing genres, release years, and album cover art from MusicBrainz and Last.fm.</p>
+					<p class="text-xs text-[var(--text-muted)] mt-1.5 leading-relaxed">Fill missing genres, release years, and album cover art from MusicBrainz, Deezer and iTunes.</p>
 				</div>
 				{#if enrichmentJob}
 					<div class="mt-4 p-2 rounded bg-[var(--bg-primary)]">
