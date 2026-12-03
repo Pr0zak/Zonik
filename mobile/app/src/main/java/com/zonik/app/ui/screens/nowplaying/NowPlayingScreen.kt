@@ -257,14 +257,17 @@ class NowPlayingViewModel @Inject constructor(
     private val _lyrics = MutableStateFlow<Lyrics?>(null)
     val lyrics: StateFlow<Lyrics?> = _lyrics.asStateFlow()
 
-    fun loadLyrics(trackId: String) {
+    /** [refresh] asks the server to look a miss up again now (the "Search again" button). */
+    fun loadLyrics(trackId: String, refresh: Boolean = false) {
+        if (refresh) lyricsCache.remove(trackId)
         lyricsCache[trackId]?.let { _lyrics.value = it; return }
         _lyrics.value = Lyrics(trackId, LyricsStatus.LOADING)
         viewModelScope.launch {
-            val r = libraryRepository.getTrackLyrics(trackId)
+            val r = libraryRepository.getTrackLyrics(trackId, refresh)
             val result = when {
                 r == null -> Lyrics(trackId, LyricsStatus.FAILED)
-                r.status == "ready" && r.lines.any { it.text.isNotBlank() } ->
+                // The server says "found" (older notes said "ready"; accept both).
+                (r.status == "found" || r.status == "ready") && r.lines.any { it.text.isNotBlank() } ->
                     Lyrics(trackId, LyricsStatus.READY, r.synced && r.lines.any { it.ms >= 0 }, r.lines.map { LyricLine(it.ms, it.text) })
                 r.status == "pending" -> Lyrics(trackId, LyricsStatus.FAILED)
                 else -> Lyrics(trackId, LyricsStatus.NONE)
@@ -548,6 +551,7 @@ fun NowPlayingScreen(
                     positionMs = positionMs,
                     accent = animatedAccent,
                     onSeek = { ms -> viewModel.seekTo(ms); positionMs = ms },
+                    onSearchAgain = { track?.id?.let { viewModel.loadLyrics(it, refresh = true) } },
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(1f)
@@ -1035,15 +1039,20 @@ private fun LyricsPanel(
     positionMs: Long,
     accent: Color,
     onSeek: (Long) -> Unit,
+    onSearchAgain: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         when (lyrics?.status) {
             null, LyricsStatus.LOADING -> CircularProgressIndicator(color = accent)
-            LyricsStatus.NONE -> Text("No lyrics found for this song", style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            LyricsStatus.FAILED -> Text("Couldn't load the lyrics", style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LyricsStatus.NONE, LyricsStatus.FAILED -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    if (lyrics.status == LyricsStatus.NONE) "No lyrics found for this song" else "Couldn't load the lyrics",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                TextButton(onClick = onSearchAgain) { Text("Search again", color = accent) }
+            }
             LyricsStatus.READY -> {
                 val lines = lyrics.lines
                 val current = if (lyrics.synced) lines.indexOfLast { it.ms in 0..positionMs } else -1

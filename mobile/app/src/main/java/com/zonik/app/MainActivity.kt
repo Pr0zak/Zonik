@@ -258,7 +258,8 @@ fun ZonikApp(
             val result = snackbarHost.showSnackbar(
                 message = event.label,
                 actionLabel = "Undo",
-                duration = SnackbarDuration.Long
+                // Short: it appeared on every tap into another list and sat over the controls.
+                duration = SnackbarDuration.Short
             )
             if (result == SnackbarResult.ActionPerformed) viewModel.undoQueueReplace()
         }
@@ -378,14 +379,23 @@ fun ZonikApp(
             com.zonik.app.voice.VoiceOverlay()
         }
 
-        // Above the dock on the main screens and above the controls on Now playing.
+        // Above the dock on the main screens; on Now playing it sits under the header instead of
+        // over the seek bar and controls. Dark, like the rest of the app.
+        val onNowPlaying = showNowPlaying && !isTvDevice
         SnackbarHost(
             hostState = snackbarHost,
             modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(start = 12.dp, end = 12.dp, bottom = 136.dp)
-        )
+                .align(if (onNowPlaying) Alignment.TopCenter else Alignment.BottomCenter)
+                .then(if (onNowPlaying) Modifier.statusBarsPadding().padding(top = 64.dp) else Modifier.navigationBarsPadding())
+                .padding(start = 12.dp, end = 12.dp, bottom = if (onNowPlaying) 0.dp else 136.dp)
+        ) { data ->
+            Snackbar(
+                snackbarData = data,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                actionColor = MaterialTheme.colorScheme.primary
+            )
+        }
     }
 }
 

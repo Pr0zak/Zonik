@@ -122,8 +122,8 @@ class LibraryRepository @Inject constructor(
      * times. Null when the server has none, or is too old to know the endpoint.
      */
     /** The track's lyrics for the TV, or null when the server has none or is too old to know. */
-    suspend fun getTrackLyrics(trackId: String): com.zonik.app.data.api.TrackLyricsResponse? = try {
-        zonikApi.getTrackLyrics(trackId)
+    suspend fun getTrackLyrics(trackId: String, refresh: Boolean = false): com.zonik.app.data.api.TrackLyricsResponse? = try {
+        zonikApi.getTrackLyrics(trackId, if (refresh) true else null)
     } catch (e: Exception) {
         com.zonik.app.data.DebugLog.d("LibraryRepo", "getTrackLyrics failed: ${e.message}")
         null

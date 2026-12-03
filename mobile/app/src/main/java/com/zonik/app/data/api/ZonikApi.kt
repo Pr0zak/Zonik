@@ -99,7 +99,10 @@ interface ZonikApi {
 
     /** The track's lyrics for the TV visualizer's flying words (looked up on demand). */
     @GET("api/tv/visualizer/lyrics/{trackId}")
-    suspend fun getTrackLyrics(@retrofit2.http.Path("trackId") trackId: String): TrackLyricsResponse
+    suspend fun getTrackLyrics(
+        @retrofit2.http.Path("trackId") trackId: String,
+        @retrofit2.http.Query("refresh") refresh: Boolean? = null,
+    ): TrackLyricsResponse
 
     // --- TV visualizer: settings shared with the web UI, and per-effect stats ---
 
