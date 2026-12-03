@@ -136,7 +136,6 @@
 	});
 </script>
 
-<svelte:head><title>Lyrics · Zonik</title></svelte:head>
 
 <div class="p-4 md:p-6 max-w-7xl mx-auto">
 	<PageHeader title="Lyrics" icon={Mic2} color={COLOR}

@@ -58,6 +58,8 @@ let toastId = 0;
  */
 export function addToast(message, type = 'info', duration = 5000, extra = null) {
 	const id = toastId++;
+	// Errors stay until dismissed, so a failure is never missed while looking elsewhere.
+	if (type === 'error') duration = 0;
 	toasts.update(t => [...t, { id, message, type, extra: extra && extra.href ? extra : null }]);
 	if (duration > 0) {
 		setTimeout(() => {

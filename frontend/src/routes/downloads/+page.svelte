@@ -1403,18 +1403,16 @@
 <div class="max-w-6xl">
 	<PageHeader
 		title="Downloads"
+		docTitle={false}
 		{subtitle}
 		icon={Download}
 		color="var(--color-downloads)">
 		{#snippet actions()}
-			<!-- The Soulseek connection lives in the strip's first tile; this chip is the WebSocket. -->
+			<!-- This is the page's live feed (WebSocket), not Soulseek, whose state is in the strip's first tile. -->
 			{#if $wsState.connected}
-				<Badge variant="info">
-					<span class="inline-block w-1.5 h-1.5 rounded-full bg-current animate-pulse mr-1.5"></span>
-					Live{wsAgeS != null ? ` · updated ${wsAgeS} s ago` : ''}
-				</Badge>
+				<Badge variant="info">Live updates on</Badge>
 			{:else}
-				<Badge variant="warning">Reconnecting{wsAgeS != null ? ` · last update ${wsAgeS} s ago` : ''}</Badge>
+				<Badge variant="warning">Live updates paused{wsAgeS != null ? `, last one ${wsAgeS} s ago` : ''}</Badge>
 			{/if}
 		{/snippet}
 	</PageHeader>

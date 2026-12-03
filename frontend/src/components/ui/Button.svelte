@@ -13,14 +13,16 @@
 		...rest
 	} = $props();
 
-	const base = 'inline-flex items-center justify-center font-medium transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed';
+	// Disabled buttons take the disabled token pair rather than opacity, so the label stays readable.
+	// Below md every button gets a 44 px hit area through ::before, keeping its drawn size.
+	const base = 'zbtn-hit relative inline-flex items-center justify-center font-medium transition-colors duration-200 disabled:cursor-not-allowed disabled:!bg-[var(--disabled-fill)] disabled:!text-[var(--disabled-ink)] disabled:!shadow-none';
 
 	const variants = {
-		primary: 'bg-gradient-primary text-[var(--color-on-primary)] hover:opacity-90 rounded-md shadow-glow',
+		primary: 'bg-[var(--color-accent)] text-[var(--color-on-primary)] hover:bg-[var(--color-accent-hover)] rounded-md',
 		secondary: 'bg-[var(--surface-container-high)] hover:bg-[var(--surface-container-highest)] text-[var(--text-primary)] ghost-border rounded-md',
 		ghost: 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-container-high)] rounded-md',
 		danger: 'text-red-400 hover:bg-red-500/10 ghost-border hover:border-red-500/30 rounded-md',
-		success: 'bg-emerald-600 hover:bg-emerald-700 text-white rounded-md',
+		success: 'bg-emerald-700 hover:bg-emerald-800 text-white rounded-md',
 		warning: 'bg-amber-500/10 text-amber-400 hover:bg-amber-500/20 rounded-md',
 		default: 'bg-[var(--surface-container-high)] hover:bg-[var(--surface-container-highest)] text-[var(--text-body)] rounded-md',
 		icon: 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-container-high)] rounded-md',

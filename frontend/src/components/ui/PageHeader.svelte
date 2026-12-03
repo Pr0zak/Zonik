@@ -1,32 +1,30 @@
 <script>
+	/**
+	 * The page title, set like the dashboard's (DESIGN.md: plain 28 px title, no icon tile or glow),
+	 * with the page's actions on the right. It also names the browser tab unless the page sets its
+	 * own (`docTitle={false}`). `icon` and `color` are still accepted from older callers and unused.
+	 */
 	let {
 		title = '',
 		subtitle = '',
 		icon = null,
-		color = 'var(--color-accent)',
+		color = null,
+		docTitle = true,
 		actions,
 		children,
 	} = $props();
-
-	let Icon = $derived(icon);
 </script>
 
-<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
-	<div class="flex items-center gap-3.5 min-w-0">
-		{#if Icon}
-			<div class="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
-				style="background: color-mix(in srgb, {color} 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, {color} 28%, transparent), 0 4px 14px -4px color-mix(in srgb, {color} 25%, transparent);">
-				<Icon class="w-5 h-5" style="color: {color}" />
-			</div>
-		{:else}
-			<div class="w-1.5 h-7 rounded-full flex-shrink-0" style="background: {color}; box-shadow: 0 0 10px {color};"></div>
+<svelte:head>
+	{#if docTitle && title}<title>{title} · Zonik</title>{/if}
+</svelte:head>
+
+<div class="ph flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-6">
+	<div class="min-w-0">
+		<h1>{title}</h1>
+		{#if subtitle}
+			<p class="sub">{subtitle}</p>
 		{/if}
-		<div class="min-w-0">
-			<h1 class="text-xl md:text-2xl font-bold text-[var(--text-primary)] tracking-editorial truncate leading-tight">{title}</h1>
-			{#if subtitle}
-				<p class="text-xs text-[var(--text-muted)] truncate mt-0.5">{subtitle}</p>
-			{/if}
-		</div>
 	</div>
 	{#if actions || children}
 		<div class="flex items-center gap-2 flex-wrap flex-shrink-0">
@@ -38,3 +36,8 @@
 		</div>
 	{/if}
 </div>
+
+<style>
+	h1 { font-size: 28px; font-weight: 700; color: var(--ink); letter-spacing: -0.015em; line-height: 1.1; margin: 0; overflow-wrap: anywhere; }
+	.sub { margin: 6px 0 0; font-size: 14px; line-height: 1.45; color: var(--muted); max-width: 70ch; }
+</style>

@@ -264,7 +264,7 @@
 </script>
 
 <div class="max-w-6xl">
-	<PageHeader title={viewMode === 'jobs' ? 'Job History' : 'App Logs'} icon={ScrollText} color="var(--color-logs)">
+	<PageHeader title={viewMode === 'jobs' ? 'Job history' : 'App logs'} icon={ScrollText} color="var(--color-logs)">
 		{#snippet actions()}
 			{#if viewMode === 'jobs' && $activeJobs.length > 0}
 				<Badge variant="info">

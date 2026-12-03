@@ -257,7 +257,7 @@
 				{#if track.extension || track.format}
 					<FormatBadge format={track.extension || track.format || ''} />
 				{/if}
-				<Play class="w-3.5 h-3.5 text-[var(--text-disabled)] group-hover:text-[var(--color-accent)] flex-shrink-0" />
+				<Play class="w-3.5 h-3.5 text-[var(--text-disabled)] group-hover:text-[var(--s1)] flex-shrink-0" />
 			</button>
 		{/each}
 	{/if}

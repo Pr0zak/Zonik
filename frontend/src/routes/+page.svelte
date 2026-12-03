@@ -7,7 +7,7 @@
 	import { onMount, onDestroy, tick } from 'svelte';
 	import { currentUser, isAdmin } from '$lib/auth.js';
 	import { api } from '$lib/api.js';
-	import { formatSize, formatRelativeTime, formatCountdown, formatWhen, coverUrl } from '$lib/utils.js';
+	import { formatSize, formatRelativeTime, formatCountdown, formatWhen, coverUrl, realVersion } from '$lib/utils.js';
 	import { activeTransfers, addToast } from '$lib/stores.js';
 	import {
 		RefreshCw, ChevronDown, Download, CalendarClock, Library, Disc3, Clock, CheckCircle2,
@@ -38,6 +38,8 @@
 		.filter(t => t.next_run)
 		.sort((a, b) => a.next_run.localeCompare(b.next_run))
 		.slice(0, 4));
+	// With the task queue (Redis) down nothing scheduled can run, so Next up must not count down as if it would.
+	let queueDown = $derived(health?.services?.redis?.status === 'error');
 	let ran24 = $derived(jobs ? { total: jobs.total_24h ?? 0, failed: jobs.status_counts?.failed ?? 0 } : null);
 
 	let storage = $derived.by(() => {
@@ -124,9 +126,9 @@
 	<header class="ptitle">
 		<h1>Dashboard</h1>
 		{#if admin}
-			<div class="flex items-center gap-2">
+			<div class="relative sm:static flex items-center gap-2">
 				<button class="zb pri" onclick={quickScan}><RefreshCw class="w-4 h-4" />Scan library</button>
-				<div class="relative">
+				<div class="sm:relative">
 					<button class="zb" bind:this={runMenuButton} onclick={() => showRunMenu = !showRunMenu} aria-expanded={showRunMenu} aria-haspopup="menu">
 						Run a task <ChevronDown class="w-4 h-4" />
 					</button>
@@ -135,7 +137,7 @@
 						<!-- svelte-ignore a11y_no_static_element_interactions -->
 						<div class="fixed inset-0 z-30" onclick={() => showRunMenu = false}></div>
 						<div bind:this={runMenuEl} role="menu" tabindex="-1" onkeydown={runMenuKey}
-							class="absolute right-0 top-full mt-1 z-40 w-72 rounded-xl glass shadow-float p-1">
+							class="absolute left-0 sm:left-auto sm:right-0 top-full mt-1 z-40 w-72 max-w-[calc(100vw-2rem)] rounded-xl glass shadow-float p-1">
 							{#each RUN_TASKS as item}
 								<button role="menuitem" onclick={() => { showRunMenu = false; item.run(); }}
 									class="w-full text-left px-3 py-2.5 rounded-lg hover:bg-[var(--grid)]">
@@ -234,7 +236,7 @@
 						<span class="ic mute"><Clock class="w-5 h-5" /></span>
 						<span class="tx">
 							<b>{lastScan ? `Scanned ${formatRelativeTime(lastScan.finished_at)}` : 'No finished scan in the recent jobs'}</b>
-							<span>{lastScan ? formatWhen(lastScan.finished_at) : 'Scan library reads new files from the music folder'}{version ? `; server ${version.version}` : ''}</span>
+							<span>{lastScan ? formatWhen(lastScan.finished_at) : 'Scan library reads new files from the music folder'}{realVersion(version?.version) ? `; server ${version.version}` : ''}</span>
 						</span>
 					</div>
 				{:else if loadFailed}
@@ -277,10 +279,14 @@
 				<Section source="sched" icon={CalendarClock} from="From the scheduler" title="Next up" href={admin ? '/schedule' : ''}>
 					{#each nextUp as task (task.task_name)}
 						<div class="zrow">
-							<span class="ic acc"><CalendarClock class="w-5 h-5" /></span>
+							<span class="ic {queueDown ? 'mute' : 'acc'}"><CalendarClock class="w-5 h-5" /></span>
 							<span class="tx">
 								<b>{task.label}</b>
-								<span class="zsrc-ink num font-semibold">{formatCountdown(task.next_run)}</span>
+								{#if queueDown}
+									<span class="font-semibold" style="color: var(--warn-ink)">Won't run while Redis is down; due {formatWhen(task.next_run)}</span>
+								{:else}
+									<span class="zsrc-ink num font-semibold">{formatCountdown(task.next_run)}</span>
+								{/if}
 							</span>
 						</div>
 					{:else}
@@ -291,12 +297,18 @@
 					{/each}
 					{#if ran24}
 						<a href={admin ? '/logs' : '/downloads'} class="zrow">
-							<span class="ic {ran24.failed ? 'crit' : 'good'}">
-								{#if ran24.failed}<TriangleAlert class="w-5 h-5" />{:else}<CheckCircle2 class="w-5 h-5" />{/if}
+							<!-- A tick only when jobs actually ran and none failed; zero jobs is not good news. -->
+							<span class="ic {ran24.failed ? 'crit' : ran24.total ? 'good' : 'mute'}">
+								{#if ran24.failed}<TriangleAlert class="w-5 h-5" />{:else if ran24.total}<CheckCircle2 class="w-5 h-5" />{:else}<Clock class="w-5 h-5" />{/if}
 							</span>
 							<span class="tx">
-								<b><span class="num">{ran24.total.toLocaleString()}</span> jobs ran in the last 24 h</b>
-								<span>{ran24.failed ? `${ran24.failed} failed; Job history has the reasons` : 'None failed'}</span>
+								{#if ran24.total}
+									<b><span class="num">{ran24.total.toLocaleString()}</span> {ran24.total === 1 ? 'job' : 'jobs'} ran in the last 24 h</b>
+									<span>{ran24.failed ? `${ran24.failed} failed; Job history has the reasons` : 'None failed'}</span>
+								{:else}
+									<b>No jobs ran in the last 24 h</b>
+									<span>{queueDown ? 'Nothing can run while Redis is down.' : 'Scheduled tasks and downloads show here once they run.'}</span>
+								{/if}
 							</span>
 						</a>
 					{/if}
@@ -321,7 +333,7 @@
 	}
 	.zb:hover { background: var(--grid); }
 	.zb.pri { background: var(--s1-fill); border-color: var(--s1-fill); color: #fff; }
-	.zb.pri:hover { background: #3a7bd0; }
+	.zb.pri:hover { background: var(--color-accent-hover); }
 
 	.zrow { color: inherit; text-decoration: none; }
 	a.zrow:hover .tx b { text-decoration: underline; text-underline-offset: 3px; }

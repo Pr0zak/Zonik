@@ -1006,7 +1006,7 @@
 							{#if colVisible('artist')}
 								<td class="px-3 py-2 truncate max-w-[200px]">
 									{#if track.artist_id}
-										<button class="text-[var(--text-secondary)] hover:text-[var(--color-accent)] hover:underline transition-colors text-left truncate max-w-full"
+										<button class="text-[var(--text-secondary)] hover:text-[var(--s1)] hover:underline transition-colors text-left truncate max-w-full"
 											onclick={(e) => { e.stopPropagation(); filterArtistId = track.artist_id; filterArtistName = track.artist; filterAlbumId = ''; filterAlbumName = ''; offset = 0; loadData(); }}>
 											{track.artist || '-'}
 										</button>
@@ -1018,7 +1018,7 @@
 							{#if colVisible('album')}
 								<td class="px-3 py-2 truncate max-w-[200px]">
 									{#if track.album_id}
-										<button class="text-[var(--text-muted)] hover:text-[var(--color-accent)] hover:underline transition-colors text-left truncate max-w-full"
+										<button class="text-[var(--text-muted)] hover:text-[var(--s1)] hover:underline transition-colors text-left truncate max-w-full"
 											onclick={(e) => { e.stopPropagation(); filterAlbumId = track.album_id; filterAlbumName = track.album; filterArtistId = ''; filterArtistName = ''; offset = 0; loadData(); }}>
 											{track.album || '-'}
 										</button>

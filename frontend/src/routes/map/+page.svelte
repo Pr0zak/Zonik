@@ -25,7 +25,7 @@
 </script>
 
 <div class="max-w-[1600px]">
-	<PageHeader title="Music Map" icon={MapIcon} color="#22d3ee" subtitle={tab.subtitle} />
+	<PageHeader title="Music map" icon={MapIcon} color="#22d3ee" subtitle={tab.subtitle} />
 
 	<div class="inline-flex gap-1 bg-[var(--surface-container-low)] p-1.5 rounded-xl ghost-border overflow-x-auto max-w-full" role="tablist">
 		{#each TABS as t (t.id)}

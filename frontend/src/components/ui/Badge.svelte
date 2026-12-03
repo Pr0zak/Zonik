@@ -1,4 +1,10 @@
 <script>
+	/**
+	 * A state shown as an icon and a word in the state's colour (DESIGN.md: no pills). `default`
+	 * is a plain secondary word with no icon, for labels that are not a state.
+	 */
+	import { CheckCircle2, TriangleAlert, CircleAlert, Info } from 'lucide-svelte';
+
 	let {
 		variant = 'default',
 		size = 'md', // 'md' | 'sm' (compact, for dense rows)
@@ -7,19 +13,22 @@
 	} = $props();
 
 	const variants = {
-		success: 'bg-emerald-500/10 text-emerald-400 ring-emerald-500/20',
-		warning: 'bg-amber-500/10 text-amber-400 ring-amber-500/20',
-		error: 'bg-red-500/10 text-red-400 ring-red-500/20',
-		info: 'bg-blue-500/10 text-blue-400 ring-blue-500/20',
-		default: 'bg-[var(--surface-container-high)] text-[var(--text-secondary)] ring-[color-mix(in_srgb,var(--outline-variant)_30%,transparent)]',
+		success: { cls: 'text-[var(--good)]', icon: CheckCircle2 },
+		warning: { cls: 'text-[var(--warn-ink)]', icon: TriangleAlert },
+		error: { cls: 'text-[var(--crit-ink)]', icon: CircleAlert },
+		info: { cls: 'text-[var(--s1)]', icon: Info },
+		default: { cls: 'text-[var(--text-secondary)]', icon: null },
 	};
-	// Size classes are chosen, not appended, so `sm` never fights the `md` padding/text in the CSS cascade.
 	const sizes = {
-		md: 'px-2 py-0.5 text-xs',
-		sm: 'text-[11px] px-1.5 py-0 leading-4',
+		md: { text: 'text-xs', icon: 'w-3.5 h-3.5' },
+		sm: { text: 'text-[12px] leading-4', icon: 'w-3 h-3' },
 	};
+
+	let v = $derived(variants[variant] || variants.default);
+	let s = $derived(sizes[size] || sizes.md);
 </script>
 
-<span class="inline-flex items-center rounded-full font-medium ring-1 {sizes[size] || sizes.md} {variants[variant]} {className}">
+<span class="inline-flex items-center gap-1 font-semibold whitespace-nowrap {s.text} {v.cls} {className}">
+	{#if v.icon}<v.icon class="{s.icon} shrink-0" aria-hidden="true" />{/if}
 	{@render children()}
 </span>

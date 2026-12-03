@@ -50,10 +50,10 @@
 		aria-label={label ? `Toggle ${label}` : 'Toggle schedule'}
 		title={label ? `${enabled ? 'Disable' : 'Enable'} ${label}` : (enabled ? 'Disable schedule' : 'Enable schedule')}
 		onclick={onToggle}
-		class="w-8 h-5 rounded-full transition-colors relative flex-shrink-0
-			{enabled ? 'bg-[var(--color-accent)]' : 'bg-[var(--surface-container-highest)] ring-1 ring-inset ring-[var(--outline)]/50'}">
-		<span class="absolute top-0.5 w-4 h-4 bg-white rounded-full transition-transform shadow-sm
-			{enabled ? 'left-[14px]' : 'left-0.5'}"></span>
+		class="zbtn-hit w-8 h-5 rounded-full transition-colors relative flex-shrink-0 border
+			{enabled ? 'bg-[var(--color-accent)] border-[var(--color-accent)]' : 'bg-[var(--surface-2)] border-[var(--control-edge)]'}">
+		<span class="absolute top-1/2 -translate-y-1/2 w-4 h-4 rounded-full transition-[left] shadow-sm
+			{enabled ? 'left-[13px] bg-white' : 'left-0.5 bg-[var(--ink-2)]'}"></span>
 	</button>
 
 	<!-- Label + Last run -->
@@ -95,7 +95,7 @@
 		<select value={intervalHours}
 			aria-label="Interval"
 			onchange={(e) => onUpdate({ interval_hours: parseInt(e.target.value) })}
-			class="bg-[var(--surface-lowest)] ghost-border rounded px-1.5 py-1 text-xs text-[var(--text-body)] focus:outline-none">
+			class="bg-[var(--surface-lowest)] border border-[var(--control-edge)] rounded px-1.5 py-1 text-xs text-[var(--text-body)] focus:outline-none">
 			{#each intervalOptions as opt}
 				<option value={opt.value} selected={opt.value === intervalHours}>{opt.label}</option>
 			{/each}
@@ -105,14 +105,14 @@
 		<input type="time" value={runAt || ''}
 			aria-label="Run time"
 			onchange={(e) => onUpdate({ run_at: e.target.value })}
-			class="bg-[var(--surface-lowest)] ghost-border rounded px-1.5 py-1 text-xs text-[var(--text-body)] w-[104px] focus:outline-none" />
+			class="bg-[var(--surface-lowest)] border border-[var(--control-edge)] rounded px-1.5 py-1 text-xs text-[var(--text-body)] w-[104px] focus:outline-none" />
 
 		<!-- Day of week (for weekly tasks) -->
 		{#if dayOfWeek !== null && dayOfWeek !== undefined}
 			<select value={dayOfWeek}
 				aria-label="Day of week"
 				onchange={(e) => onUpdate({ day_of_week: parseInt(e.target.value) })}
-				class="bg-[var(--surface-lowest)] ghost-border rounded px-1.5 py-1 text-xs text-[var(--text-body)] focus:outline-none">
+				class="bg-[var(--surface-lowest)] border border-[var(--control-edge)] rounded px-1.5 py-1 text-xs text-[var(--text-body)] focus:outline-none">
 				{#each dayOptions as opt}
 					<option value={opt.value} selected={opt.value === dayOfWeek}>{opt.label}</option>
 				{/each}
@@ -125,7 +125,7 @@
 				{countLabel}
 				<input type="number" value={count} min="1" max="1000"
 					onchange={(e) => onUpdate({ count: parseInt(e.target.value) })}
-					class="bg-[var(--surface-lowest)] ghost-border rounded px-1.5 py-1 text-xs text-[var(--text-body)] w-16 focus:outline-none" />
+					class="bg-[var(--surface-lowest)] border border-[var(--control-edge)] rounded px-1.5 py-1 text-xs text-[var(--text-body)] w-16 focus:outline-none" />
 			</label>
 		{/if}
 

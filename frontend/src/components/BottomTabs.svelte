@@ -18,6 +18,8 @@
 	function isActive(path, href) {
 		return href === '/' ? path === '/' : path.startsWith(href);
 	}
+	// On a page reached through More, the More tab is the current one.
+	let onMorePage = $derived(!tabs.some(t => isActive($page.url.pathname, t.href)));
 </script>
 
 <nav class="tabs" aria-label="Main">
@@ -27,7 +29,7 @@
 			<span class="ib"><t.icon class="w-[22px] h-[22px]" /></span>{t.label}
 		</a>
 	{/each}
-	<button class:on={$sidebarOpen} aria-expanded={$sidebarOpen} onclick={() => ($sidebarOpen = !$sidebarOpen)}>
+	<button class:on={$sidebarOpen || onMorePage} aria-expanded={$sidebarOpen} onclick={() => ($sidebarOpen = !$sidebarOpen)}>
 		<span class="ib"><Ellipsis class="w-[22px] h-[22px]" /></span>More
 	</button>
 </nav>

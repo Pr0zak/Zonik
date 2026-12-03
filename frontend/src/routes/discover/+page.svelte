@@ -1599,7 +1599,7 @@
 											class="text-[var(--text-muted)] hover:text-white text-xs underline">retry</button>
 									</span>
 								{:else if status === 'downloading' || status === 'queued'}
-									<span class="inline-flex items-center gap-1 text-[var(--color-accent)] text-xs">
+									<span class="inline-flex items-center gap-1 text-[var(--s1)] text-xs">
 										<Loader2 class="w-3.5 h-3.5 animate-spin" />
 									</span>
 								{:else}

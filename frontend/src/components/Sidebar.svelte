@@ -1,4 +1,5 @@
 <script>
+	import { realVersion } from '$lib/utils.js';
 	import { onMount } from 'svelte';
 	import { page } from '$app/stores';
 	import { sidebarOpen, updateAvailable, activeJobs, activeTransfers } from '$lib/stores.js';
@@ -15,7 +16,7 @@
 	onMount(async () => {
 		try {
 			const data = await fetch('/api/config/version').then(r => r.json());
-			appVersion = data.version || '';
+			appVersion = realVersion(data.version) || '';
 		} catch {}
 	});
 

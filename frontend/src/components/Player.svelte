@@ -214,7 +214,7 @@
 				<p class="text-sm font-medium text-[var(--text-primary)] truncate">{$currentTrack.title}</p>
 				<p class="text-xs text-[var(--text-secondary)] truncate">{$currentTrack.artist || 'Unknown'}</p>
 				{#if $isCasting}
-					<p class="text-[11px] text-[var(--color-accent)] truncate">Casting to {$castDeviceName}</p>
+					<p class="text-[11px] text-[var(--s1)] truncate">Casting to {$castDeviceName}</p>
 				{/if}
 			</div>
 
@@ -225,7 +225,7 @@
 					<SkipBack class="w-4 h-4" />
 				</button>
 				<button aria-label={$isPlaying ? 'Pause' : 'Play'} onclick={togglePlay}
-					class="w-10 h-10 sm:w-9 sm:h-9 rounded-full bg-gradient-primary text-[var(--color-on-primary)] flex items-center justify-center hover:scale-105 transition-transform {$isPlaying ? 'animate-glow-pulse' : 'shadow-glow'}">
+					class="w-10 h-10 sm:w-9 sm:h-9 rounded-full bg-gradient-primary text-[var(--color-on-primary)] flex items-center justify-center hover:bg-[var(--color-accent-hover)]">
 					{#if $isPlaying}
 						<Pause class="w-4 h-4" />
 					{:else}
@@ -247,7 +247,7 @@
 					aria-valuetext="{formatDuration(currentTime)} of {formatDuration(duration)}">
 					<div class="h-full bg-[var(--color-primary)] rounded-full transition-all relative"
 						style="width: {duration ? (currentTime / duration * 100) : 0}%">
-						<div class="absolute right-0 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-[var(--color-primary)] opacity-0 group-hover:opacity-100 transition-opacity shadow-glow"></div>
+						<div class="absolute right-0 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-[var(--color-primary)] opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity"></div>
 					</div>
 				</div>
 				<span class="font-mono tabular-nums">{formatDuration(duration)}</span>
@@ -262,7 +262,7 @@
 				</button>
 				{#if $isCastAvailable}
 					<button onclick={toggleCast}
-						class="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-md transition-colors {$isCasting ? 'text-[var(--color-accent)]' : 'text-[var(--text-muted)] hover:text-white'}"
+						class="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-md transition-colors {$isCasting ? 'text-[var(--s1)]' : 'text-[var(--text-muted)] hover:text-white'}"
 						title={$isCasting ? `Casting to ${$castDeviceName}` : 'Cast to device'}>
 						<Cast class="w-4 h-4" />
 					</button>

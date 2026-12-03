@@ -186,7 +186,6 @@
 	];
 </script>
 
-<svelte:head><title>TV Visualizer · Zonik</title></svelte:head>
 
 <PageHeader
 	title="TV Visualizer"
@@ -309,7 +308,7 @@
 					<div class="p-2.5">
 						<div class="flex items-center justify-between gap-2">
 							<span class="text-sm font-medium text-[var(--text-primary)] truncate">{e.label}</span>
-							<Toggle size="sm" checked={isOn} color={COLOR} onchange={(v) => setEffect(e.id, v)} />
+							<Toggle size="sm" checked={isOn} color={COLOR} ariaLabel={`Show ${e.label}`} onchange={(v) => setEffect(e.id, v)} />
 						</div>
 						<p class="text-[11px] text-[var(--text-muted)] mt-0.5 truncate font-mono">
 							{#if st}

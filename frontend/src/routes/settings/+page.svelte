@@ -3,7 +3,7 @@
 	import { onMount } from 'svelte';
 	import { api } from '$lib/api.js';
 	import { addToast } from '$lib/stores.js';
-	import { inputClass, formatDateTime, formatRelativeTime } from '$lib/utils.js';
+	import { realVersion, inputClass, formatDateTime, formatRelativeTime } from '$lib/utils.js';
 	import { currentUser } from '$lib/auth.js';
 	import InvitesPanel from '../../components/InvitesPanel.svelte';
 	import UserDevices from '../../components/UserDevices.svelte';
@@ -143,7 +143,7 @@
 				return { tone: 'ok', text: users.length ? `${users.length}` : '' };
 			case 'about':
 				if (updateInfo?.update_available) return { tone: 'warn', text: 'update' };
-				return { tone: 'ok', text: versionInfo?.version ? `v${versionInfo.version}` : '' };
+				return { tone: 'ok', text: realVersion(versionInfo?.version) ? `v${versionInfo.version}` : '' };
 			default:
 				return { tone: 'ok', text: '' };
 		}
@@ -609,8 +609,9 @@
 				</div>
 				<Toggle
 					checked={services.slsk_share_library}
+					ariaLabel="Share library on Soulseek"
 					onchange={(v) => { services.slsk_share_library = v; markDirty(); }}
-					color="#10b981"
+					color="var(--color-accent)"
 				/>
 			</div>
 
@@ -786,8 +787,9 @@
 					<h2 class="text-base font-semibold text-[var(--text-primary)]">Lidarr</h2>
 					<Toggle
 						checked={services.lidarr_enabled}
+						ariaLabel="Use Lidarr"
 						onchange={(v) => { services.lidarr_enabled = v; markDirty(); }}
-						color="#10b981"
+						color="var(--color-accent)"
 					/>
 					{#if testDotColor('lidarr')}
 						<span class="w-2 h-2 rounded-full {testDotColor('lidarr')}"></span>
@@ -910,7 +912,7 @@
 				] as [label, val]}
 					<div class="flex items-center justify-between">
 						<span class="text-[var(--text-secondary)]">{label}</span>
-						<code class="text-[var(--color-accent-light)] text-xs font-mono">{val}</code>
+						<code class="text-[var(--color-accent-light)] text-xs font-code">{val}</code>
 					</div>
 				{/each}
 			</div>
@@ -994,7 +996,7 @@
 						</p>
 						{#if user.has_api_key}
 							<div class="mt-1.5 flex items-center gap-2">
-								<code class="text-xs font-mono text-[var(--text-muted)] bg-[var(--bg-primary)] px-2 py-0.5 rounded">
+								<code class="text-xs font-code text-[var(--text-muted)] bg-[var(--bg-primary)] px-2 py-0.5 rounded">
 									{showField['apikey_' + user.id] ? user.subsonic_api_key : '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022'}
 								</code>
 								<button aria-label="Show value" aria-pressed={!!showField['apikey_' + user.id]} class="text-[var(--text-disabled)] hover:text-[var(--text-muted)]" onclick={() => toggleField('apikey_' + user.id)}>
@@ -1127,8 +1129,9 @@
 							<div class="ml-3">
 								<Toggle
 									checked={services[toggle.key]}
+									ariaLabel={toggle.label}
 									onchange={(v) => { services[toggle.key] = v; markDirty(); }}
-									color="#10b981"
+									color="var(--color-accent)"
 								/>
 							</div>
 						</div>
@@ -1181,7 +1184,7 @@
 						<span class="text-sm text-[var(--text-secondary)]">One song per album</span>
 						<p class="text-xs text-[var(--text-disabled)]">Don't take two songs from the same album in one batch.</p>
 					</div>
-					<Toggle checked={shuffle.shuffle_one_per_album} onchange={(v) => saveShuffle('shuffle_one_per_album', v)} />
+					<Toggle checked={shuffle.shuffle_one_per_album} ariaLabel="One song per album" onchange={(v) => saveShuffle('shuffle_one_per_album', v)} />
 				</div>
 			{/if}
 		</Card>
@@ -1253,7 +1256,7 @@
 					{#each backups as backup}
 						<div class="flex items-center justify-between text-sm bg-[var(--surface-container)] rounded-lg px-3 py-2">
 							<div class="flex flex-col">
-								<span class="font-mono text-xs text-[var(--text-body)]">{backup.filename}</span>
+								<span class="font-code text-xs text-[var(--text-body)]">{backup.filename}</span>
 								<span class="text-xs text-[var(--text-muted)]">
 									{formatDateTime(backup.created_at)} &middot; {(backup.size / 1024 / 1024).toFixed(1)} MB
 								</span>
@@ -1283,7 +1286,7 @@
 					<div>
 						<h2 class="text-base font-semibold text-[var(--text-primary)]">About & Updates</h2>
 						{#if versionInfo}
-							<p class="text-xs text-[var(--text-muted)] mt-0.5">Zonik v{versionInfo.version} <span class="font-mono">({versionInfo.commit})</span></p>
+							<p class="text-xs text-[var(--text-muted)] mt-0.5">{realVersion(versionInfo.version) ? `Zonik v${versionInfo.version}` : 'Version not recorded'}{#if realVersion(versionInfo.commit) || /^[0-9a-f]{7,}$/.test(versionInfo.commit || '')} <span class="font-code">({versionInfo.commit})</span>{/if}</p>
 						{/if}
 					</div>
 				</div>
@@ -1298,7 +1301,7 @@
 				{#if versionInfo}
 					<div class="flex items-center justify-between text-sm">
 						<span class="text-[var(--text-secondary)]">Current Version</span>
-						<span class="font-mono text-xs text-[var(--text-body)]">v{versionInfo.version} ({versionInfo.commit})</span>
+						<span class="text-xs text-[var(--text-body)]">{realVersion(versionInfo.version) ? `v${versionInfo.version}` : 'Not recorded'}{#if /^[0-9a-f]{7,}$/.test(versionInfo.commit || '')} <span class="font-code">({versionInfo.commit})</span>{/if}</span>
 					</div>
 				{/if}
 
@@ -1328,7 +1331,7 @@
 					<div class="bg-[var(--surface-container)] rounded-lg p-3 space-y-2">
 						<div class="flex items-center justify-between text-sm">
 							<span class="text-[var(--text-muted)]">Latest</span>
-							<span class="font-mono text-xs text-[var(--text-body)]">{updateInfo.latest_commit}</span>
+							<span class="font-code text-xs text-[var(--text-body)]">{updateInfo.latest_commit}</span>
 						</div>
 						<p class="text-sm text-[var(--text-body)]">{updateInfo.latest_message}</p>
 						{#if updateInfo.ahead_by}
@@ -1338,7 +1341,7 @@
 							<div class="mt-2 space-y-1 max-h-32 overflow-y-auto">
 								{#each updateInfo.commits as c}
 									<div class="flex gap-2 text-xs">
-										<span class="font-mono text-[var(--color-accent-light)] shrink-0">{c.sha}</span>
+										<span class="font-code text-[var(--color-accent-light)] shrink-0">{c.sha}</span>
 										<span class="text-[var(--text-body)] truncate">{c.message}</span>
 									</div>
 								{/each}
@@ -1363,7 +1366,7 @@
 
 						{#if upgradeJob?.log}
 							{@const logLines = (() => { try { return JSON.parse(upgradeJob.log); } catch { return []; } })()}
-							<div class="bg-[var(--bg-primary)] rounded-lg p-3 max-h-48 overflow-y-auto font-mono text-xs text-[var(--text-muted)] space-y-0.5 ghost-border">
+							<div class="bg-[var(--bg-primary)] rounded-lg p-3 max-h-48 overflow-y-auto font-code text-xs text-[var(--text-muted)] space-y-0.5 ghost-border">
 								{#each logLines as line}
 									<div class:text-emerald-400={line.includes('\u2713') || line.includes('upgraded')}
 										 class:text-red-400={line.includes('Error') || line.includes('error')}

@@ -6,6 +6,7 @@
 		size = 'md',
 		color = 'var(--color-accent)',
 		label = '',
+		ariaLabel = 'On or off',
 		class: className = '',
 	} = $props();
 
@@ -18,21 +19,21 @@
 	let s = $derived(sizes[size] || sizes.md);
 </script>
 
-<label class="inline-flex items-center gap-2 {disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'} {className}">
+<label class="inline-flex items-center gap-2 min-h-[44px] md:min-h-0 {disabled ? 'cursor-not-allowed' : 'cursor-pointer'} {className}">
 	<button
 		type="button"
 		role="switch"
 		aria-checked={checked}
-		aria-label={label || 'Toggle'}
+		aria-label={label ? undefined : ariaLabel}
 		onclick={() => !disabled && onchange?.(!checked)}
 		{disabled}
-		class="{s.track} rounded-full transition-colors relative flex-shrink-0"
-		style="background: {checked ? color : 'var(--border-interactive)'}"
+		class="{s.track} rounded-full transition-colors relative flex-shrink-0 border"
+		style="background: {disabled ? 'var(--disabled-fill)' : checked ? color : 'var(--surface-2)'}; border-color: {checked && !disabled ? color : 'var(--control-edge)'}"
 	>
-		<span class="absolute top-0.5 {s.thumb} bg-white rounded-full transition-transform shadow-sm
-			{checked ? s.on : s.off}"></span>
+		<span class="absolute top-1/2 -translate-y-1/2 {s.thumb} rounded-full transition-[left] shadow-sm
+			{checked ? s.on : s.off}" style="background: {disabled ? 'var(--disabled-ink)' : checked ? '#fff' : 'var(--ink-2)'}"></span>
 	</button>
 	{#if label}
-		<span class="text-xs text-[var(--text-secondary)]">{label}</span>
+		<span class="text-sm {disabled ? 'text-[var(--disabled-ink)]' : 'text-[var(--text-secondary)]'}">{label}</span>
 	{/if}
 </label>

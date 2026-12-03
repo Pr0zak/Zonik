@@ -899,7 +899,7 @@
 </script>
 
 <div class="max-w-6xl">
-	<PageHeader title="Library Stats" icon={BarChart3} color="var(--color-stats)" />
+	<PageHeader title="Library stats" icon={BarChart3} color="var(--color-stats)" />
 
 	{#if insights && !insights.error && insights.summary}
 		<Card padding="p-4" class="mb-6">

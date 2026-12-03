@@ -56,6 +56,11 @@
 
 		--border-subtle: var(--grid);
 		--border-interactive: #3a3a37;
+		/* Edges of controls people operate (inputs, an off switch): 3:1 or better on every surface. */
+		--control-edge: #75736b;
+		/* Disabled controls use this pair instead of opacity, so their text stays readable. */
+		--disabled-fill: var(--surface-2);
+		--disabled-ink: var(--text-disabled);
 		--border-focus: color-mix(in srgb, var(--s1) 60%, transparent);
 		--focus-ring: var(--s1);
 
@@ -70,7 +75,7 @@
 
 		/* One accent: Atlas blue. The filled button uses the deeper step so white text reads. */
 		--color-accent: var(--s1-fill);
-		--color-accent-hover: #3a7bd0;
+		--color-accent-hover: #285fa8;
 		--color-accent-light: var(--s1);
 		--color-accent-dark: #285fa8;
 		--color-primary: var(--s1);
@@ -259,15 +264,6 @@
 	}
 }
 
-@keyframes glow-pulse {
-	0%, 100% {
-		box-shadow: 0 0 8px rgba(192, 193, 255, 0.2);
-	}
-	50% {
-		box-shadow: 0 0 16px rgba(192, 193, 255, 0.4);
-	}
-}
-
 @keyframes equalizer {
 	0%, 100% { height: 30%; }
 	50% { height: 100%; }
@@ -290,9 +286,7 @@
 	animation: slide-up 0.3s ease-out;
 }
 
-.animate-glow-pulse {
-	animation: glow-pulse 2s ease-in-out infinite;
-}
+
 
 @keyframes indeterminate {
 	0% { transform: translateX(-100%); }
@@ -350,6 +344,16 @@ select:focus-visible {
 	outline-offset: 1px;
 }
 
+/* Skip link: off screen until a keyboard user tabs to it. */
+.skip { position: absolute; left: 12px; top: -60px; z-index: 100; padding: 10px 14px; border-radius: 10px; background: var(--s1-fill); color: #fff; font-weight: 600; }
+.skip:focus { top: 12px; }
+
+/* Small controls keep their drawn size but get a 44 px hit area on phones. */
+@media (max-width: 767px) {
+	.zbtn-hit { position: relative; }
+	.zbtn-hit::before { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); }
+}
+
 /* Scrollbar gutter to prevent layout shift */
 .overflow-y-auto,
 .overflow-y-scroll {
@@ -361,6 +365,7 @@ select:focus-visible {
 	*::before,
 	*::after {
 		animation-duration: 0.01ms !important;
+		animation-iteration-count: 1 !important;
 		transition-duration: 0.01ms !important;
 	}
 

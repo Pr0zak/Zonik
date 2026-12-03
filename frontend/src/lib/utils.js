@@ -68,7 +68,12 @@ export function formatETA(seconds) {
 	return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
 }
 
-export const inputClass = 'w-full bg-[var(--bg-primary)] border border-[var(--border-interactive)] rounded-md px-3 py-1.5 text-sm text-[var(--text-body)] placeholder-[var(--text-disabled)] focus:outline-none focus:ring-1 focus:border-[var(--color-accent)]/50 focus:ring-[var(--color-accent)]/20';
+/** A version string worth showing ("0.58.0"), or null for "unknown" and other placeholders. */
+export function realVersion(v) {
+	return typeof v === 'string' && /^\d+\.\d+/.test(v) ? v : null;
+}
+
+export const inputClass = 'w-full bg-[var(--bg-primary)] border border-[var(--control-edge)] rounded-md px-3 py-1.5 text-base md:text-sm text-[var(--text-body)] placeholder-[var(--text-disabled)] focus:outline-none focus:ring-1 focus:border-[var(--color-accent)]/50 focus:ring-[var(--color-accent)]/20';
 
 export function formatRelativeTime(iso) {
 	if (!iso) return '';

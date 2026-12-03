@@ -165,7 +165,7 @@
 				<div>
 					<div class="flex items-center justify-between mb-2">
 						<div class="flex items-center gap-2">
-							<AudioWaveform class="w-4 h-4 text-[var(--color-accent)]" />
+							<AudioWaveform class="w-4 h-4 text-[var(--s1)]" />
 							<span class="text-xs text-[var(--text-muted)] font-mono">Audio Analyzed</span>
 						</div>
 						<span class="text-xs font-mono font-semibold text-[var(--color-accent-light)] bg-[var(--color-accent)]/15 px-2 py-0.5 rounded-full">

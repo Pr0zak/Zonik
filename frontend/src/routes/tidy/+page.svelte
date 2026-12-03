@@ -151,9 +151,8 @@
 	}
 </script>
 
-<svelte:head><title>Library Tidy · Zonik</title></svelte:head>
 
-<PageHeader title="Library Tidy" subtitle="Rename and move music files without losing favorites" icon={FolderTree} color={COLOR} />
+<PageHeader title="Library tidy" subtitle="Rename and move music files without losing favorites" icon={FolderTree} color={COLOR} />
 
 <Card class="mb-4">
 	<div class="flex items-start gap-3">
@@ -257,7 +256,7 @@
 					</div>
 					<div class="flex flex-wrap gap-x-3 gap-y-1 mt-1">
 						{#each b.files.filter((f) => f !== 'SHA256SUMS') as f}
-							<a class="flex items-center gap-1 text-[var(--color-accent)] hover:underline" href={`/api/tidy/backups/${b.name}/${f}`}><Download class="w-3 h-3" />{f}</a>
+							<a class="flex items-center gap-1 text-[var(--s1)] hover:underline" href={`/api/tidy/backups/${b.name}/${f}`}><Download class="w-3 h-3" />{f}</a>
 						{/each}
 					</div>
 					<p class="mt-1 font-code text-[11px] text-[var(--text-disabled)] truncate" title="Restore command (run on the server)">python3 {b.path}/tidy-restore.py {b.path}</p>

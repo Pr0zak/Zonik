@@ -233,6 +233,7 @@
 	<Toast />
 {:else}
 <div class="h-[100dvh] flex flex-col bg-[var(--plane)]">
+	<a href="#main" class="skip">Skip to content</a>
 	<div class="flex flex-1 overflow-hidden">
 		<Sidebar />
 		<div class="flex-1 flex flex-col overflow-hidden">
@@ -242,7 +243,7 @@
 				<a href="/" class="md:hidden shrink-0" aria-label="Zonik, dashboard"><img src="/favicon.svg" alt="" class="w-8 h-8 rounded-lg" /></a>
 				<TopBar />
 			</div>
-			<main class="flex-1 overflow-y-auto p-4 md:p-6">
+			<main id="main" tabindex="-1" class="flex-1 overflow-y-auto p-4 md:p-6">
 				<div class="animate-fade-in">
 					{#if blocked}
 						<AdminsOnly />

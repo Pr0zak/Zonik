@@ -7,12 +7,12 @@
 		class: className = '',
 	} = $props();
 
+	// The active pill is a tint of its colour with white text and a coloured edge: readable for any
+	// colour a caller passes, with no glow (DESIGN.md).
 	function activeStyle(color = 'accent') {
 		const cssVar = color.startsWith('var(') || color.startsWith('#') ? color : `var(--color-${color}, var(--color-accent))`;
-		if (variant === 'outline') {
-			return `background: color-mix(in srgb, ${cssVar} 18%, transparent); color: ${cssVar}; box-shadow: inset 0 0 0 1px color-mix(in srgb, ${cssVar} 45%, transparent);`;
-		}
-		return `background: ${cssVar}; color: var(--on-fill); box-shadow: 0 2px 10px -2px color-mix(in srgb, ${cssVar} 45%, transparent);`;
+		const strength = variant === 'outline' ? 18 : 26;
+		return `background: color-mix(in srgb, ${cssVar} ${strength}%, var(--surface)); color: var(--ink); box-shadow: inset 0 0 0 1px color-mix(in srgb, ${cssVar} 70%, transparent);`;
 	}
 
 	const inactiveClasses = {
@@ -28,11 +28,11 @@
 			aria-pressed={isActive}
 			onclick={() => onchange?.(opt.value)}
 			style={isActive ? activeStyle(opt.color || 'accent') : ''}
-			class="px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 whitespace-nowrap flex items-center gap-1.5
+			class="px-3 py-1.5 rounded-lg text-xs font-medium transition-colors duration-150 whitespace-nowrap flex items-center gap-1.5 min-h-[36px] md:min-h-0 {isActive ? 'font-semibold' : ''}
 				{isActive ? '' : inactiveClasses[variant]}">
 			<span>{opt.label}</span>
 			{#if opt.count != null}
-				<span class="font-mono text-[11px] {isActive ? 'font-semibold' : 'opacity-75'}">{opt.count.toLocaleString()}</span>
+				<span class="text-xs {isActive ? 'font-semibold' : 'text-[var(--text-muted)]'}">{opt.count.toLocaleString()}</span>
 			{/if}
 		</button>
 	{/each}
