@@ -115,11 +115,12 @@ class PlaylistsViewModel @Inject constructor(
         }
     }
 
+    /** A tapped track plays first, then the rest of the playlist shuffled (playlists shuffle by default). */
     fun playTrack(index: Int) {
         val tracks = _uiState.value.playlistTracks
-        if (tracks.isNotEmpty()) {
-            playbackManager.playTracks(tracks, index)
-        }
+        if (index !in tracks.indices) return
+        val rest = tracks.filterIndexed { i, _ -> i != index }.shuffled()
+        playbackManager.playTracks(listOf(tracks[index]) + rest, 0)
     }
 
     val songActions = com.zonik.app.ui.components.SongActions(
@@ -380,7 +381,7 @@ private fun PlaylistDetailScreen(
                         .padding(padding),
                     contentPadding = PaddingValues(bottom = 16.dp)
                 ) {
-                    // Play all / Shuffle buttons
+                    // Shuffle (the default) / In order buttons
                     item {
                         Row(
                             modifier = Modifier
@@ -389,15 +390,6 @@ private fun PlaylistDetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             FilledTonalButton(
-                                onClick = onPlayAll,
-                                modifier = Modifier.weight(1f),
-                                enabled = tracks.isNotEmpty()
-                            ) {
-                                Icon(Icons.Default.PlayArrow, contentDescription = "Play All")
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Play All")
-                            }
-                            FilledTonalButton(
                                 onClick = onShuffle,
                                 modifier = Modifier.weight(1f),
                                 enabled = tracks.isNotEmpty()
@@ -405,6 +397,15 @@ private fun PlaylistDetailScreen(
                                 Icon(Icons.Default.Shuffle, contentDescription = "Shuffle")
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text("Shuffle")
+                            }
+                            FilledTonalButton(
+                                onClick = onPlayAll,
+                                modifier = Modifier.weight(1f),
+                                enabled = tracks.isNotEmpty()
+                            ) {
+                                Icon(Icons.Default.PlayArrow, contentDescription = "Play in order")
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("In order")
                             }
                         }
                     }

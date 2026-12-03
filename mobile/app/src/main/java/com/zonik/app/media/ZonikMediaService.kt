@@ -990,13 +990,18 @@ class ZonikMediaService : MediaLibraryService() {
                 val trackId = trackPart.removePrefix(TRACK_PREFIX)
                 val tracks = collectionTracks(collectionId)
                 val start = tracks.indexOfFirst { it.id == trackId }.coerceAtLeast(0)
-                tracks.map { buildFullMediaItem(it) } to start
+                if (collectionId.startsWith(PLAYLIST_PREFIX) && tracks.isNotEmpty()) {
+                    // Playlists shuffle by default: the tapped track, then the rest shuffled.
+                    val rest = tracks.filterIndexed { i, _ -> i != start }.shuffled()
+                    (listOf(tracks[start]) + rest).map { buildFullMediaItem(it) } to 0
+                } else tracks.map { buildFullMediaItem(it) } to start
             }
             id.startsWith(SHUFFLE_ALL_PREFIX) ->
                 collectionTracks(id.removePrefix(SHUFFLE_ALL_PREFIX)).shuffled().map { buildFullMediaItem(it) } to 0
             id.startsWith(PLAY_ALL_PREFIX) ->
                 collectionTracks(id.removePrefix(PLAY_ALL_PREFIX)).map { buildFullMediaItem(it) } to 0
-            else -> collectionTracks(id).map { buildFullMediaItem(it) } to 0  // the playlist row itself
+            // The playlist row itself: shuffled by default ("Play all" plays it in order).
+            else -> collectionTracks(id).shuffled().map { buildFullMediaItem(it) } to 0
         }
     }
 

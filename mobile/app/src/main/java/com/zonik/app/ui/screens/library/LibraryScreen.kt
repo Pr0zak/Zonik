@@ -271,9 +271,10 @@ class LibraryViewModel @Inject constructor(
     fun playPlaylist(playlistId: String) {
         viewModelScope.launch {
             try {
+                // Playlists play shuffled by default; the playlist page has "In order".
                 val tracks = libraryRepository.getPlaylistTracks(playlistId)
                 if (tracks.isNotEmpty()) {
-                    playbackManager.playTracks(tracks)
+                    playbackManager.playTracks(tracks.shuffled())
                 }
             } catch (_: Exception) {}
         }

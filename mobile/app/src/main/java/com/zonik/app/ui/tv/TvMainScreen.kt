@@ -240,7 +240,8 @@ class TvViewModel @Inject constructor(
                 val tracks = kotlinx.coroutines.withContext(Dispatchers.IO) {
                     libraryRepository.getPlaylistTracks(playlistId)
                 }
-                if (tracks.isNotEmpty()) playbackManager.playTracks(tracks)
+                // Playlists play shuffled by default.
+                if (tracks.isNotEmpty()) playbackManager.playTracks(tracks.shuffled())
             } catch (e: Exception) {
                 com.zonik.app.data.DebugLog.e("TvVM", "Play playlist failed", e)
             }
