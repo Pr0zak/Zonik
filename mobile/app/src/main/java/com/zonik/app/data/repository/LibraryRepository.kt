@@ -399,7 +399,7 @@ class LibraryRepository @Inject constructor(
 
     /**
      * Start radio from a track: server-first similar songs with local fallbacks.
-     * 1. getSimilarSongs2 (server Last.fm data)
+     * 1. getSimilarSongs2 (the server's sound-alike data)
      * 2. Same-genre tracks from server
      * 3. Same-artist tracks from local DB
      * 4. Random songs fallback

@@ -364,7 +364,7 @@ data class CancelTransferRequest(
 @Serializable
 data class CatalogResponse(
     val tracks: List<CatalogTrack> = emptyList(),
-    /** "deezer", or "lastfm" when Deezer failed or found nothing. */
+    /** "deezer", or "itunes" when Deezer failed or found nothing. */
     val source: String? = null,
     /** Set only when every catalog was unavailable. */
     val error: String? = null,

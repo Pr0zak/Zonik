@@ -11,8 +11,8 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Encrypts the credentials the apps keep in DataStore (the server API key, the Last.fm
- * session key) with an AES-GCM key held in the Android Keystore, so a copy of the app's data
+ * Encrypts the credentials the apps keep in DataStore (the server API key and the device
+ * token) with an AES-GCM key held in the Android Keystore, so a copy of the app's data
  * directory — a backup, a rooted read, an adb pull on a debuggable build — no longer yields a
  * working key.
  *

@@ -23,7 +23,7 @@ class SettingsRepository @Inject constructor(
     // hasSystemFeature is a binder round-trip — resolve it once, not on every flow emission.
     private val isTv: Boolean by lazy { context.isTvDevice() }
 
-    // The API key, the device token and the Last.fm session key are stored encrypted (see
+    // The API key and the device token are stored encrypted (see
     // CredentialCipher). DataStore re-emits on every settings change, and a Keystore decrypt is
     // not free, so the plain text of each stored value is kept and reused while the stored
     // value is unchanged. Two credentials alternate on every emission, hence a tiny map rather
@@ -82,9 +82,6 @@ class SettingsRepository @Inject constructor(
         prefs[SCROBBLING_ENABLED] ?: false
     }
 
-    val lastFmSessionKey: Flow<String?> = dataStore.data.map { prefs ->
-        prefs[LASTFM_SESSION_KEY]?.let { CredentialCipher.decrypt(it) }
-    }
 
     suspend fun saveServerConfig(config: ServerConfig) {
         dataStore.edit { prefs ->
@@ -109,9 +106,8 @@ class SettingsRepository @Inject constructor(
             prefs[DEVICE_TOKEN]?.takeIf { !CredentialCipher.isEncrypted(it) }?.let {
                 prefs[DEVICE_TOKEN] = CredentialCipher.encrypt(it)
             }
-            prefs[LASTFM_SESSION_KEY]?.takeIf { !CredentialCipher.isEncrypted(it) }?.let {
-                prefs[LASTFM_SESSION_KEY] = CredentialCipher.encrypt(it)
-            }
+            // Last.fm was removed from Zonik (server 0.63.0); drop a session key older builds stored.
+            prefs.remove(LASTFM_SESSION_KEY)
         }
     }
 
@@ -154,12 +150,6 @@ class SettingsRepository @Inject constructor(
         dataStore.edit { prefs -> prefs[SCROBBLING_ENABLED] = enabled }
     }
 
-    suspend fun setLastFmSessionKey(key: String?) {
-        dataStore.edit { prefs ->
-            if (key != null) prefs[LASTFM_SESSION_KEY] = CredentialCipher.encrypt(key)
-            else prefs.remove(LASTFM_SESSION_KEY)
-        }
-    }
 
     val audioCacheSizeMb: Flow<Int> = dataStore.data.map { prefs ->
         prefs[AUDIO_CACHE_SIZE_MB] ?: 500
@@ -337,6 +327,7 @@ class SettingsRepository @Inject constructor(
         private val SYNC_INTERVAL = intPreferencesKey("sync_interval")
         private val WIFI_ONLY = booleanPreferencesKey("wifi_only")
         private val SCROBBLING_ENABLED = booleanPreferencesKey("scrobbling_enabled")
+        // Only kept so the migration above can delete what older builds stored.
         private val LASTFM_SESSION_KEY = stringPreferencesKey("lastfm_session_key")
         private val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
         private val ADAPTIVE_BITRATE = booleanPreferencesKey("adaptive_bitrate")

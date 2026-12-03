@@ -113,7 +113,7 @@ data class SearchUiState(
     val getStates: Map<String, GetButtonState> = emptyMap(),
     /** Rows you pressed Get on, kept across query changes until cleared. */
     val pinned: Map<String, DownloadRow> = emptyMap(),
-    /** Catalog (Deezer/Last.fm) matches for the query, owned or not. */
+    /** Catalog (Deezer/iTunes) matches for the query, owned or not. */
     val catalog: List<CatalogTrack> = emptyList(),
     val isCatalogSearching: Boolean = false,
     val hasCatalogSearched: Boolean = false,
