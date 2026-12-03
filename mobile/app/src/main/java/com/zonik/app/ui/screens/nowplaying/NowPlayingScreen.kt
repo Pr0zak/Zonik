@@ -34,6 +34,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.input.pointer.pointerInput
@@ -1068,14 +1069,27 @@ private fun LyricsPanel(
                 ) {
                     itemsIndexed(lines) { i, line ->
                         val past = lyrics.synced && i < current
+                        val parsed = remember(line.text) { Karaoke.parse(line.text.ifBlank { "\u266A" }) }
+                        val ink = MaterialTheme.colorScheme.onSurface
+                        // The line being sung fills in word by word (estimated from line times
+                        // unless the lyrics carry word stamps); the rest waits half-lit.
+                        val shown: androidx.compose.ui.text.AnnotatedString =
+                            if (lyrics.synced && i == current) {
+                                val next = lines.getOrNull(i + 1)?.ms ?: -1L
+                                val n = Karaoke.filled(parsed, line.ms, next, positionMs)
+                                androidx.compose.ui.text.buildAnnotatedString {
+                                    withStyle(androidx.compose.ui.text.SpanStyle(color = accent)) { append(parsed.text.take(n)) }
+                                    withStyle(androidx.compose.ui.text.SpanStyle(color = ink.copy(alpha = 0.6f))) { append(parsed.text.drop(n)) }
+                                }
+                            } else androidx.compose.ui.text.AnnotatedString(parsed.text)
                         Text(
-                            text = line.text.ifBlank { "\u266A" },
+                            text = shown,
                             style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                             color = when {
-                                !lyrics.synced -> MaterialTheme.colorScheme.onSurface
-                                i == current -> MaterialTheme.colorScheme.onSurface
-                                past -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
-                                else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                                !lyrics.synced -> ink
+                                i == current -> ink
+                                past -> ink.copy(alpha = 0.35f)
+                                else -> ink.copy(alpha = 0.55f)
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
