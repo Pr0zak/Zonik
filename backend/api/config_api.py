@@ -380,6 +380,9 @@ async def test_service(service: str):
                     "limit": 1,
                 })
                 data = resp.json()
+                if data.get("error") == 33:
+                    from backend.services.lastfm import PRO_REQUIRED_MESSAGE
+                    return {"status": "error", "code": "pro_required", "message": PRO_REQUIRED_MESSAGE}
                 if "error" in data:
                     return {"status": "error", "message": data.get("message", "Invalid API key")}
                 return {"status": "ok", "message": "Connected"}
@@ -791,7 +794,10 @@ async def health_check():
                     "format": "json", "limit": 1,
                 })
                 data = resp.json()
-                if "error" in data:
+                if data.get("error") == 33:
+                    from backend.services.lastfm import PRO_REQUIRED_MESSAGE
+                    checks["lastfm"] = {"status": "error", "code": "pro_required", "message": PRO_REQUIRED_MESSAGE}
+                elif "error" in data:
                     checks["lastfm"] = {"status": "error", "message": data.get("message", "API error")}
                 else:
                     checks["lastfm"] = {"status": "ok", "message": "Connected"}

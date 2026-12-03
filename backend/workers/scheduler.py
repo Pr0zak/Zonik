@@ -44,6 +44,10 @@ _TASK_LABELS = {
 }
 
 
+# Scheduled tasks whose only data source is Last.fm reads.
+_LASTFM_READ_TASKS = {"lastfm_top_tracks", "discover_similar", "playlist_weekly_top", "remix_discovery"}
+
+
 async def run_task(task_name: str, db: AsyncSession, job_id: str | None = None):
     """Execute a scheduled task by name."""
     # Load task config for count
@@ -70,7 +74,16 @@ async def run_task(task_name: str, db: AsyncSession, job_id: str | None = None):
     await broadcast_job_update({"id": job_id, "type": task_name, "status": "running", "progress": 0, "total": 1, "description": desc})
 
     try:
-        if task_name == "library_scan":
+        # Tasks that only work with Last.fm data are skipped, with the reason in the job result,
+        # while Last.fm refuses reads (error 33 "Pro Required" since 2026-12-01).
+        skip_reason = None
+        if task_name in _LASTFM_READ_TASKS:
+            from backend.services.lastfm import read_block_reason
+            skip_reason = await read_block_reason()
+        if skip_reason:
+            log.info(f"Scheduled task {task_name} skipped: {skip_reason}")
+            job.result = json.dumps({"skipped": True, "reason": skip_reason})
+        elif task_name == "library_scan":
             from backend.services.scanner import scan_library
             result = await scan_library(db)
             job.result = json.dumps(result)

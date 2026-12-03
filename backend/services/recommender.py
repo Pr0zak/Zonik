@@ -211,7 +211,19 @@ async def build_taste_profile(db: AsyncSession, user_id: str | None = None) -> d
     lastfm_top_artists = []
     lastfm_top_tracks = []
     settings = get_settings()
-    if owner and settings.lastfm.api_key and settings.lastfm.username:
+    from backend.services.lastfm import read_block_reason
+    if owner and settings.lastfm.api_key and settings.lastfm.username and await read_block_reason():
+        # Last.fm refuses reads: reuse the history stored with the previous profile rather than
+        # overwriting it with nothing (it is not blended into top_artists a second time).
+        prev = await db.get(TasteProfile, user_id or "default")
+        if prev and prev.profile_data:
+            try:
+                prev_data = json.loads(prev.profile_data) if isinstance(prev.profile_data, str) else prev.profile_data
+                lastfm_top_artists = prev_data.get("lastfm_top_artists") or []
+                lastfm_top_tracks = prev_data.get("lastfm_top_tracks") or []
+            except (ValueError, TypeError, AttributeError):
+                pass
+    elif owner and settings.lastfm.api_key and settings.lastfm.username:
         try:
             from backend.services.lastfm import get_user_top_artists, get_user_top_tracks
             lastfm_top_artists = await get_user_top_artists(settings.lastfm.username, period="6month", limit=50)
@@ -1274,6 +1286,25 @@ async def refresh_recommendations(
 
     if on_progress:
         await on_progress(step, total_steps, "Saving recommendations...")
+
+    # While Last.fm refuses reads most sourcing strategies return nothing; keep the current
+    # recommendations instead of replacing them with an almost empty list.
+    from backend.services.lastfm import reads_blocked, PRO_REQUIRED_MESSAGE
+    if reads_blocked():
+        existing_pending = (await db.execute(
+            select(func.count()).select_from(Recommendation).where(
+                Recommendation.status == "pending", _rec_owned_by(user_id))
+        )).scalar() or 0
+        if existing_pending > len(top):
+            log.warning("Recommendation refresh kept %d existing recommendations: %s", existing_pending, PRO_REQUIRED_MESSAGE)
+            if on_progress:
+                await on_progress(total_steps, total_steps, "Kept the current recommendations")
+            return {
+                "candidates_sourced": len(candidates),
+                "recommendations_saved": 0,
+                "kept_existing": existing_pending,
+                "reason": PRO_REQUIRED_MESSAGE,
+            }
 
     # Step 5: Expire old pending recommendations
     await db.execute(

@@ -19,6 +19,58 @@ LASTFM_BASE = "https://ws.audioscrobbler.com/2.0/"
 _last_call: float = 0
 _rate_lock = asyncio.Lock()
 
+# Since 2026-12-01 Last.fm refuses every read method with error 33 "Pro Required" (HTTP 403)
+# unless the API key's owner has a Pro subscription. Writes (scrobble, love) and auth still work.
+# When a read comes back that way, reads stop for READ_BLOCK_RECHECK_S (no point sending hundreds
+# of refused calls) and read_block_reason() tells callers and the health check why.
+READ_BLOCK_RECHECK_S = 6 * 3600
+PRO_REQUIRED_MESSAGE = (
+    "Last.fm now needs a Pro subscription on the API key's account for chart, similar-track, "
+    "tag and track-info data. Scrobbling still works."
+)
+_reads_blocked_until: float = 0.0
+_reads_checked: bool = False
+
+
+def _mark_reads_blocked() -> None:
+    global _reads_blocked_until, _reads_checked
+    if time.time() >= _reads_blocked_until:
+        log.warning("Last.fm reads refused: error 33 Pro Required; pausing Last.fm reads for %d h",
+                    READ_BLOCK_RECHECK_S // 3600)
+    _reads_blocked_until = time.time() + READ_BLOCK_RECHECK_S
+    _reads_checked = True
+
+
+def reads_blocked() -> bool:
+    """True while Last.fm is known to refuse reads (no network call)."""
+    return time.time() < _reads_blocked_until
+
+
+async def read_block_reason() -> str | None:
+    """Why Last.fm reads can't be used right now, or None if they work (or no key is set).
+
+    Probes once with a cheap call when the state is unknown or the pause has run out.
+    """
+    global _reads_checked, _reads_blocked_until
+    if not get_settings().lastfm.api_key:
+        return None
+    if reads_blocked():
+        return PRO_REQUIRED_MESSAGE
+    # Unknown yet, or a pause that has run out: one cheap call settles it.
+    if not _reads_checked or _reads_blocked_until:
+        await lastfm_api("chart.getTopArtists", {"limit": "1"})
+        _reads_checked = True
+        if not reads_blocked():
+            _reads_blocked_until = 0.0
+    return PRO_REQUIRED_MESSAGE if reads_blocked() else None
+
+
+def _is_pro_required(status_code: int, body: dict | None) -> bool:
+    if isinstance(body, dict) and body.get("error") == 33:
+        return True
+    return status_code == 403 and isinstance(body, dict) and "pro required" in str(body.get("message", "")).lower()
+
+
 # Persistent HTTP client (reuses TCP connections across calls)
 _http_client: httpx.AsyncClient | None = None
 
@@ -46,7 +98,10 @@ async def _rate_limit(min_interval: float = 0.35):
 
 
 async def lastfm_api(method: str, params: dict | None = None) -> dict | None:
-    """Make a Last.fm read API call."""
+    """Make a Last.fm read API call. Returns None on any failure, and at once while reads are
+    known to be refused (see read_block_reason)."""
+    if reads_blocked():
+        return None
     await _rate_limit()
     settings = get_settings()
     p = {"method": method, "api_key": settings.lastfm.api_key, "format": "json"}
@@ -62,9 +117,16 @@ async def lastfm_api(method: str, params: dict | None = None) -> dict | None:
             log.warning("Last.fm rate limited, backing off 5s")
             await asyncio.sleep(5)
             return None
+        try:
+            body = resp.json()
+        except ValueError:
+            body = None
+        if _is_pro_required(resp.status_code, body):
+            _mark_reads_blocked()
+            return None
         if resp.status_code != 200:
             return None
-        return resp.json()
+        return body
     except Exception as e:
         log.warning(f"Last.fm API error: {e}")
         return None
@@ -266,8 +328,12 @@ async def scrobble_track(artist: str, track: str, timestamp: int, session_key: s
     return await lastfm_write("track.scrobble", params, session_key)
 
 
-async def get_loved_tracks(username: str, limit: int = 1000) -> set[tuple[str, str]]:
-    """Get all loved tracks from Last.fm as a set of (artist_lower, title_lower) tuples."""
+async def get_loved_tracks(username: str, limit: int = 1000) -> set[tuple[str, str]] | None:
+    """Get all loved tracks from Last.fm as a set of (artist_lower, title_lower) tuples.
+
+    None when the list couldn't be read (so a caller never mistakes a refused read for
+    "nothing loved yet" and re-sends every favorite).
+    """
     loved = set()
     page = 1
     while True:
@@ -275,6 +341,8 @@ async def get_loved_tracks(username: str, limit: int = 1000) -> set[tuple[str, s
             "user": username, "limit": str(min(limit, 200)), "page": str(page),
         })
         if not data:
+            if page == 1:
+                return None
             break
         tracks = data.get("lovedtracks", {}).get("track", [])
         if not tracks:

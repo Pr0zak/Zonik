@@ -38,10 +38,18 @@ async def sync_loved_tracks(session_key: str, username: str = "", on_progress=No
     already_loved: set[tuple[str, str]] = set()
     if username:
         try:
-            already_loved = await get_loved_tracks(username)
-            log.info(f"Last.fm has {len(already_loved)} loved tracks")
+            loved = await get_loved_tracks(username)
         except Exception as e:
             log.warning(f"Could not fetch Last.fm loved tracks: {e}")
+            loved = None
+        # Without the loved list every favorite would be sent again on each run, so stop.
+        if loved is None:
+            from backend.services.lastfm import read_block_reason
+            reason = await read_block_reason() or "Couldn't read your loved tracks from Last.fm."
+            log.warning(f"Love Sync skipped: {reason}")
+            return {"synced": 0, "skipped": 0, "errors": 0, "total": 0, "skipped_run": True, "reason": reason}
+        already_loved = loved
+        log.info(f"Last.fm has {len(already_loved)} loved tracks")
 
     from backend.services.user_data import owner_id
 
