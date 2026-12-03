@@ -110,22 +110,52 @@ def from_file(abs_path: Path) -> tuple[str, str] | None:
     return None
 
 
+LRCLIB_SEARCH_URL = "https://lrclib.net/api/search"
+
+
+def _lyrics_of(data: dict) -> str | None:
+    if not data or data.get("instrumental"):
+        return None
+    return data.get("syncedLyrics") or data.get("plainLyrics") or None
+
+
 async def from_lrclib(client: httpx.AsyncClient, artist: str, title: str, album: str | None,
                       duration: float | None) -> str | None:
-    """Lyrics text from LRCLIB (timed when it has them), or None for none found."""
+    """Lyrics text from LRCLIB (timed when it has them), or None for none found.
+
+    LRCLIB's exact lookup wants artist, title, album and duration to match its record, so it
+    misses on a different album name (a single, a deluxe edition) or a few seconds' difference.
+    Tried in order: the exact lookup, the same without the album, then a search by artist and
+    title keeping the closest duration (within 5 s when the duration is known), timed first.
+    """
     params = {"artist_name": artist, "track_name": title}
-    if album:
-        params["album_name"] = album
     if duration:
         params["duration"] = str(round(duration))
-    r = await client.get(LRCLIB_URL, params=params)
+    attempts = [dict(params, album_name=album)] if album else []
+    attempts.append(params)
+    for p in attempts:
+        r = await client.get(LRCLIB_URL, params=p)
+        if r.status_code == 404:
+            continue
+        r.raise_for_status()
+        data = r.json()
+        if data.get("instrumental"):
+            return None
+        text = _lyrics_of(data)
+        if text:
+            return text
+
+    r = await client.get(LRCLIB_SEARCH_URL, params={"artist_name": artist, "track_name": title})
     if r.status_code == 404:
         return None
     r.raise_for_status()
-    data = r.json()
-    if data.get("instrumental"):
-        return None
-    return data.get("syncedLyrics") or data.get("plainLyrics") or None
+    rows = [x for x in (r.json() or []) if isinstance(x, dict) and _lyrics_of(x)]
+    if duration:
+        rows = [x for x in rows if x.get("duration") and abs(float(x["duration"]) - duration) <= 5]
+        rows.sort(key=lambda x: (not x.get("syncedLyrics"), abs(float(x["duration"]) - duration)))
+    else:
+        rows.sort(key=lambda x: not x.get("syncedLyrics"))
+    return _lyrics_of(rows[0]) if rows else None
 
 
 def payload(row: TrackLyrics | None) -> dict:
@@ -203,10 +233,12 @@ async def find(db: AsyncSession, track: "Track | TrackInfo", online: bool, clien
     return row
 
 
-async def get_or_find(db: AsyncSession, track_id: str, online: bool) -> dict:
-    """The track's lyrics, looked up now if they never were (or a miss has gone stale)."""
+async def get_or_find(db: AsyncSession, track_id: str, online: bool, refresh: bool = False) -> dict:
+    """The track's lyrics, looked up now if they never were (or a miss has gone stale).
+    [refresh] looks a stored miss up again at once (the app's "Search again"); found lyrics
+    are kept as they are."""
     row = await db.get(TrackLyrics, track_id)
-    if row is not None and not _stale(row):
+    if row is not None and not _stale(row) and not (refresh and row.status != "found"):
         return payload(row)
     track = (await db.execute(
         select(Track).options(selectinload(Track.artist), selectinload(Track.album)).where(Track.id == track_id)

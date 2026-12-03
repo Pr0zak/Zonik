@@ -289,12 +289,13 @@ async def get_stats(days: int = 30, db: AsyncSession = Depends(get_db)):
 
 
 @router.get("/lyrics/{track_id}")
-async def track_lyrics(track_id: str, db: AsyncSession = Depends(get_db)):
+async def track_lyrics(track_id: str, refresh: bool = False, db: AsyncSession = Depends(get_db)):
     """A track's lyrics for the visualizer's flying words: {status, synced, lines: [{ms, text}]}.
 
     Looked up now if they never were (the file, then LRCLIB when lyrics_online allows), so a
-    track the scheduled Lyrics Fetch has not reached still gets them.
+    track the scheduled Lyrics Fetch has not reached still gets them. ?refresh=true looks a
+    stored miss up again now instead of waiting for the 30-day retry.
     """
     from backend.services import lyrics as lyrics_service
     online = bool(_payload(await _load(db))["config"].get("lyrics_online", True))
-    return await lyrics_service.get_or_find(db, track_id, online)
+    return await lyrics_service.get_or_find(db, track_id, online, refresh=refresh)
