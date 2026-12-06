@@ -17,7 +17,6 @@
 		ChevronDown, ChevronUp, ChevronsUpDown, Sparkles, Library
 	} from 'lucide-svelte';
 	import PageHeader from '../../components/ui/PageHeader.svelte';
-	import Card from '../../components/ui/Card.svelte';
 	import Button from '../../components/ui/Button.svelte';
 	import Badge from '../../components/ui/Badge.svelte';
 	import Skeleton from '../../components/ui/Skeleton.svelte';
@@ -758,8 +757,9 @@
 
 	<ScheduleLink tasks={['library_scan', 'upgrade_scan']} anchor="library" class="mb-4" />
 
-	<!-- Toolbar: what to show, search, view controls; figures sit in the section header. -->
-	<Section source="lib" icon={Library} from="From your library" class="mb-4"
+	<!-- One Library section holds the toolbar (what to show, search, view controls), the list or
+	     grid, and the page controls; the count sits in the section header. -->
+	<Section source="lib" icon={Library}
 		title={selectedArtist ? selectedArtist.name : tabs.find(t => t.id === tab)?.label}
 		aside={!selectedArtist && !loading && !loadError ? `${currentTotal.toLocaleString()} ${tab === 'tracks' ? (currentTotal === 1 ? 'track' : 'tracks') : tab === 'artists' ? (currentTotal === 1 ? 'artist' : 'artists') : (currentTotal === 1 ? 'album' : 'albums')}` : ''}>
 		<div class="tb">
@@ -894,8 +894,8 @@
 				<Button variant="secondary" size="sm" onclick={toggleSelectMode}>Cancel</Button>
 			</div>
 		{/if}
-	</Section>
 
+	<div class="body">
 	<!-- TRACKS TAB -->
 	{#if tab === 'tracks'}
 		{#if loadError && !loading}
@@ -938,7 +938,7 @@
 									{/if}
 									{#if track.format}
 										<div class="absolute top-1.5 right-1.5">
-											<span class="text-[11px] font-mono font-bold px-1.5 py-0.5 rounded bg-black/70 backdrop-blur-sm text-white/90 border border-white/10">{track.format}</span>
+											<span class="text-[11px] tabular-nums font-bold px-1.5 py-0.5 rounded bg-black/70 backdrop-blur-sm text-white/90 border border-white/10">{track.format}</span>
 										</div>
 									{/if}
 									{#if !track.analyzed}
@@ -971,7 +971,7 @@
 							</div>
 							<p class="text-xs text-[var(--text-muted)] truncate">{track.artist || 'Unknown'}</p>
 							{#if track.format || track.bitrate}
-								<p class="text-xs text-[var(--text-disabled)] font-mono truncate">{track.format?.toUpperCase() || ''}{track.format && track.bitrate ? ', ' : ''}{track.bitrate ? Math.round(track.bitrate / 1000) + 'k' : ''}</p>
+								<p class="text-xs text-[var(--text-disabled)] tabular-nums truncate">{track.format?.toUpperCase() || ''}{track.format && track.bitrate ? ', ' : ''}{track.bitrate ? Math.round(track.bitrate / 1000) + 'k' : ''}</p>
 							{/if}
 							{#if trackMoods[track.id]}
 								<div class="flex gap-1 flex-wrap mt-0.5">
@@ -984,54 +984,53 @@
 					{/each}
 				</div>
 			{:else}
-				<!-- List view: mobile card list -->
+				<!-- List view, phone: one compact row per track (cover, title, artist and album, format
+				     and time, then favorite and menu inline) instead of the table. -->
 				{#if $isMobile}
-					<div class="space-y-1">
+					<div>
 						{#each tracks as track}
-							<button class="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-[var(--surface-container-high)] transition-colors
-								{selectMode && selected.has(track.id) ? 'bg-[var(--color-accent)]/10 ring-1 ring-[var(--color-accent)]' : highlightTrackId === track.id ? 'bg-sky-500/[0.08] ring-1 ring-sky-500/50' : 'bg-[var(--surface-base)]'}"
-								onclick={() => selectMode ? toggleSelect(track.id) : playTrack(track)}>
-								{#if selectMode}
-									<div class="w-5 h-5 rounded border-2 flex items-center justify-center flex-shrink-0
-										{selected.has(track.id) ? 'bg-[var(--color-accent)] border-[var(--color-accent)]' : 'border-[var(--text-disabled)]'}">
-										{#if selected.has(track.id)}
-											<svg class="w-3 h-3 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg>
+							<div class="zrow mrow {selectMode && selected.has(track.id) ? 'sel-on' : highlightTrackId === track.id ? 'hl' : ''}">
+								<button class="flex items-center gap-3 flex-1 min-w-0 min-h-[44px] text-left"
+									onclick={() => selectMode ? toggleSelect(track.id) : playTrack(track)}
+									aria-label={selectMode ? `Select ${track.title}` : `Play ${track.title}`} aria-pressed={selectMode ? selected.has(track.id) : undefined}>
+									{#if selectMode}
+										<div class="w-5 h-5 rounded border-2 flex items-center justify-center flex-shrink-0
+											{selected.has(track.id) ? 'bg-[var(--color-accent)] border-[var(--color-accent)]' : 'border-[var(--muted)]'}">
+											{#if selected.has(track.id)}
+												<svg class="w-3 h-3 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg>
+											{/if}
+										</div>
+									{/if}
+									<div class="relative w-10 h-10 rounded bg-[var(--surface-2)] overflow-hidden flex-shrink-0">
+										<div class="flex items-center justify-center w-full h-full"><Music class="w-4 h-4 text-[var(--muted)]" /></div>
+										{#if coverUrl(track.cover_art)}
+											<img src={coverUrl(track.cover_art)} alt="" class="absolute inset-0 w-full h-full object-cover" loading="lazy"
+												onerror={(e) => { e.currentTarget.style.display = 'none'; }} />
 										{/if}
 									</div>
-								{/if}
-								<div class="relative w-10 h-10 rounded bg-[var(--surface-container)] overflow-hidden flex-shrink-0">
-									<div class="flex items-center justify-center w-full h-full"><Music class="w-4 h-4 text-[var(--text-disabled)]" /></div>
-									{#if coverUrl(track.cover_art)}
-										<img src={coverUrl(track.cover_art)} alt="" class="absolute inset-0 w-full h-full object-cover" loading="lazy"
-											onerror={(e) => { e.currentTarget.style.display = 'none'; }} />
-									{/if}
-								</div>
-								<div class="flex-1 min-w-0 text-left">
-									<p class="text-sm font-medium text-[var(--text-primary)] truncate">{track.title}</p>
-									<p class="text-xs text-[var(--text-muted)] truncate">{track.artist || 'Unknown'}{#if track.album} — {track.album}{/if}</p>
-								</div>
-								<div class="flex items-center gap-1 flex-shrink-0">
-									{#if track.format}
-										<FormatBadge format={track.format} class="text-[11px]" />
-									{/if}
-									<span class="text-xs text-[var(--text-muted)] font-mono w-10 text-right">{formatDuration(track.duration)}</span>
-								</div>
-							</button>
-							<div class="flex items-center justify-end gap-0 -mt-1 pr-1">
-								<button aria-label="Favorite" aria-pressed={favTrackIds.has(track.id)} onclick={(e) => { e.stopPropagation(); toggleFav('track', track.id, e); }}
-									class="min-w-[44px] min-h-[44px] flex items-center justify-center transition-colors {favTrackIds.has(track.id) ? 'text-red-400' : 'text-[var(--text-muted)] hover:text-red-400'}">
-									<Heart class="w-3.5 h-3.5" fill={favTrackIds.has(track.id) ? 'currentColor' : 'none'} />
+									<div class="flex-1 min-w-0">
+										<p class="text-[15px] font-semibold text-[var(--ink)] truncate">{track.title}</p>
+										<p class="text-xs text-[var(--muted)] truncate">{[track.artist || 'Unknown', track.album].filter(Boolean).join(', ')}</p>
+									</div>
+									<div class="flex flex-col items-end flex-shrink-0 text-xs text-[var(--muted)] tabular-nums leading-tight">
+										{#if track.format}<FormatBadge format={track.format} class="text-[11px]" />{/if}
+										<span>{formatDuration(track.duration)}</span>
+									</div>
+								</button>
+								<button aria-label="Favorite {track.title}" aria-pressed={favTrackIds.has(track.id)} onclick={(e) => { e.stopPropagation(); toggleFav('track', track.id, e); }}
+									class="ib -mx-1 {favTrackIds.has(track.id) ? 'text-red-400' : 'text-[var(--muted)] hover:text-red-400'}">
+									<Heart class="w-4 h-4" fill={favTrackIds.has(track.id) ? 'currentColor' : 'none'} />
 								</button>
 								<button aria-label="More actions for {track.title}" aria-haspopup="menu" aria-expanded={menuTrack?.id === track.id} onclick={(e) => { e.stopPropagation(); openMenu(track, e); }}
-									class="min-w-[44px] min-h-[44px] flex items-center justify-center text-[var(--text-disabled)] hover:text-[var(--text-primary)] transition-colors">
-									<MoreVertical class="w-3.5 h-3.5" />
+									class="ib -mr-2 text-[var(--muted)] hover:text-[var(--ink)]">
+									<MoreVertical class="w-4 h-4" />
 								</button>
 							</div>
 						{/each}
 					</div>
 				{:else}
 				<!-- List view: desktop table -->
-				<Card padding="p-0">
+				<div class="-mx-1">
 					<DataTable
 						columns={[]}
 						rows={tracks}
@@ -1114,10 +1113,10 @@
 								</td>
 							{/if}
 							{#if colVisible('bitrate')}
-								<td class="px-3 py-2 text-[var(--text-muted)] font-mono text-xs">{track.bitrate ? Math.round(track.bitrate / 1000) + 'k' : '—'}</td>
+								<td class="px-3 py-2 text-[var(--text-muted)] tabular-nums text-xs">{track.bitrate ? Math.round(track.bitrate / 1000) + 'k' : '—'}</td>
 							{/if}
 							{#if colVisible('plays')}
-								<td class="px-3 py-2 text-[var(--text-muted)] font-mono text-xs">{track.play_count || 0}</td>
+								<td class="px-3 py-2 text-[var(--text-muted)] tabular-nums text-xs">{track.play_count || 0}</td>
 							{/if}
 							{#if colVisible('rating')}
 								<td class="px-3 py-2" onclick={(e) => e.stopPropagation()}>
@@ -1133,7 +1132,7 @@
 								</td>
 							{/if}
 							{#if colVisible('time')}
-								<td class="px-3 py-2 text-[var(--text-muted)] font-mono text-xs">{formatDuration(track.duration)}</td>
+								<td class="px-3 py-2 text-[var(--text-muted)] tabular-nums text-xs">{formatDuration(track.duration)}</td>
 							{/if}
 							<td class="px-3 py-2 w-20">
 								<div class="flex items-center gap-0.5">
@@ -1149,7 +1148,7 @@
 							</td>
 						{/snippet}
 					</DataTable>
-				</Card>
+				</div>
 				{/if}
 			{/if}
 
@@ -1212,12 +1211,12 @@
 
 			{#if artistTracks.length}
 				<h3 class="text-sm font-semibold text-[var(--text-muted)] mb-3">Tracks</h3>
-				<Card padding="p-0">
-					<div class="space-y-0.5">
+				<div>
+					<div>
 						{#each artistTracks as track, i}
-							<div class="flex items-center gap-3 px-4 py-2.5 hover:bg-[var(--surface-container-high)] transition-colors group">
+							<div class="zrow group">
 								<button class="flex items-center gap-3 flex-1 min-w-0 text-left" onclick={() => playTrack(track)}>
-									<span class="text-xs text-[var(--text-disabled)] font-mono w-6 text-right">{i + 1}</span>
+									<span class="text-xs text-[var(--text-disabled)] tabular-nums w-6 text-right">{i + 1}</span>
 									<div class="relative w-8 h-8 rounded bg-[var(--surface-base)] overflow-hidden flex-shrink-0">
 										<div class="flex items-center justify-center w-full h-full"><Music class="w-3 h-3 text-[var(--text-disabled)]" /></div>
 										{#if coverUrl(track.cover_art)}
@@ -1229,7 +1228,7 @@
 										<p class="text-sm font-medium text-[var(--text-primary)] truncate">{track.title}</p>
 										<p class="text-xs text-[var(--text-muted)] truncate">{track.album || ''}</p>
 									</div>
-									<span class="text-xs text-[var(--text-muted)] font-mono">{formatDuration(track.duration)}</span>
+									<span class="text-xs text-[var(--text-muted)] tabular-nums">{formatDuration(track.duration)}</span>
 								</button>
 								<div class="flex items-center gap-0.5">
 									<button aria-label="Favorite" aria-pressed={favTrackIds.has(track.id)} onclick={(e) => toggleFav('track', track.id, e)}
@@ -1244,7 +1243,7 @@
 							</div>
 						{/each}
 					</div>
-				</Card>
+				</div>
 			{/if}
 		{:else if loadError && !loading}
 			<ErrorState title="Couldn't load the library" onretry={loadData} />
@@ -1287,10 +1286,10 @@
 					{/each}
 				</div>
 			{:else}
-				<Card padding="p-0">
-					<div class="space-y-0.5">
+				<div>
+					<div>
 						{#each artists as artist}
-							<div class="w-full flex items-center gap-3 px-4 py-3 hover:bg-[var(--surface-container-high)] transition-colors">
+							<div class="zrow">
 								<button class="flex items-center gap-3 flex-1 min-w-0 text-left" onclick={() => openArtist(artist)}>
 									<div class="relative w-10 h-10 rounded-full bg-[var(--surface-base)] overflow-hidden flex-shrink-0">
 										<div class="flex items-center justify-center w-full h-full"><Users class="w-4 h-4 text-[var(--text-disabled)]" /></div>
@@ -1302,7 +1301,7 @@
 									<div class="flex-1 min-w-0">
 										<p class="text-sm font-medium text-[var(--text-primary)]">{artist.name}</p>
 									</div>
-									<span class="text-xs text-[var(--text-muted)] font-mono">{artist.track_count} tracks</span>
+									<span class="text-xs text-[var(--text-muted)] tabular-nums">{artist.track_count} tracks</span>
 								</button>
 								<button aria-label="Favorite" aria-pressed={favArtistIds.has(artist.id)} onclick={(e) => toggleFav('artist', artist.id, e)}
 									class="ib {favArtistIds.has(artist.id) ? 'text-red-400' : 'text-[var(--text-muted)] hover:text-red-400'}">
@@ -1311,7 +1310,7 @@
 							</div>
 						{/each}
 					</div>
-				</Card>
+				</div>
 			{/if}
 		{:else}
 			<EmptyState title="No artists found" description={search ? 'Try a different search term.' : 'Scan the library to add the artists in your music folder.'}>
@@ -1351,7 +1350,7 @@
 									<div class="absolute inset-0 bg-black/0 group-hover:bg-black/30 transition-colors"></div>
 									{#if album.year}
 										<div class="absolute top-1.5 right-1.5">
-											<span class="text-[11px] font-mono font-bold px-1.5 py-0.5 rounded bg-black/60 text-white/80">{album.year}</span>
+											<span class="text-[11px] tabular-nums font-bold px-1.5 py-0.5 rounded bg-black/60 text-white/80">{album.year}</span>
 										</div>
 									{/if}
 								</div>
@@ -1368,10 +1367,10 @@
 					{/each}
 				</div>
 			{:else}
-				<Card padding="p-0">
-					<div class="space-y-0.5">
+				<div>
+					<div>
 						{#each albums as album}
-							<div class="w-full flex items-center gap-3 px-4 py-3 hover:bg-[var(--surface-container-high)] transition-colors">
+							<div class="zrow">
 								<button class="flex items-center gap-3 flex-1 min-w-0 text-left" onclick={() => openAlbum(album)}>
 									<div class="relative w-10 h-10 rounded bg-[var(--surface-base)] overflow-hidden flex-shrink-0">
 										<div class="flex items-center justify-center w-full h-full"><Disc3 class="w-4 h-4 text-[var(--text-disabled)]" /></div>
@@ -1385,7 +1384,7 @@
 										<p class="text-xs text-[var(--text-muted)] truncate">{album.artist || 'Various'}</p>
 									</div>
 									<div class="text-right flex-shrink-0">
-										{#if album.year}<span class="text-xs text-[var(--text-muted)] font-mono">{album.year}</span>{/if}
+										{#if album.year}<span class="text-xs text-[var(--text-muted)] tabular-nums">{album.year}</span>{/if}
 										<p class="text-xs text-[var(--text-disabled)]">{album.track_count} tracks</p>
 									</div>
 								</button>
@@ -1396,7 +1395,7 @@
 							</div>
 						{/each}
 					</div>
-				</Card>
+				</div>
 			{/if}
 		{:else}
 			<EmptyState title="No albums found" description={search ? 'Try a different search term.' : 'Scan the library to add the albums in your music folder.'}>
@@ -1407,8 +1406,11 @@
 	{/if}
 
 	{#if !selectedArtist}
-		<Pagination total={currentTotal} {offset} {limit} limitOptions={limitOptions} onchange={handlePageChange} />
+		<!-- Prev/next only: the per-page choice lives once, in the toolbar above. -->
+		<Pagination total={currentTotal} {offset} {limit} limitOptions={[]} onchange={handlePageChange} />
 	{/if}
+	</div>
+	</Section>
 </div>
 
 <!-- Track action menu -->
@@ -1494,31 +1496,31 @@
 					{#if editTrack.format}
 						<div>
 							<span class="text-xs text-[var(--text-disabled)]">Format</span>
-							<span class="text-xs text-[var(--text-muted)] ml-1 font-mono">{editTrack.format?.toUpperCase()}</span>
+							<span class="text-xs text-[var(--text-muted)] ml-1 tabular-nums">{editTrack.format?.toUpperCase()}</span>
 						</div>
 					{/if}
 					{#if editTrack.bitrate}
 						<div>
 							<span class="text-xs text-[var(--text-disabled)]">Bitrate</span>
-							<span class="text-xs text-[var(--text-muted)] ml-1 font-mono">{editTrack.bitrate}k</span>
+							<span class="text-xs text-[var(--text-muted)] ml-1 tabular-nums">{editTrack.bitrate}k</span>
 						</div>
 					{/if}
 					{#if editTrack.sample_rate}
 						<div>
 							<span class="text-xs text-[var(--text-disabled)]">Sample rate</span>
-							<span class="text-xs text-[var(--text-muted)] ml-1 font-mono">{(editTrack.sample_rate / 1000).toFixed(1)}kHz</span>
+							<span class="text-xs text-[var(--text-muted)] ml-1 tabular-nums">{(editTrack.sample_rate / 1000).toFixed(1)}kHz</span>
 						</div>
 					{/if}
 					{#if editTrack.bit_depth}
 						<div>
 							<span class="text-xs text-[var(--text-disabled)]">Bit depth</span>
-							<span class="text-xs text-[var(--text-muted)] ml-1 font-mono">{editTrack.bit_depth}-bit</span>
+							<span class="text-xs text-[var(--text-muted)] ml-1 tabular-nums">{editTrack.bit_depth}-bit</span>
 						</div>
 					{/if}
 					{#if editTrack.file_size}
 						<div>
 							<span class="text-xs text-[var(--text-disabled)]">Size</span>
-							<span class="text-xs text-[var(--text-muted)] ml-1 font-mono">{formatSize(editTrack.file_size)}</span>
+							<span class="text-xs text-[var(--text-muted)] ml-1 tabular-nums">{formatSize(editTrack.file_size)}</span>
 						</div>
 					{/if}
 				</div>
@@ -1565,7 +1567,7 @@
 						</div>
 						<div class="flex items-center gap-2 ml-3 shrink-0">
 							{#if t.match != null}
-								<span class="text-xs text-[var(--text-muted)] font-mono">{Math.round((t.match || 0) * 100)}%</span>
+								<span class="text-xs text-[var(--text-muted)] tabular-nums">{Math.round((t.match || 0) * 100)}%</span>
 							{/if}
 							{#if t.in_library}
 								<Badge variant="success">In library</Badge>
@@ -1806,6 +1808,13 @@
 	.chip button:hover { color: var(--ink); }
 
 	.selbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+
+	/* The list or grid sits under the toolbar, inside the same section. */
+	.body { margin-top: 14px; }
+	/* Phone track rows: tight gaps so title, favorite and menu share one line at 412 px. */
+	.mrow { gap: 8px; }
+	.mrow.sel-on { background: color-mix(in srgb, var(--s1) 12%, transparent); border-radius: 10px; }
+	.mrow.hl { background: color-mix(in srgb, var(--s1) 10%, transparent); border-radius: 10px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--s1) 50%, transparent); }
 
 	@media (min-width: 768px) {
 		.seg { flex: 0 0 auto; }

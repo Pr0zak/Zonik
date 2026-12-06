@@ -2,10 +2,10 @@
 	import { onMount } from 'svelte';
 	import { api } from '$lib/api.js';
 	import { confirmAction, addToast, playTrack as storePlayTrack } from '$lib/stores.js';
-	import { formatDuration, coverUrl } from '$lib/utils.js';
+	import { formatDuration, coverUrl, inputClass } from '$lib/utils.js';
 	import { Heart, Music, Play, Upload, Shuffle, Search } from 'lucide-svelte';
 	import PageHeader from '../../components/ui/PageHeader.svelte';
-	import Card from '../../components/ui/Card.svelte';
+	import Section from '../../components/ui/Section.svelte';
 	import Button from '../../components/ui/Button.svelte';
 	import Skeleton from '../../components/ui/Skeleton.svelte';
 	import EmptyState from '../../components/ui/EmptyState.svelte';
@@ -108,11 +108,6 @@
 		subtitle={!loading && total ? `${total} favorites` : ''}>
 		{#snippet actions()}
 			{#if favorites.length}
-				<div class="relative hidden sm:block">
-					<Search class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-disabled)]" />
-					<input type="text" bind:value={filterQuery} placeholder="Filter this page" aria-label="Filter this page"
-						class="bg-[var(--surface-lowest)] ghost-border rounded-lg pl-8 pr-3 py-1.5 text-xs w-44 text-[var(--text-body)] placeholder-[var(--text-disabled)] focus:outline-none focus:border-[var(--border-focus)]" />
-				</div>
 				<Button variant="primary" size="sm" onclick={() => playAllFavorites(false)}>
 					<Play class="w-3.5 h-3.5" fill="currentColor" /> Play all
 				</Button>
@@ -127,23 +122,30 @@
 	</PageHeader>
 
 	{#if loading}
-		<Card padding="p-0">
+		<Section source="lib" icon={Heart} title="Your favorites">
 			<Skeleton variant="list-item" count={8} />
-		</Card>
+		</Section>
 	{:else if favorites.length}
-		<Card padding="p-0">
-			<div class="divide-y divide-white/[0.03]">
+		<!-- One section holds the filter and the list; the filter sits here (not in the page header)
+		     so it shows on the phone too. -->
+		<Section source="lib" icon={Heart} title="Your favorites"
+			aside={filterQuery.trim() ? `${filteredFavorites.length} of ${favorites.length} on this page` : `${total} in all`}>
+			<div class="relative mb-2 sm:max-w-xs">
+				<Search class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted)] pointer-events-none" />
+				<input type="search" bind:value={filterQuery} placeholder="Filter this page" aria-label="Filter this page"
+					class="{inputClass} !pl-9 min-h-[44px]" />
+			</div>
+			<div>
 				{#each filteredFavorites as fav, idx}
-					<div class="flex items-center gap-3 px-4 py-2.5 hover:bg-[var(--surface-container-high)] transition-colors group">
-						<span class="w-6 text-right text-xs font-mono text-[var(--text-disabled)] select-none">{offset + idx + 1}</span>
+					<div class="zrow group">
+						<span class="w-6 text-right text-xs tabular-nums text-[var(--muted)] select-none flex-shrink-0">{offset + idx + 1}</span>
 						<button class="flex items-center gap-3 flex-1 min-w-0 text-left" onclick={() => playTrack(fav)}>
-							<div class="relative w-10 h-10 rounded-lg bg-[var(--surface-base)] overflow-hidden flex-shrink-0 ghost-border">
+							<div class="relative w-10 h-10 rounded-lg bg-[var(--surface-2)] overflow-hidden flex-shrink-0">
 								{#if coverUrl(fav.cover_art)}
 									<img src={coverUrl(fav.cover_art)} alt="" class="w-full h-full object-cover" loading="lazy" />
 								{:else}
-									<div class="flex items-center justify-center w-full h-full"
-										style="background: radial-gradient(circle at 30% 30%, #2a1f2d, #141316 75%);">
-										<Music class="w-4 h-4 text-[var(--color-favorites)]/60" />
+									<div class="flex items-center justify-center w-full h-full text-[var(--muted)]">
+										<Music class="w-4 h-4" />
 									</div>
 								{/if}
 								{#if fav.track_id}
@@ -153,27 +155,26 @@
 								{/if}
 							</div>
 							<div class="flex-1 min-w-0">
-								<p class="text-sm font-medium text-[var(--text-primary)] truncate group-hover:text-white transition-colors">{fav.title || 'Unknown'}</p>
-								<p class="text-xs text-[var(--text-muted)] truncate">
-									{#if fav.artist}<span class="text-[var(--text-secondary)]">{fav.artist}</span>{/if}
-									{#if fav.album}<span class="text-[var(--text-disabled)]">{fav.artist ? ', ' : ''}{fav.album}</span>{/if}
-								</p>
+								<p class="text-[15px] font-semibold text-[var(--ink)] truncate group-hover:underline underline-offset-2">{fav.title || 'Unknown'}</p>
+								<!-- Built as one joined string: Svelte whitespace around {#if} left a space before the comma. -->
+								<p class="text-xs text-[var(--muted)] truncate">{[fav.artist, fav.album].filter(Boolean).join(', ')}</p>
 							</div>
 							{#if fav.duration}
-								<span class="text-xs text-[var(--text-muted)] font-mono hidden sm:block">{formatDuration(fav.duration)}</span>
+								<span class="text-xs text-[var(--muted)] tabular-nums hidden sm:block">{formatDuration(fav.duration)}</span>
 							{/if}
 						</button>
 						<button onclick={() => unstar(fav)}
-							class="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center text-[var(--color-favorites)] hover:scale-110 transition-transform flex-shrink-0"
+							class="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center rounded-full text-[var(--color-favorites)] hover:bg-[var(--surface-2)] transition-colors flex-shrink-0"
 							title="Remove from favorites" aria-label="Remove from favorites">
 							<Heart class="w-4 h-4" fill="currentColor" />
 						</button>
 					</div>
+				{:else}
+					<p class="text-sm text-[var(--muted)] py-3">Nothing on this page matches "{filterQuery}".</p>
 				{/each}
 			</div>
-		</Card>
-
-		<Pagination {total} {offset} {limit} onchange={handlePageChange} />
+			<Pagination {total} {offset} {limit} onchange={handlePageChange} />
+		</Section>
 	{:else if total === 0}
 		<EmptyState
 			title="No favorites yet"
