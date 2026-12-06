@@ -1208,7 +1208,7 @@ async def refresh_recommendations(
     user_id = await resolve_user_id(db, user_id)
 
     if on_progress:
-        await on_progress(0, total_steps, "Building taste profile...")
+        await on_progress(0, total_steps, "Building taste profile…")
 
     # Step 1: Build taste profile
     profile = await build_taste_profile(db, user_id)
@@ -1217,13 +1217,13 @@ async def refresh_recommendations(
     clap_validated = await validate_downloaded_recommendations(db, user_id)
 
     if on_progress:
-        await on_progress(1, total_steps, "Sourcing candidates (ListenBrainz, Deezer, Apple Music)...")
+        await on_progress(1, total_steps, "Sourcing candidates (ListenBrainz, Deezer, Apple Music)…")
 
     # Step 2: Source candidates
     candidates = await source_candidates(db, profile, user_id)
 
     if on_progress:
-        await on_progress(2, total_steps, f"Fetching tags for {len(candidates)} candidates...")
+        await on_progress(2, total_steps, f"Fetching tags for {len(candidates)} candidates…")
 
     # Step 2b: Fetch tags for top candidates (improves genre scoring). The best-matched
     # candidates go first; _fetch_candidate_tags caps the uncached lookups (MusicBrainz is
@@ -1232,7 +1232,7 @@ async def refresh_recommendations(
     await _fetch_candidate_tags(tag_order[:200])
 
     if on_progress:
-        await on_progress(3, total_steps, f"Scoring {len(candidates)} candidates...")
+        await on_progress(3, total_steps, f"Scoring {len(candidates)} candidates…")
 
     # Step 3: Load CLAP centroid + feedback multipliers
     tp = await db.get(TasteProfile, user_id or "default")
@@ -1271,7 +1271,7 @@ async def refresh_recommendations(
     claude_usage = None
     if use_claude:
         if on_progress:
-            await on_progress(4, total_steps, "Getting AI suggestions from Claude...")
+            await on_progress(4, total_steps, "Getting AI suggestions from Claude…")
         try:
             from backend.services.claude_ai import rerank_with_claude
             claude_result = await rerank_with_claude(profile, top[:50])
@@ -1321,12 +1321,12 @@ async def refresh_recommendations(
     # Fetch iTunes metadata (cover art + preview URL) for top candidates
     step = 5 if use_claude else 4
     if on_progress:
-        await on_progress(step, total_steps, f"Fetching artwork for {len(top)} recommendations...")
+        await on_progress(step, total_steps, f"Fetching artwork for {len(top)} recommendations…")
     await _batch_fetch_itunes(top)
 
     # CLAP similarity on the 30 s previews: adds the clap term to each candidate's score.
     if on_progress:
-        await on_progress(step, total_steps, "Comparing previews to your taste...")
+        await on_progress(step, total_steps, "Comparing previews to your taste…")
     # Only the worker embeds new previews. A manual refresh (or "Run now") runs in the web
     # process and scores cached previews only, so zonik-web never loads the ~1 GB CLAP model
     # or spends minutes of CPU on inference. The worker marks itself at startup; inferring
@@ -1339,7 +1339,7 @@ async def refresh_recommendations(
         top.sort(key=lambda x: x["score"], reverse=True)
 
     if on_progress:
-        await on_progress(step, total_steps, "Saving recommendations...")
+        await on_progress(step, total_steps, "Saving recommendations…")
 
     # When sourcing comes back empty or badly short (sources down or rate limiting), keep the
     # current recommendations instead of replacing them with an almost empty list.

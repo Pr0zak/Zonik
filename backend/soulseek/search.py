@@ -473,4 +473,4 @@ async def search_and_download_native(
             log.warning(f"[native] Download attempt {i+1} failed ({username}): {last_error}")
             await client.reputation.record_failure(username)
 
-    return {"status": "failed", "message": f"All {len(candidates)} candidates failed: {last_error}"}
+    return {"status": "failed", "message": f"All {len(candidates)} sources failed: {last_error}"}

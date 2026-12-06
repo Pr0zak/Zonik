@@ -203,7 +203,7 @@ async def test_approve_unknown_code(env):
     async with client() as web:
         await login(web)
         r = await web.post("/api/pair/123456/approve", json={})
-        assert r.status_code == 404 and r.json()["detail"] == "Code expired or invalid"
+        assert r.status_code == 404 and r.json()["detail"] == "Code is invalid or has expired"
 
 
 async def test_expiry(env, monkeypatch):

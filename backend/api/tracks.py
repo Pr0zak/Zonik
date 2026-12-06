@@ -408,7 +408,7 @@ async def bulk_delete_tracks(req: BulkDeleteRequest, db: AsyncSession = Depends(
                     log.warning(f"[bulk-delete] Database locked, retrying ({attempt + 1}/3)...")
                     await asyncio.sleep(2 ** attempt)
                     continue
-                raise HTTPException(503, "Database is busy — a background job may be running. Try again in a moment.")
+                raise HTTPException(503, "Database is busy")
     return {"deleted": len(found_ids)}
 
 

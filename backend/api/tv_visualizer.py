@@ -254,7 +254,7 @@ async def post_stats(body: StatsReport, db: AsyncSession = Depends(get_db)):
 async def get_stats(days: int = 30, db: AsyncSession = Depends(get_db)):
     """Per-effect totals over the last `days` days (0 = all time), across every TV."""
     if days < 0 or days > 3650:
-        raise HTTPException(400, "days must be between 0 and 3650")
+        raise HTTPException(400, "Days must be 0-3650")
     q = select(
         TvEffectStat.effect,
         func.sum(TvEffectStat.seconds_shown),

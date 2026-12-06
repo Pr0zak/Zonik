@@ -208,7 +208,7 @@ async def update_playlist(request: Request, db: AsyncSession = Depends(get_db)):
     params = await _params(request)
     playlist_id = params.get("playlistId")
     if not playlist_id:
-        return error_response(10, "Missing playlistId", _get_format(request))
+        return error_response(10, "Missing id parameter", _get_format(request))
 
     result = await db.execute(select(Playlist).where(Playlist.id == playlist_id))
     playlist = result.scalar_one_or_none()
@@ -259,7 +259,7 @@ async def update_playlist(request: Request, db: AsyncSession = Depends(get_db)):
 async def delete_playlist(request: Request, db: AsyncSession = Depends(get_db)):
     playlist_id = request.query_params.get("id")
     if not playlist_id:
-        return error_response(10, "Missing id", _get_format(request))
+        return error_response(10, "Missing id parameter", _get_format(request))
 
     playlist = await db.get(Playlist, playlist_id)
     me = await caller_user(request, db)

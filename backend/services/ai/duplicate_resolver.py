@@ -120,6 +120,6 @@ async def resolve_duplicates(groups: list[dict]) -> dict:
     if len(groups) > _MAX_GROUPS:
         out["note"] = f"Resolved the first {_MAX_GROUPS} of {len(groups)} groups."
     if not recommendations:
-        return {"error": "The AI couldn't produce recommendations — try again."}
+        return {"error": "No recommendations from the AI"}
     log.info("[dup-resolve] %d groups -> %d recommendations", len(work), len(recommendations))
     return out

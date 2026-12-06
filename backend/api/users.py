@@ -74,7 +74,7 @@ async def _other_enabled_admins(db: AsyncSession, user_id: str) -> int:
 async def _guard_admin_loss(db: AsyncSession, request: Request, user: User, action: str) -> None:
     """Refuse to demote/disable/delete yourself or the last enabled admin."""
     if user.id == _caller_id(request):
-        raise HTTPException(400, f"You can't {action} your own account")
+        raise HTTPException(400, f"Can't {action} your own account")
     if user.role == "admin" and not user.disabled and await _other_enabled_admins(db, user.id) == 0:
         raise HTTPException(400, f"Can't {action} the last enabled admin")
 
@@ -139,7 +139,7 @@ async def create_invite(req: InviteCreate, request: Request, db: AsyncSession = 
     if req.role not in ROLES:
         raise HTTPException(400, f"Role must be one of: {', '.join(ROLES)}")
     if not invites.MIN_EXPIRES_DAYS <= req.expires_days <= invites.MAX_EXPIRES_DAYS:
-        raise HTTPException(400, f"expires_days must be {invites.MIN_EXPIRES_DAYS}-{invites.MAX_EXPIRES_DAYS}")
+        raise HTTPException(400, f"Expiry must be {invites.MIN_EXPIRES_DAYS}-{invites.MAX_EXPIRES_DAYS} days")
     created_by = _caller_id(request)
     if created_by is None:
         raise HTTPException(401, "Not authenticated")

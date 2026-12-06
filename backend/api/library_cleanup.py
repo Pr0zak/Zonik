@@ -111,8 +111,7 @@ async def organize_files(
     from fastapi import HTTPException
     raise HTTPException(
         409,
-        "Organize is disabled: it lost favorites and play history for moved tracks. "
-        "Use the Library tidy tool instead.",
+        "Organize is disabled",
     )
 
 

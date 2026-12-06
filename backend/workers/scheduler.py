@@ -28,18 +28,18 @@ log = logging.getLogger(__name__)
 
 # Friendly labels for task names (used in WebSocket broadcasts)
 _TASK_LABELS = {
-    "top_charts": "Top Charts Scan",
-    "discover_similar": "Similar Tracks Scan",
-    "library_scan": "Library Scan",
+    "top_charts": "Top charts scan",
+    "discover_similar": "Similar tracks scan",
+    "library_scan": "Library scan",
     "enrichment": "Enrichment",
-    "audio_analysis": "Audio Analysis",
+    "audio_analysis": "Audio analysis",
 
-    "recommendation_refresh": "AI Recommendations",
-    "upgrade_scan": "Quality Upgrade Scan",
-    "remix_discovery": "Remix Discovery",
-    "download_cleanup": "Download Cleanup",
-    "job_cleanup": "Job History Cleanup",
-    "lyrics_fetch": "Lyrics Fetch",
+    "recommendation_refresh": "Recommendation refresh",
+    "upgrade_scan": "Quality upgrade scan",
+    "remix_discovery": "Remix discovery",
+    "download_cleanup": "Download cleanup",
+    "job_cleanup": "Job history cleanup",
+    "lyrics_fetch": "Lyrics fetch",
 }
 
 
@@ -223,7 +223,7 @@ async def run_task(task_name: str, db: AsyncSession, job_id: str | None = None):
                 await broadcast_job_update({
                     "id": job_id, "type": "recommendation_refresh",
                     "status": "running", "progress": current, "total": total,
-                    "description": description or "Music Discovery AI",
+                    "description": description or "Recommendation refresh",
                 })
             job.result = json.dumps(await _run_recommendation_refresh(
                 db, refresh_recommendations, on_progress, task_config,
@@ -741,7 +741,7 @@ async def _prepare_upgrade(upgrade_id: str, job_id: str) -> tuple[bool, str | No
                 await att_db.execute(
                     _update(TrackUpgrade)
                     .where(TrackUpgrade.id == upgrade_id)
-                    .values(status="failed", error_message="Max attempts exhausted",
+                    .values(status="failed", error_message="Maximum attempts reached",
                             updated_at=datetime.utcnow())
                 )
                 await att_db.commit()
@@ -775,7 +775,7 @@ async def _run_top_charts(db: AsyncSession, job: Job, count: int = 50):
     from backend.services import music_data
     chart = await music_data.chart_tracks(limit=count)
     if not chart:
-        raise Exception("No chart data: Deezer and Apple Music charts both returned nothing")
+        raise Exception("No chart data from Deezer or Apple Music")
     # Shared library matcher (same rule as the trigger API and recommender sourcing).
     await batch_library_match(db, chart, name_key="name", artist_key="artist")
     in_library = sum(1 for t in chart if t.get("in_library"))
@@ -902,8 +902,7 @@ async def _run_discover_similar(db: AsyncSession, job: Job, count: int = 10):
         "missing": len(missing),
     }
     if favorites and not seen:
-        result["reason"] = ("No similar tracks from ListenBrainz or Deezer for any favorite "
-                            "(sources unreachable or the tracks are unknown to them)")
+        result["reason"] = ("No similar tracks from ListenBrainz or Deezer for any favorite")
     job.result = json.dumps(result)
 
 
@@ -934,7 +933,7 @@ async def _run_auto_playlist(db: AsyncSession, name: str, source: str, count: in
         from backend.services.music_data import chart_tracks
         chart = await chart_tracks(limit=count)
         if not chart:
-            raise Exception("No chart data: Deezer and Apple Music charts both returned nothing")
+            raise Exception("No chart data from Deezer or Apple Music")
         for t in chart:
             result = await db.execute(
                 select(Track.id).where(Track.title.ilike(f"%{t['name']}%")).limit(1)
@@ -1228,7 +1227,7 @@ async def _run_remix_discovery(db: AsyncSession, job: Job, count: int = 30, conf
         "remixes_found": len(all_remixes),
     }
     if source_tracks and not search_stats["raw_results"]:
-        result["reason"] = "Deezer and iTunes search returned nothing for every track (sources unreachable?)"
+        result["reason"] = "Deezer and iTunes search returned nothing for any track"
     job.result = json.dumps(result)
 
     log.info(f"Remix discovery ({source}): scanned {len(source_tracks)} tracks, found {len(all_remixes)} remixes")

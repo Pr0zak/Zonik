@@ -261,7 +261,7 @@ async def set_rating(request: Request, db: AsyncSession = Depends(get_db)):
     try:
         rating = int(rating_str)
     except (ValueError, TypeError):
-        return error_response(10, "Invalid rating", _get_format(request))
+        return error_response(10, "Rating must be 0-5", _get_format(request))
 
     if rating < 0 or rating > 5:
         return error_response(10, "Rating must be 0-5", _get_format(request))

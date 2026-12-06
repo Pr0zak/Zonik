@@ -108,7 +108,7 @@ Return JSON:
     parsed = result.get("parsed", {})
     if not parsed:
         # Not cached, so the next visit asks again instead of showing this for a day.
-        return {"error": "The AI reply could not be read.", "play_count": play_count}
+        return {"error": "AI reply could not be read", "play_count": play_count}
 
     parsed["play_count"] = play_count
     parsed["top_genre"] = genres[0]["genre"] if genres else None

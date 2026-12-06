@@ -49,7 +49,7 @@ CLASS_LABELS: dict[str, str] = {
     "rejected": "Not imported (duplicate, not better, wrong song)",
     "peer": "Peer or transfer problem",
     "cancelled": "Cancelled",
-    "infra": "Soulseek or Zonik problem",
+    "infra": "Not the track's fault (cancelled, restart, outage)",
     "orphan": "Stopped with no reason recorded",
 }
 

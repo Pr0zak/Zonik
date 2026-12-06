@@ -69,7 +69,7 @@ async def review_import(tracks: list[dict], taste_summary: str) -> dict:
     """
     settings = get_settings()
     if not settings.assistant.ai_playlist_curator or not settings.assistant.claude_api_key:
-        return {"overall_score": 0.5, "summary": "AI review disabled", "tracks": []}
+        return {"overall_score": None, "summary": "AI review is disabled", "tracks": []}
 
     # Format tracks
     track_text = "\n".join(
@@ -90,6 +90,6 @@ Return ONLY the JSON, no other text."""
 
     result = await call_claude(prompt, max_tokens=4096, feature="playlist_curator")
     if "error" in result or not result.get("parsed"):
-        return {"overall_score": 0.5, "summary": "Review unavailable", "tracks": []}
+        return {"overall_score": None, "summary": "AI review unavailable", "tracks": []}
 
     return result["parsed"]

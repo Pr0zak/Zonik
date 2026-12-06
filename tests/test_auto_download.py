@@ -297,7 +297,7 @@ async def test_scheduler_batch_carries_the_sched_job_id(db_ready, monkeypatch):
 
     await scheduler._auto_download_missing([{"artist": "A", "track": "One"}], "discover_similar",
                                            batch_id="sched-1")
-    assert seen == [{"id": "sched-1", "label": "Similar Tracks Scan", "kind": "scheduled"}]
+    assert seen == [{"id": "sched-1", "label": "Similar tracks scan", "kind": "scheduled"}]
     seen.clear()
     await scheduler._auto_download_missing([{"artist": "A", "track": "Two"}], "discover_similar")
     assert seen == [None]  # no batch id: nothing stamped
@@ -309,7 +309,7 @@ async def test_internal_run_stamps_batch_into_the_row(db_ready, fake_slsk, no_lo
     async def idle(job_id, *args):
         return None
     monkeypatch.setattr(download, "_run_download_job", idle)
-    b = {"id": "sched-9", "label": "Top Charts Scan", "kind": "scheduled"}
+    b = {"id": "sched-9", "label": "Top charts scan", "kind": "scheduled"}
     resp = await download.internal_run_download(download.InternalDownloadRequest(
         artist="Test Artist", track="Test Song", job_id="job-b", source="manual", wait=False,
         batch=b, origin="schedule"))

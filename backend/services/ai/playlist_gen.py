@@ -120,7 +120,7 @@ Return JSON with selection criteria:
 
     criteria = result.get("parsed", {})
     if not criteria:
-        return {"error": "Failed to interpret playlist prompt"}
+        return {"error": "AI reply could not be read"}
 
     # Step 3: Query library
     query = select(Track).options(selectinload(Track.artist), selectinload(Track.album))
@@ -223,7 +223,7 @@ Return JSON with selection criteria:
         tracks = list(fallback.scalars().all())
 
     if not tracks:
-        return {"error": "No tracks found matching the criteria"}
+        return {"error": "No tracks match the criteria"}
 
     # Step 4: assemble result. track_ids are always returned (ordered) so a voice
     # client can play immediately; the Playlist is only persisted when save=True.

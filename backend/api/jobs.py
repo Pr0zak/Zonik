@@ -92,13 +92,7 @@ def _download_fields(j: Job) -> dict:
 # Job.result ({"message": ...}); for "All N sources failed" the useful part is the last
 # per-track error in Job.tracks. The buckets are the ones
 # services.download_failures.BUCKET_OF_CLASS maps every failure_class to.
-FAILURE_REASONS = {
-    "not_found": "Not found on Soulseek",
-    "no_better": "No better-quality source",
-    "rejected": "Not imported (duplicate, not better, wrong song)",
-    "peer": "Peer or transfer problem",
-    "infra": "Not the track's fault (cancelled, restart, outage)",
-}
+FAILURE_REASONS = {k: download_failures.CLASS_LABELS[k] for k in ("not_found", "no_better", "rejected", "peer", "infra")}
 
 
 def _starts(expr, prefix: str):

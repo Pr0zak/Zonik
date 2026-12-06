@@ -156,15 +156,15 @@ def compute_beat_grid(abs_path_str: str) -> dict:
     audio = _decode(abs_path)
     duration = len(audio) / SAMPLE_RATE
     if duration < 20:
-        return {"status": "none", "error": "too short"}
+        return {"status": "none", "error": "Too short"}
 
     bpm, beats, _conf, _, _ = es.RhythmExtractor2013(method="multifeature")(audio)
     fit = fit_grid([float(b) for b in beats])
     if fit is None:
-        return {"status": "none", "error": "no steady beat", "bpm": float(bpm)}
+        return {"status": "none", "error": "No steady beat", "bpm": float(bpm)}
     period, origin, confidence = fit
     if confidence < MIN_CONFIDENCE:
-        return {"status": "none", "error": f"tempo not steady ({confidence:.2f})",
+        return {"status": "none", "error": f"Tempo not steady ({confidence:.2f})",
                 "bpm": round(60 / period, 2), "confidence": round(confidence, 3)}
 
     # Low-band energy around every grid beat, to pick which of the four phases is beat one.

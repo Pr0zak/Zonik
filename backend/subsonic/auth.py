@@ -81,7 +81,7 @@ async def authenticate_subsonic(request: Request) -> User:
         # Token auth: token = md5(password + salt)
         # Verify against stored subsonic_api_key (plaintext key for token auth)
         if not user.subsonic_api_key:
-            raise HTTPException(401, "No API key configured for this user. Set one in Settings > Users.")
+            raise HTTPException(401, "No API key configured for this user")
         expected = hashlib.md5((user.subsonic_api_key + salt).encode()).hexdigest()
         if token.lower() != expected.lower():
             raise HTTPException(401, "Invalid token")

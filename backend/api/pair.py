@@ -30,7 +30,7 @@ router = APIRouter()
 # In-memory store: code -> {status, config, expires_at, label, platform, created_at, ip[, approving]}
 _pairs: dict[str, dict] = {}
 EXPIRY_SECONDS = 300  # 5 minutes
-INVALID_MESSAGE = "Code expired or invalid"
+INVALID_MESSAGE = "Code is invalid or has expired"
 # Failed /info lookups share the login lockout, per IP, under a name no username can have.
 LOCKOUT_NAME = "#pair"
 
@@ -109,7 +109,7 @@ async def pair_info(code: str, request: Request):
     ip = client_ip(request)
     minutes = lockout.locked_minutes(ip, LOCKOUT_NAME)
     if minutes:
-        raise HTTPException(429, f"Too many attempts, try again in {minutes} minute{'s' if minutes != 1 else ''}")
+        raise HTTPException(429, lockout.message(minutes))
     _cleanup()
     pair = _pairs.get(code)
     if not pair:

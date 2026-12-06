@@ -32,6 +32,10 @@ def _recent(key: tuple[str, str], now: float) -> list[float]:
     return times
 
 
+def message(minutes: int) -> str:
+    return f"Too many attempts. Locked for {minutes} minute{'s' if minutes != 1 else ''}"
+
+
 def locked_minutes(ip: str | None, username: str) -> int:
     """Minutes until this (ip, username) may try again; 0 when not locked."""
     now = time.time()

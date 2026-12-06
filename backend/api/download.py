@@ -930,7 +930,7 @@ async def _do_download_inner(db_ignored, job, job_id, desc, req, search_slot: "_
     # Importer reasons that mean the peer sent a broken file (its fault), as
     # opposed to a deliberate rejection — wrong song, not an upgrade — which is
     # our search's fault and must not count against the peer.
-    _PEER_FAULT_REASONS = ("the peer sent an empty file", "isn't readable audio")
+    _PEER_FAULT_REASONS = ("empty file from peer", "not readable audio")
 
     async def _import_or_fail(path):
         """Import a finished transfer. Returns (track_id, file_size, error, peer_fault).
@@ -1065,7 +1065,7 @@ async def _do_download_inner(db_ignored, job, job_id, desc, req, search_slot: "_
             # Native client exists but never reconnected — fail fast with a
             # clear, recognizable error instead of falling through to slskd.
             job.status = "failed"
-            job.result = json.dumps({"error": "Soulseek server not connected — try again later"})
+            job.result = json.dumps({"error": "Soulseek server not connected"})
             job.tracks = json.dumps([_track_doc(req, "failed", prev=_prev_track(job), error="Soulseek server not connected")])
             candidates = []  # Skip native loop
         else:
@@ -1258,9 +1258,9 @@ async def _do_download_inner(db_ignored, job, job_id, desc, req, search_slot: "_
                     job.tracks = json.dumps([_track_doc(req, "downloaded", prev=_prev_track(job), username=cand["username"], filename=short, file_size=fsize, track_id=track_id)])
                 else:
                     failed_users = [c["username"] for c in batch]
-                    last_err = source_errors[-1]["error"] if source_errors else "unknown"
+                    last_err = source_errors[-1]["error"] if source_errors else None
                     job.status = "failed"
-                    job.result = json.dumps(with_funnel({"message": f"All {len(batch)} parallel sources failed", "last_error": last_err, "strategy": "first", "failed_sources": failed_users, "source_errors": source_errors}))
+                    job.result = json.dumps(with_funnel({"message": f"All {len(batch)} sources failed", **({"last_error": last_err} if last_err else {}), "strategy": "first", "failed_sources": failed_users, "source_errors": source_errors}))
                     job.tracks = json.dumps([_track_doc(req, "failed", prev=_prev_track(job), error=last_err)])
 
             else:
@@ -1331,9 +1331,9 @@ async def _do_download_inner(db_ignored, job, job_id, desc, req, search_slot: "_
                     job.tracks = json.dumps([_track_doc(req, "downloaded", prev=_prev_track(job), username=best_cand["username"], filename=short, file_size=fsize, track_id=track_id)])
                 else:
                     failed_users = [c["username"] for c in batch]
-                    last_err = source_errors[-1]["error"] if source_errors else "unknown"
+                    last_err = source_errors[-1]["error"] if source_errors else None
                     job.status = "failed"
-                    job.result = json.dumps(with_funnel({"message": f"All {len(batch)} parallel sources failed", "last_error": last_err, "strategy": "best", "failed_sources": failed_users, "source_errors": source_errors}))
+                    job.result = json.dumps(with_funnel({"message": f"All {len(batch)} sources failed", **({"last_error": last_err} if last_err else {}), "strategy": "best", "failed_sources": failed_users, "source_errors": source_errors}))
                     job.tracks = json.dumps([_track_doc(req, "failed", prev=_prev_track(job), error=last_err)])
 
         elif candidates and native_ready:
@@ -1470,10 +1470,10 @@ async def _do_download_inner(db_ignored, job, job_id, desc, req, search_slot: "_
                 if candidates and job.status != "failed":
                     failed_users = [c["username"] for c in candidates]
                     job.status = "failed"
-                    err_detail = last_error or "unknown"
+                    err_detail = last_error or None
                     job.result = json.dumps(with_funnel({
                         "message": f"All {len(candidates)} sources failed",
-                        "last_error": err_detail,
+                        **({"last_error": err_detail} if err_detail else {}),
                         "failed_sources": failed_users,
                         "source_errors": source_errors,
                     }))

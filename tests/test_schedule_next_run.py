@@ -135,7 +135,7 @@ def test_next_download_runs_sorted_and_filtered():
     assert [r["task_name"] for r in runs] == ["discover_similar", "top_charts", "remix_discovery"]
     assert runs[0] == {
         "task_name": "discover_similar",
-        "label": "Similar Track Discovery",
+        "label": "Similar track discovery",
         "source": "similar",
         "next_run_at": "2026-10-18T12:00:00",
     }

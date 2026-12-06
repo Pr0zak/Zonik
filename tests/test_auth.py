@@ -239,7 +239,7 @@ async def test_lockout(env):
         for _ in range(5):
             assert (await login(c, password="bad")).status_code == 401
         r = await login(c)  # right password, still locked
-        assert r.status_code == 429 and r.json()["detail"].startswith("Too many attempts, try again in ")
+        assert r.status_code == 429 and r.json()["detail"].startswith("Too many attempts. Locked for ")
         # the device endpoint shares the lockout
         r = await c.post("/api/auth/device", json={"username": "ADMIN", "password": PASSWORD})
         assert r.status_code == 429

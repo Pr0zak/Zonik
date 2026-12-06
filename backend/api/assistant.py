@@ -44,7 +44,7 @@ async def voice_playlist(req: VoicePlaylistRequest, request: Request, db: AsyncS
     """
     prompt = (req.prompt or "").strip()
     if not prompt:
-        return {"error": "Empty request — nothing to build a mix from"}
+        return {"error": "Empty request"}
 
     size = max(1, min(req.size, MAX_SIZE))
     # The mix comes from the library; in parallel, ask which specific songs fit

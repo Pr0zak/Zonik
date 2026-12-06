@@ -102,7 +102,7 @@ def _caller(request: Request) -> User:
 
 
 def _lockout_message(minutes: int) -> str:
-    return f"Too many attempts, try again in {minutes} minute{'s' if minutes != 1 else ''}"
+    return lockout.message(minutes)
 
 
 async def _check_login(db: AsyncSession, request: Request, username: str, password: str) -> User:

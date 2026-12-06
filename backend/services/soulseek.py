@@ -445,6 +445,5 @@ async def search_and_download(artist: str, track: str, album: str | None = None)
     )
     return {
         "status": "error",
-        "message": "Soulseek native client not available (not logged in); "
-                   "slskd fallback is decommissioned",
+        "message": "Soulseek native client not available (not logged in)",
     }

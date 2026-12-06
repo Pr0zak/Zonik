@@ -717,7 +717,7 @@ async def weekly_radar(
                 "missing": 0,
                 "last_refreshed": None,
                 "fetched_at": fetched_at,
-                "message": "No taste-driven recommendations yet. Run the recommendation refresh on the Schedule page or click Regenerate.",
+                "message": "No taste-driven recommendations yet",
             }
 
         tracks: list[dict] = [
@@ -834,7 +834,7 @@ async def top_tracks(
         "missing": sum(1 for t in chart if not t.get("in_library")),
     }
     if not chart:
-        out["error"] = "No chart data: Deezer and Apple Music charts both returned nothing"
+        out["error"] = "No chart data from Deezer or Apple Music"
     return out
 
 
@@ -1125,7 +1125,7 @@ async def artist_info(artist: str):
     """Detailed artist info (music_data.artist_info: MusicBrainz, Deezer and Wikipedia; `bio` comes from Wikipedia with `bio_url` and `bio_source`)."""
     info = await music_data.artist_info(artist)
     if not info:
-        return {"error": "Artist not found on MusicBrainz or Deezer"}
+        return {"error": "Artist not found on Deezer or MusicBrainz"}
     return info
 
 

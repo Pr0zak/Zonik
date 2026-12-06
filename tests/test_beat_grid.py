@@ -86,7 +86,7 @@ async def test_beats_endpoint_pending_then_cached(db_ready, tmp_path, monkeypatc
     async def fake_compute(path):
         calls.append(path)
         if str(path).endswith("2"):
-            return {"status": "none", "error": "no steady beat"}
+            return {"status": "none", "error": "No steady beat"}
         return {"status": "ready", "bpm": 128.0, "downbeat_s": 0.5, "beats_per_bar": 4,
                 "confidence": 0.95, "bar_energy": [0.2, 1.0], "drops": [1]}
 
@@ -108,7 +108,7 @@ async def test_beats_endpoint_pending_then_cached(db_ready, tmp_path, monkeypatc
 
     assert ready["status"] == "ready" and ready["downbeat_s"] == 0.5 and ready["drops"] == [1]
     assert ready["key"] == "A" and ready["energy"] == 0.8
-    assert none == {"status": "none", "error": "no steady beat"}
+    assert none == {"status": "none", "error": "No steady beat"}
     assert unknown["status"] == "failed"
     assert len(calls) == 2  # computed once per track, then served from the cache
 

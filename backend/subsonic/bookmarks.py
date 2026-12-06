@@ -79,7 +79,7 @@ async def create_bookmark(request: Request, db: AsyncSession = Depends(get_db)):
 
     user = await caller_user(request, db)
     if not user or not song_id:
-        return error_response(10, "Missing parameters", _get_format(request))
+        return error_response(10, "Missing id parameter", _get_format(request))
 
     # Upsert bookmark
     result = await db.execute(

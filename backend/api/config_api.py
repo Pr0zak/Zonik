@@ -369,7 +369,7 @@ async def _listenbrainz_check(token: str, timeout: float = 10) -> dict:
                     "username": name}
         if resp.status_code in (200, 401) or data.get("valid") is False:
             return {"status": "error", "code": "token_rejected",
-                    "message": "Token rejected. Copy it again from listenbrainz.org, Settings, User token."}
+                    "message": "ListenBrainz token rejected"}
         return {"status": "error", "message": f"HTTP {resp.status_code}"}
     except Exception as e:
         return {"status": "error", "message": str(e) or type(e).__name__}
@@ -404,7 +404,7 @@ async def test_service(service: str):
             result = await test_conn.login(username, password, timeout=10)
             test_conn.destroy()
             if result.get("success"):
-                return {"status": "ok", "message": f"Login successful as {username}"}
+                return {"status": "ok", "message": f"Connected as {username}"}
             return {"status": "error", "message": result.get("reason", "Login failed")}
         except Exception as e:
             return {"status": "error", "message": str(e)}
@@ -450,7 +450,9 @@ async def test_service(service: str):
                 if resp.status_code == 200:
                     data = resp.json()
                     text = data.get("content", [{}])[0].get("text", "").strip().lower()
-                    return {"status": "ok", "message": f"Connected — {model}"}
+                    if not text:
+                        return {"status": "error", "message": f"Empty reply from {model}"}
+                    return {"status": "ok", "message": f"Connected: {model}"}
                 elif resp.status_code == 401:
                     return {"status": "error", "message": "Invalid API key"}
                 elif resp.status_code == 404:
@@ -709,7 +711,7 @@ async def _restart_services():
 async def restart_app():
     """Restart Zonik services."""
     asyncio.create_task(_restart_services())
-    return {"ok": True, "message": "Restarting..."}
+    return {"ok": True, "message": "Restarting"}
 
 
 @router.post("/upgrade")
@@ -773,9 +775,9 @@ async def health_check():
         if slsk and slsk.logged_in:
             checks["soulseek"] = {"status": "ok", "message": f"Connected as {slsk.username}"}
         elif slsk:
-            checks["soulseek"] = {"status": "warning", "message": "Not logged in"}
+            checks["soulseek"] = {"status": "warning", "message": "Soulseek not connected"}
         else:
-            checks["soulseek"] = {"status": "error", "message": "Client not started"}
+            checks["soulseek"] = {"status": "error", "message": "Soulseek not connected"}
     else:
         checks["soulseek"] = {"status": "warning", "message": "Not configured"}
 
@@ -790,7 +792,7 @@ async def health_check():
                     f"{settings.lidarr.url.rstrip('/')}/api/v1/system/status",
                     headers={"X-Api-Key": settings.lidarr.api_key},
                 )
-                checks["lidarr"] = {"status": "ok" if resp.status_code == 200 else "error", "message": f"HTTP {resp.status_code}"}
+                checks["lidarr"] = {"status": "ok" if resp.status_code == 200 else "error", "message": "Connected" if resp.status_code == 200 else f"HTTP {resp.status_code}"}
         except Exception as e:
             checks["lidarr"] = {"status": "error", "message": str(e)}
     elif not settings.lidarr.enabled:

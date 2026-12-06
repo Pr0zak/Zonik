@@ -496,10 +496,10 @@ async def get_track_beats(track_id: str, db: AsyncSession = Depends(get_db)):
 
     file_path = (await db.execute(select(Track.file_path).where(Track.id == track_id))).scalar_one_or_none()
     if file_path is None:
-        return {"status": "failed", "error": "unknown track"}
+        return {"status": "failed", "error": "Unknown track"}
     abs_path = Path(get_settings().library.music_dir) / file_path
     if not abs_path.exists():
-        return {"status": "failed", "error": "file missing"}
+        return {"status": "failed", "error": "File missing"}
 
     async def store(tid: str, result: dict) -> None:
         if result.get("status") == "retry":

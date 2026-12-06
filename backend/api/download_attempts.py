@@ -27,7 +27,7 @@ def _parse_before(value: str | None) -> datetime | None:
     try:
         dt = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
     except ValueError:
-        raise HTTPException(status_code=400, detail=f"Invalid due_before: {value!r}")
+        raise HTTPException(status_code=400, detail=f"Invalid date: {value!r}")
     if dt.tzinfo is not None:
         dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
     return dt

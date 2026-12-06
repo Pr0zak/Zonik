@@ -282,7 +282,7 @@ async def clear_upgrades(status: str = "completed", db: AsyncSession = Depends(g
     """Remove upgrade records by status."""
     allowed = {"completed", "failed", "skipped"}
     if status not in allowed:
-        return {"error": f"Can only clear: {', '.join(allowed)}"}
+        return {"error": f"Only {', '.join(allowed)} upgrades can be cleared"}
     result = await db.execute(
         delete(TrackUpgrade).where(TrackUpgrade.status == status)
     )

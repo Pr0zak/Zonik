@@ -656,7 +656,7 @@ async def import_downloaded_file(
     if src.stat().st_size == 0:
         log.warning(f"[import] Empty file (0 bytes), skipping: {save_path}")
         src.unlink(missing_ok=True)
-        _why("the peer sent an empty file")
+        _why("empty file from peer")
         return None
 
     settings = get_settings()
@@ -667,7 +667,7 @@ async def import_downloaded_file(
     parsed = parse_audio_file(src, src.parent)
     if not parsed:
         log.warning(f"[import] Could not parse audio tags: {save_path}")
-        _why("the file isn't readable audio (truncated or corrupt)")
+        _why("not readable audio")
         return None
 
     new_fmt = parsed["format"] or ""
@@ -685,13 +685,13 @@ async def import_downloaded_file(
             target_artist = existing.artist.name if existing.artist else ""
             if not _same_song(parsed["title"], existing.title, parsed["artist_name"] or artist_hint, target_artist):
                 log.warning(f"[import] Upgrade download '{parsed['title']}' != target '{existing.title}' — discarding")
-                await _mark_upgrade_failed(db, existing.id, f"Downloaded '{parsed['title']}' is not the same track")
+                await _mark_upgrade_failed(db, existing.id, "Downloaded file is not the same track")
                 src.unlink(missing_ok=True)
                 _why(f"got '{parsed['title']}', not the track being upgraded")
                 return None
             if _quality_rank(new_fmt, new_size) <= _quality_rank(existing.format or "", existing.file_size or 0):
                 log.info(f"[import] Upgrade for '{existing.title}' not higher quality — keeping original")
-                await _mark_upgrade_failed(db, existing.id, "Downloaded file not higher quality")
+                await _mark_upgrade_failed(db, existing.id, "Downloaded file is not higher quality")
                 src.unlink(missing_ok=True)
                 _why(f"the {new_fmt or 'downloaded'} file is no better than the {existing.format or 'current'} one")
                 return None
@@ -747,7 +747,7 @@ async def import_downloaded_file(
                 shutil.move(str(src), str(dest))
             except Exception as e:
                 log.warning(f"[import] Failed to move {src} → {dest}: {e}")
-                _why(f"couldn't move it into the library ({e})")
+                _why("couldn't move it into the library")
                 return None
 
             # Re-parse from the new location.
@@ -859,7 +859,7 @@ async def import_downloaded_file(
             if existing_title == new_title:
                 # Exact same title, not an upgrade — skip (duplicate)
                 log.info(f"[import] Duplicate skipped (library has equal/better): {parsed['title']}")
-                await _mark_upgrade_failed(db, existing.id, "Downloaded file not higher quality")
+                await _mark_upgrade_failed(db, existing.id, "Downloaded file is not higher quality")
                 src.unlink(missing_ok=True)
                 _why(f"already in the library as {existing.format or 'a'} at equal or better quality")
                 if existing_ids is not None:
@@ -904,7 +904,7 @@ async def import_downloaded_file(
         shutil.move(str(src), str(dest))
     except Exception as e:
         log.warning(f"[import] Failed to move {src} → {dest}: {e}")
-        _why(f"couldn't move it into the library ({e})")
+        _why("couldn't move it into the library")
         return None
 
     # Re-parse from new location

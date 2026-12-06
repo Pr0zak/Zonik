@@ -515,7 +515,7 @@ async def finalize_upgrade(upgrade_id: str, ok: bool | None, err: str | None) ->
                 values = {"status": "completed", "completed_at": row.completed_at or datetime.utcnow()}
             elif ok:
                 values = {"status": "failed",
-                          "error_message": "Downloaded but not matched as upgrade (title mismatch or same quality)"}
+                          "error_message": "Downloaded file did not replace the track"}
             else:
                 values = {"status": "failed", "error_message": (err or "Download failed")[:500]}
             await db.execute(

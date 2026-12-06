@@ -49,11 +49,11 @@ async def attention(db: AsyncSession = Depends(get_db)) -> dict:
         from backend.config import get_settings
         client = get_client()
         if client is not None and not client.logged_in:
-            items.append(_item("soulseek", "critical", "Soulseek is disconnected",
-                               "Downloads and upgrades can't run until it reconnects",
-                               "Check connection", "/settings#soulseek"))
+            items.append(_item("soulseek", "critical", "Soulseek not connected",
+                               "Downloads and upgrades need a Soulseek connection",
+                               "Soulseek settings", "/settings#soulseek"))
         elif client is None and not get_settings().soulseek.username:
-            items.append(_item("soulseek_setup", "info", "Soulseek isn't set up",
+            items.append(_item("soulseek_setup", "info", "Soulseek not set up",
                                "Downloads, upgrades and sharing need a Soulseek account",
                                "Set up Soulseek", "/settings#soulseek"))
     except Exception:
@@ -104,7 +104,7 @@ async def attention(db: AsyncSession = Depends(get_db)) -> dict:
                 buckets["not found"] += c
             elif "not the same track" in m:
                 buckets["wrong song"] += c
-            elif "max attempts" in m:
+            elif "max attempts" in m or "maximum attempts" in m:
                 buckets["retries used up"] += c
             elif "download failed" in m or "sources failed" in m or "peer" in m or "timed out" in m:
                 buckets["download failed"] += c
@@ -124,7 +124,7 @@ async def attention(db: AsyncSession = Depends(get_db)) -> dict:
     if low_q:
         items.append(_item("low_quality", "warning",
                            f"{_n(low_q)} low-bitrate tracks with no upgrade queued",
-                           "Under 256 kbps, and no pending or completed upgrade",
+                           "Under 256 kbps with no pending or completed upgrade",
                            "Queue upgrades", "/upgrades"))
 
     # --- Duplicates worth reclaiming ---

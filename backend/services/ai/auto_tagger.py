@@ -66,7 +66,7 @@ Return JSON array:
 
     parsed = result.get("parsed")
     if not parsed:
-        return {"error": "Failed to parse AI response"}
+        return {"error": "AI reply could not be read"}
 
     # If parsed is a list, wrap it
     suggestions_list = parsed if isinstance(parsed, list) else parsed.get("suggestions", parsed.get("tracks", []))

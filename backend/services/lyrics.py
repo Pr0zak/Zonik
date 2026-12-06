@@ -244,7 +244,7 @@ async def get_or_find(db: AsyncSession, track_id: str, online: bool, refresh: bo
         select(Track).options(selectinload(Track.artist), selectinload(Track.album)).where(Track.id == track_id)
     )).scalar_one_or_none()
     if track is None:
-        return {"status": "failed", "error": "unknown track", "synced": False, "lines": []}
+        return {"status": "failed", "error": "Unknown track", "synced": False, "lines": []}
     try:
         row = await find(db, track, online)
     except Exception as e:

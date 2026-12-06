@@ -375,7 +375,7 @@ async def get_profile(request: Request, db: AsyncSession = Depends(get_db)):
     if not tp:
         return {
             "exists": False,
-            "message": "No taste profile yet. Run a recommendation refresh to build one.",
+            "message": "No taste profile yet",
         }
 
     try:

@@ -91,7 +91,7 @@ async def rerank_with_claude(
 
     parsed = result.get("parsed")
     if not parsed:
-        return {"error": "Failed to parse Claude response", "raw": result.get("text", "")[:500]}
+        return {"error": "AI reply could not be read", "raw": result.get("text", "")[:500]}
 
     # Add usage info
     parsed["usage"] = result.get("usage", {})
