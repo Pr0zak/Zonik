@@ -61,6 +61,13 @@ def test_daily_task_that_finished_late_runs_the_next_day():
     assert not is_due(t, datetime(2026, 12, 5, 4, 30))
 
 
+def test_daily_task_that_finished_an_hour_late_still_runs_the_next_day():
+    # Enrichment's 03:30 run finished 04:30; its next 03:30 is 23 h later.
+    t = task("enrichment", interval_hours=24, run_at="03:30",
+             last_run_at=datetime(2026, 12, 5, 4, 30, 0, 304502))
+    assert next_run(t, datetime(2026, 12, 6, 2, 0)) == datetime(2026, 12, 6, 3, 30)
+
+
 def test_six_hourly_task_with_a_clock_time_runs_four_times_a_day():
     # "Every 6 h at 03:00" means 03:00, 09:00, 15:00 and 21:00, not once a day.
     last = datetime(2026, 12, 5, 3, 12)

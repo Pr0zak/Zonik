@@ -145,14 +145,16 @@ SLOT_WINDOW_MIN = 5
 
 
 def _grace(interval_hours: float) -> timedelta:
-    """Slack on the interval for tasks pinned to a clock time.
+    """Slack on the interval for tasks pinned to a clock time: half the interval, at
+    most 12 h (more would let a weekly or two-day task take an earlier daily slot).
 
-    ``last_run_at`` is written when a run *finishes*, a few minutes after its slot,
+    ``last_run_at`` is written when a run *finishes*, minutes or hours after its slot,
     so a daily 04:15 task that finished at 04:19 has only had 23 h 56 min by the next
     04:15. Without slack it skipped every other day, and a 6-hourly task pinned to
-    03:00 ran once a day. Up to an hour, never more than a quarter of the interval.
+    03:00 ran once a day. Half the interval lets a run that finished late still take
+    the next slot, and still keeps a task from running twice in one slot.
     """
-    return timedelta(hours=min(1.0, max(interval_hours, 0) / 4))
+    return timedelta(hours=min(max(interval_hours, 0) / 2, 12))
 
 
 def _slot_minutes(interval_hours: float, hour: int, minute: int) -> list[int]:
