@@ -665,7 +665,7 @@
 		try {
 			const res = await fetch(`/api/schedule/${name}/run`, { method: 'POST' });
 			const data = await res.json();
-			addToast('Task started — check Logs for progress', 'success');
+			addToast('Task started', 'success');
 			if (data.job_id) {
 				pollSchedJob(name, data.job_id);
 			}
@@ -755,7 +755,7 @@
 		recRefreshing = true;
 		try {
 			const data = await api.refreshRecommendations(100);
-			addToast('Generating recommendations — check Logs for progress', 'success');
+			addToast('Generating recommendations', 'success');
 			if (data.job_id) {
 				startPollingJob(data.job_id, null, {
 					onComplete: async () => {
@@ -781,7 +781,7 @@
 		aiRefreshing = true;
 		try {
 			const data = await api.refreshRecommendations(100, true);
-			addToast('Getting AI suggestions — check Logs for progress', 'success');
+			addToast('Getting AI suggestions', 'success');
 			if (data.job_id) {
 				startPollingJob(data.job_id, null, {
 					onComplete: async () => {
@@ -1439,7 +1439,7 @@
 						{#snippet action()}<Button variant="secondary" size="sm" onclick={() => setParams({ missing: null }, { push: false })}>Show all results</Button>{/snippet}
 					</EmptyState>
 				{:else if searchDone}
-					<EmptyState compact title="No results" description="Try a different search term." />
+					<EmptyState compact title="No results" description="No match for this search." />
 				{:else}
 					<EmptyState compact title="Search Deezer" description="Search for tracks or artists to find music not in your library." />
 				{/if}

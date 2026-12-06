@@ -40,7 +40,7 @@
 			const r = await api.createPlaylist({ name: n, track_ids: tracks.map((t) => t.id) });
 			saved = r;
 			naming = false;
-			addToast(`Saved “${n}” with ${tracks.length} tracks; it's on your phone now`, 'success');
+			addToast(`Saved “${n}” with ${tracks.length} tracks`, 'success');
 		} catch (e) {
 			addToast(`Couldn't save the playlist: ${e.message || 'no answer from the server'}`, 'error');
 		} finally {

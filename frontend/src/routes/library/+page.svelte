@@ -1153,7 +1153,7 @@
 			{/if}
 
 			{:else}
-			<EmptyState title="No tracks found" description={search ? 'Try a different search term.' : 'Scan the library to add the tracks in your music folder.'}>
+			<EmptyState title="No tracks found" description={search ? 'No match for this search.' : 'Scan the library to add the tracks in your music folder.'}>
 				{#snippet icon()}<Music class="w-10 h-10" />{/snippet}
 				{#snippet action()}{#if !search}{@render scanButton()}{/if}{/snippet}
 			</EmptyState>
@@ -1313,7 +1313,7 @@
 				</div>
 			{/if}
 		{:else}
-			<EmptyState title="No artists found" description={search ? 'Try a different search term.' : 'Scan the library to add the artists in your music folder.'}>
+			<EmptyState title="No artists found" description={search ? 'No match for this search.' : 'Scan the library to add the artists in your music folder.'}>
 				{#snippet icon()}<Users class="w-10 h-10" />{/snippet}
 				{#snippet action()}{#if !search}{@render scanButton()}{/if}{/snippet}
 			</EmptyState>
@@ -1398,7 +1398,7 @@
 				</div>
 			{/if}
 		{:else}
-			<EmptyState title="No albums found" description={search ? 'Try a different search term.' : 'Scan the library to add the albums in your music folder.'}>
+			<EmptyState title="No albums found" description={search ? 'No match for this search.' : 'Scan the library to add the albums in your music folder.'}>
 				{#snippet icon()}<Disc3 class="w-10 h-10" />{/snippet}
 				{#snippet action()}{#if !search}{@render scanButton()}{/if}{/snippet}
 			</EmptyState>
@@ -1526,7 +1526,7 @@
 				</div>
 			</div>
 		{/if}
-		<p class="text-xs text-[var(--text-disabled)]">Changes are saved to both the database and the audio file tags.</p>
+		<p class="text-xs text-[var(--text-disabled)]">Changes are saved to the database and the file tags.</p>
 		</div>
 	{/snippet}
 	{#snippet footer()}
@@ -1587,7 +1587,7 @@
 			</div>
 		{:else}
 			<p class="text-[var(--text-muted)] text-center py-8 text-sm">
-				{similarTab === 'vibe' ? 'No sound-alike data for this track yet. The Vibe Embeddings task on Schedule makes it.' : 'No similar tracks found.'}
+				{similarTab === 'vibe' ? 'No sound-alike data for this track yet.' : 'No similar tracks found.'}
 			</p>
 		{/if}
 	{/snippet}

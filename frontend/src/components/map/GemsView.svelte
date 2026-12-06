@@ -51,7 +51,7 @@
 		<div class="min-w-0">
 			<p class="text-sm text-[var(--text-secondary)]">
 				Owned but never played, ranked by how close they sound to what you do play.
-				{#if !meta.has_centroid}<span class="text-amber-400">No taste profile yet, so the order is arbitrary.</span>{/if}
+				{#if !meta.has_centroid}<span class="text-amber-400">No taste profile yet; order is arbitrary.</span>{/if}
 			</p>
 			{#if note}<p class="text-xs text-[var(--text-disabled)] mt-0.5">{note}</p>{/if}
 		</div>

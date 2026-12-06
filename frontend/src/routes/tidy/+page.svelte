@@ -176,7 +176,7 @@
 			<div class="mt-2 text-xs">
 				<p class="font-semibold text-[var(--ink-2)] text-xs mb-2">Mode</p>
 				<div class="grid sm:grid-cols-2 gap-2">
-					{#each [['reorganise', 'Reorganise', 'Move every file into the layout below: Artist/Album/NN - Title, Singles, compilations.'], ['fix_names', 'Just fix bad names', 'Keep your folder structure. Only repair names that are wrong: odd or reserved characters, underscores, release junk and IDs, symbol-only folders.']] as [v, label, desc]}
+					{#each [['reorganise', 'Reorganize', 'Move every file into the layout below: Artist/Album/NN - Title, Singles, compilations.'], ['fix_names', 'Fix bad names', 'Keep your folder structure. Only repair names that are wrong: odd or reserved characters, underscores, release junk and IDs, symbol-only folders.']] as [v, label, desc]}
 						<button class="text-left rounded-lg border p-3 transition-colors {opts.mode === v ? 'border-[var(--color-tidy)] bg-[var(--surface-2)]' : 'border-[var(--grid)] hover:bg-[var(--surface-2)]'}" onclick={() => (opts.mode = v)}>
 							<div class="text-sm font-medium text-[var(--ink)]">{label}</div>
 							<div class="text-[var(--muted)] mt-0.5">{desc}</div>
@@ -184,7 +184,7 @@
 					{/each}
 				</div>
 			</div>
-			<!-- Settings that "Just fix bad names" ignores are disabled, greyed text rather than
+			<!-- Settings that "Fix bad names" ignores are disabled, greyed text rather than
 			     dimmed with opacity (DESIGN.md rule 11). -->
 			<div class="grid md:grid-cols-2 xl:grid-cols-3 gap-x-8 gap-y-5 mt-5 text-xs">
 				<div class="space-y-2 {fixOnly ? 'off' : ''}" title={fixOnly ? 'Not used when only fixing names' : ''}>
@@ -281,7 +281,7 @@
 				     compilations) ride on the plan line. -->
 				<span class="text-[var(--muted)] tabular-nums">Plan built {fmtTime(summary.built_at)} for {summary.tracks.toLocaleString()} tracks: {summary.favorites_moving.toLocaleString()} favorites move, {(summary.rule.compilation ?? 0).toLocaleString()} tracks are in compilations.</span>
 			{:else}
-				<span class="text-[var(--muted)]">No plan yet. Building one reads every file's tags, which takes several minutes the first time.</span>
+				<span class="text-[var(--muted)]">No plan yet. Building one reads every file's tags.</span>
 			{/if}
 		</div>
 		<Button variant="secondary" size="sm" disabled={building} onclick={buildPlan}>
@@ -311,7 +311,7 @@
 		</div>
 
 		{#if filter === 'conflict' && total}
-			<p class="text-xs text-[var(--warn-ink)] flex items-center gap-1.5 mb-2"><AlertTriangle class="w-3.5 h-3.5" />Conflicts are left where they are. Most are duplicate copies; clearing them on the Duplicates page resolves them.</p>
+			<p class="text-xs text-[var(--warn-ink)] flex items-center gap-1.5 mb-2"><AlertTriangle class="w-3.5 h-3.5" />Conflicts are left where they are.</p>
 		{/if}
 
 		<div>

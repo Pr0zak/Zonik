@@ -101,7 +101,7 @@
 	}
 
 	async function rebuildAtlas() {
-		try { rebuilding = true; await api.recomputeSoundscape(); addToast('Rebuilding the sound atlas; this takes a few minutes', 'info'); poll(); }
+		try { rebuilding = true; await api.recomputeSoundscape(); addToast('Rebuilding the sound atlas', 'info'); poll(); }
 		catch (e) { rebuilding = false; addToast(`Couldn't start the rebuild: ${e.message || 'no answer from the server'}`, 'error'); }
 	}
 
@@ -254,8 +254,8 @@
 		const parts = [];
 		if (health.unanalysed > 0) parts.push(`${health.unanalysed.toLocaleString()} not analysed`);
 		if (health.no_embedding > 0) parts.push(`${health.no_embedding.toLocaleString()} without sound-alike data`);
-		if (parts.length) out.push({ key: 'analyse', text: parts.join(', '), action: 'Analyse', run: analyse, busy: analysing });
-		if (health.loudness_outliers?.length) out.push({ key: 'loud', text: `${health.loudness_outliers.length} impossible loudness readings (likely broken files)`, action: 'Show them', run: selectOutliers });
+		if (parts.length) out.push({ key: 'analyse', text: parts.join(', '), action: 'Analyze', run: analyse, busy: analysing });
+		if (health.loudness_outliers?.length) out.push({ key: 'loud', text: `${health.loudness_outliers.length} impossible loudness readings`, action: 'Show them', run: selectOutliers });
 		if (health.no_genre > 0) out.push({ key: 'genre', text: `${health.no_genre.toLocaleString()} tracks with no genre`, action: 'Open library', href: '/library' });
 		return out;
 	});

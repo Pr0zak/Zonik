@@ -202,7 +202,7 @@
 	<PageHeader
 		title="Schedule"
 		icon={Clock}
-		subtitle={total ? `${enabledCount} of ${total} tasks on. Switch tasks on or off, set when they run, or run one now.` : 'Background tasks: when they run, and what they do.'}
+		subtitle={total ? `${enabledCount} of ${total} tasks on.` : 'Background tasks: when they run, and what they do.'}
 		color="var(--color-schedule)" />
 
 	{#if loading}

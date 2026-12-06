@@ -5,7 +5,7 @@
 	 */
 	import { TriangleAlert, RotateCw } from 'lucide-svelte';
 
-	let { title = "Couldn't load this", detail = "The server didn't answer. Check that it's running, then try again.", onretry = null, busy = false } = $props();
+	let { title = "Couldn't load this", detail = "The server didn't answer.", onretry = null, busy = false } = $props();
 </script>
 
 <div class="err" role="alert">

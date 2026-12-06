@@ -110,7 +110,7 @@
 			const res = await api.aiResolveDuplicates();
 			if (res.error) { addToast(res.error, 'error'); return; }
 			const recs = res.recommendations || [];
-			if (!recs.length) { addToast('The AI had no suggestions', 'info'); return; }
+			if (!recs.length) { addToast('AI had no suggestions', 'info'); return; }
 			// Correlate each recommendation back to its group's tracks (with real titles)
 			const byTrack = new Map();
 			for (const g of (data?.groups || [])) for (const t of g.tracks) byTrack.set(t.id, t);
@@ -142,7 +142,7 @@
 				const versionMismatch = removeTracks.some((t) => isVersionDiff(keepTrack, t));
 				items.push({ reason: r.reason || '', keepTrack, removeTracks, versionMismatch });
 			}
-			if (!items.length) { addToast('AI found no safe duplicates to remove', 'info'); return; }
+			if (!items.length) { addToast('AI found no duplicates to remove', 'info'); return; }
 			aiReviewItems = items;
 			// Default: accept clean same-title groups; leave possible-versions unchecked (opt-in)
 			aiAccepted = new Set(items.map((it, i) => (it.versionMismatch ? -1 : i)).filter((i) => i >= 0));
@@ -167,7 +167,7 @@
 		aiReviewItems.forEach((it, i) => { if (aiAccepted.has(i)) it.removeTracks.forEach((t) => ids.add(t.id)); });
 		selected = ids;
 		aiReviewOpen = false;
-		addToast(`Selected ${ids.size} track${ids.size !== 1 ? 's' : ''} ; review them, then choose Remove or Delete files`, 'success');
+		addToast(`Selected ${ids.size} track${ids.size !== 1 ? 's' : ''}`, 'success');
 	}
 
 	function findUpgrade(track) {

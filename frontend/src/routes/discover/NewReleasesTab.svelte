@@ -274,7 +274,7 @@
 			{/snippet}
 		</EmptyState>
 	{:else if !tracks.length}
-		<EmptyState compact title="No new releases" description="ListenBrainz had nothing new from your artists or genres. Try again in a few hours.">
+		<EmptyState compact title="No new releases" description="ListenBrainz had nothing new from your artists or genres.">
 			{#snippet icon()}<Disc3 class="w-12 h-12" />{/snippet}
 			{#snippet action()}
 				<Button variant="secondary" size="sm" onclick={load} loading={loading}><RefreshCw class="w-3.5 h-3.5" /> Refresh</Button>

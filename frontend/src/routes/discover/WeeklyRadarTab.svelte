@@ -87,7 +87,7 @@
 				runningRefresh = false;
 				return;
 			}
-			addToast('Refreshing recommendations — check Logs for progress', 'success');
+			addToast('Refreshing recommendations', 'success');
 			pollUntilFresh(data.job_id);
 		} catch (e) {
 			addToast(`Couldn't start the refresh: ${e.message || 'no answer from the server'}`, 'error');
@@ -208,10 +208,10 @@
 		</div>
 		<p class="dline">
 			{#if mode === 'tailored'}
-				Taste-driven picks from your AI recommender — tracks similar to what you already love that aren't in your library yet.
+				Picks from the AI recommender: tracks similar to your favorites that aren't in your library.
 				{#if lastRefreshed}Last refreshed {formatDate(lastRefreshed)} ({formatRelativeTime(lastRefreshed)}).{:else}Not refreshed yet.{/if}
 			{:else}
-				Broader discovery: Spotify new releases and chart movers from Deezer and Apple Music, filtered to tracks you don't have yet.
+				Spotify new releases and Deezer and Apple Music chart movers not in your library.
 			{/if}
 			{#if total > 0}<b>{missingCount}</b> missing{inLibraryCount > 0 ? `, ${inLibraryCount} in your library` : ''}.{/if}
 		</p>
@@ -265,7 +265,7 @@
 			{/snippet}
 		</EmptyState>
 	{:else if !tracks.length}
-		<EmptyState compact title="Nothing to show" description={mode === 'tailored' ? 'No pending recommendations match.' : 'No new tracks found right now. Try again in a bit.'}>
+		<EmptyState compact title="Nothing to show" description={mode === 'tailored' ? 'No pending recommendations match.' : 'No new tracks found.'}>
 			{#snippet icon()}<Music class="w-12 h-12" />{/snippet}
 			{#snippet action()}
 				{#if mode === 'tailored'}

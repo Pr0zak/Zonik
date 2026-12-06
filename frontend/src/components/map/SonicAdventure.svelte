@@ -263,7 +263,7 @@
 		{#if building}
 			<div class="flex items-center gap-3 py-6 text-[var(--text-secondary)]">
 				<div class="w-8 h-8 border-2 rounded-full animate-spin" style="border-color:{ACCENT}; border-top-color:transparent"></div>
-				<p class="text-sm">Charting a path through your sound…</p>
+				<p class="text-sm">Finding a path…</p>
 			</div>
 		{:else if path?.length}
 			<ol class="relative max-w-3xl">
