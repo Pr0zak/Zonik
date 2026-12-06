@@ -391,7 +391,7 @@
 		try {
 			const r = await api.runDueRetries(localEndOfDayISO);
 			const q = r?.queued ?? 0;
-			addToast(q ? `Queued ${plural(q, 'retry', 'retries')} — they show up under Live as they start` : 'Nothing was due — no retries queued', q ? 'success' : 'info');
+			addToast(q ? `Queued ${plural(q, 'retry', 'retries')}` : 'Nothing was due; no retries queued', q ? 'success' : 'info');
 			loadQuiet(true);
 		} catch (e) {
 			addToast(`Couldn't queue the retries: ${e.message || 'no answer from the server'}`, 'error');
@@ -906,10 +906,10 @@
 	let retiredRows = $derived(failedItems.filter(j => j.next?.kind === 'retired' && !stoppedIds.has(j.id)));
 
 	const RETRY_NOTE = {
-		not_found: "These weren't found last time, so most will likely fail again unless new peers have them.",
-		no_better: "These weren't found last time, so most will likely fail again unless new peers have them.",
-		infra: 'These stopped for reasons outside the track (cancelled, a restart or an outage), so a retry usually works.',
-		rejected: "These downloaded fine but weren't kept (already in the library, no better, or the wrong song), so retrying usually won't change anything.",
+		not_found: "These weren't found last time.",
+		no_better: "These weren't found last time.",
+		infra: 'These stopped for reasons outside the track: cancelled, a restart or an outage.',
+		rejected: "These downloaded but weren't kept: already in the library, no better, or the wrong song.",
 	};
 	let retrying = $state(false);
 	async function askRetryFailed(reason, label, count) {
@@ -1025,7 +1025,7 @@
 				addToast(`Not retried: ${r.error}`, 'warning');
 				return;
 			}
-			addToast(`Retry started${r?.total > 1 ? ` (${r.total} tracks)` : ''} — it shows up under Live`, 'success');
+			addToast(`Retry started${r?.total > 1 ? ` (${r.total} tracks)` : ''}`, 'success');
 			dropJobLocally(r?.replaced_job_id || jobId);
 			await loadJobs();
 		} catch (e) { addToast(`Couldn't retry: ${e.message || 'no answer from the server'}`, 'error'); }
@@ -1067,7 +1067,7 @@
 		try {
 			const r = await api.deleteJob(id);
 			if (r?.error) {
-				addToast(r.error === 'Job is active' ? 'Not removed: it is still running — cancel it first' : `Not removed: ${r.error}`, 'warning');
+				addToast(r.error === 'Job is active' ? 'Not removed: it is still running' : `Not removed: ${r.error}`, 'warning');
 			} else {
 				addToast('Removed on the server', 'success');
 				dropJobLocally(id);
@@ -2021,7 +2021,7 @@
 						{#snippet icon()}<ShieldBan class="w-10 h-10" />{/snippet}
 					</EmptyState>
 				{:else}
-					<EmptyState title="No results" description={formatFilter !== 'all' ? 'No Soulseek results match the current filter.' : 'Soulseek returned nothing for this search. Try fewer words.'}>
+					<EmptyState title="No results" description={formatFilter !== 'all' ? 'No Soulseek results match the current filter.' : 'Soulseek returned nothing for this search.'}>
 						{#snippet icon()}<Search class="w-10 h-10" />{/snippet}
 						{#snippet action()}
 							{#if formatFilter !== 'all'}
@@ -2096,7 +2096,7 @@
 	<Section source="slsk" icon={ShieldBan} title="Blocked downloads">
 	<button onclick={() => showBlacklist = !showBlacklist} aria-expanded={showBlacklist} class="zrow w-full text-left">
 		<span class="tx"><b>{blacklist.length ? plural(blacklist.length, 'blocked artist or track', 'blocked artists or tracks') : 'Nothing is blocked'}</b>
-			<span>Blocked artists and tracks are never downloaded, by hand or by a run.</span></span>
+			<span>Blocked artists and tracks are not downloaded.</span></span>
 		<span class="act">{showBlacklist ? 'Hide' : 'Show'}</span>
 	</button>
 

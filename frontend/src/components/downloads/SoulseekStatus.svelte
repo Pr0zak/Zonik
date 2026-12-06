@@ -56,7 +56,7 @@
 	let conn = $derived.by(() => {
 		if (!loaded) return { cls: 'mute', icon: Radio, word: 'Checking', detail: 'Asking the server about Soulseek' };
 		if (state === 'Not set up') {
-			return { cls: 'mute', icon: PlugZap, word: 'Not set up', detail: admin ? 'The Soulseek client is not running. Add an account in Settings to download and share.' : 'The Soulseek client is not running. An admin can set it up in Settings.' };
+			return { cls: 'mute', icon: PlugZap, word: 'Not set up', detail: 'The Soulseek client is not running.' };
 		}
 		if (state === 'Connected') {
 			const bits = [`up ${formatDurationWords(n(slsk.uptime_seconds)) || '0 s'}`, plural(n(slsk.reconnects), 'reconnect')];

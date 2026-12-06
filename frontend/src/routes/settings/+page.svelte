@@ -278,7 +278,7 @@
 	}
 
 	async function restartApp() {
-		if (!(await confirmAction({ title: 'Restart Zonik?', body: 'Playback, downloads and this page stop for about half a minute while the server restarts.', confirm: 'Restart server' }))) return;
+		if (!(await confirmAction({ title: 'Restart Zonik?', body: 'Playback, downloads and this page stop while the server restarts.', confirm: 'Restart server' }))) return;
 		restarting = true;
 		try {
 			await api.restart();
@@ -472,7 +472,7 @@
 	async function generateApiKey(userId) {
 		try {
 			await api.generateApiKey(userId);
-			addToast('API key made. Copy it now.', 'success');
+			addToast('API key created.', 'success');
 			await loadUsers();
 		} catch (e) {
 			addToast(`Couldn't make an API key: ${e?.message || 'no answer from the server'}`, 'error');
@@ -890,7 +890,7 @@
 										<Shield class="w-3.5 h-3.5 text-red-400" />
 									</Button>
 								{:else}
-									<Button variant="ghost" size="sm" onclick={() => generateApiKey(user.id)} title="Make an API key for the phone app" aria-label="Make an API key for {user.username}">
+									<Button variant="ghost" size="sm" onclick={() => generateApiKey(user.id)} title="Create an API key for the phone app" aria-label="Make an API key for {user.username}">
 										<Shield class="w-3.5 h-3.5" />
 									</Button>
 								{/if}
@@ -1008,7 +1008,7 @@
 				<div class="grid grid-cols-1 md:grid-cols-2 gap-2">
 					{#each [
 						{ key: 'ai_reranking', label: 'AI re-ranking', desc: 'Claude re-orders recommendations' },
-						{ key: 'ai_search', label: 'Plain-language search', desc: 'Search in your own words' },
+						{ key: 'ai_search', label: 'Plain-language search', desc: 'Search by description' },
 						{ key: 'ai_playlist_gen', label: 'AI playlists', desc: 'Make playlists from a description' },
 						{ key: 'ai_explanations', label: 'Why this? explanations', desc: 'Explains each recommendation' },
 						{ key: 'ai_auto_tagging', label: 'Genre suggestions', desc: 'Suggests genre tags' },
@@ -1137,7 +1137,7 @@
 					{/each}
 				</div>
 			{:else}
-				<p class="text-sm text-[var(--text-muted)]">No backups yet. Back up now to keep a copy of the database.</p>
+				<p class="text-sm text-[var(--text-muted)]">No backups yet.</p>
 			{/if}
 		</Section>
 
@@ -1242,7 +1242,7 @@
 						{/if}
 
 						{#if upgradeJob?.status === 'completed'}
-							<p class="text-sm text-emerald-400">Upgrade finished. The page reloads in a few seconds.</p>
+							<p class="text-sm text-emerald-400">Upgrade finished. The page reloads.</p>
 						{:else if upgradeJob?.status === 'failed'}
 							<p class="text-sm text-red-400">Couldn't upgrade. The log above has the reason.</p>
 						{/if}

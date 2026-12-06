@@ -1344,7 +1344,7 @@
 							<span class="ic crit"><AlertTriangle class="w-5 h-5" /></span>
 							<span class="tx">
 								<b>Couldn't load the AI usage</b>
-								<span>{aiError}. If the server was just upgraded, the <code>ai_usage</code> migration may not have run yet.</span>
+								<span>{aiError}.</span>
 							</span>
 						</div>
 					{:else if !aiUsage.summary?.requests}
@@ -1385,7 +1385,7 @@
 												<tr>
 													<td class="l" title={m.model}>
 														{m.model}
-														{#if !m.known_pricing}<span class="text-[var(--muted)] ml-1" title="Model not in the pricing table — costed with a fallback rate">est.</span>{/if}
+														{#if !m.known_pricing}<span class="text-[var(--muted)] ml-1" title="Model not in the pricing table; costed at a fallback rate">est.</span>{/if}
 													</td>
 													<td>{m.requests.toLocaleString()}</td>
 													<td>{formatTokens(m.input_tokens)}</td>

@@ -221,7 +221,7 @@
 			</div>
 		</div>
 		<p class="text-xs text-[var(--text-muted)] mt-1">
-			What you play next, by genre. Left is the track you played, right is the one after it in the same session (a gap over {flow?.gap_minutes ?? 30} minutes starts a new one).
+			Next play by genre. Left is the track played, right is the one after it in the same session (a gap over {flow?.gap_minutes ?? 30} minutes starts a new session).
 			{#if flow}{(flowData?.total ?? 0).toLocaleString()} of {flow.transitions.toLocaleString()} transitions shown, across {flow.sessions.toLocaleString()} sessions.{/if}
 			{#if flowHabit}<span class="text-[var(--text-secondary)]">Strongest jump: {flowHabit.a} → {flowHabit.b} ({Math.round(flowHabit.share * 100)}% of the time).</span>{/if}
 		</p>

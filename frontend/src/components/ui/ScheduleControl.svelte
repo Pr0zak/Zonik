@@ -76,7 +76,7 @@
 		const parts = [`Every ${every}`];
 		if (intervalHours >= 168 && intervalHours % 168 === 0 && dayOfWeek !== null && dayOfWeek !== undefined)
 			parts[0] += ` on ${dayOptions[dayOfWeek]?.label ?? ''}`;
-		if (runAt) parts[0] += ` at ${runAt} UTC (${localTime(runAt)} your time)`;
+		if (runAt) parts[0] += ` at ${runAt} UTC (${localTime(runAt)} local)`;
 		if (count !== null && count !== undefined) parts.push(`${countLabel.toLowerCase()} ${count}`);
 		if (autoDownload !== null) parts.push(autoDownload ? 'auto-download on' : 'auto-download off');
 		return parts.join(', ');
@@ -125,7 +125,7 @@
 			<span class="font-semibold" style="color: var(--good)">Running now</span>
 		{/if}
 		{#if !enabled}
-			<span class="text-[var(--muted)]">Off: it runs only when you press Run</span>
+			<span class="text-[var(--muted)]">Off: runs only when started</span>
 		{:else if queueDown}
 			<span class="font-semibold" style="color: var(--warn-ink)">Won't run while Redis is down</span>
 		{:else if nextRunAt}

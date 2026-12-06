@@ -177,7 +177,7 @@
 <div bind:this={container} class="relative w-full h-full">
 	<canvas bind:this={canvas} onmousemove={onMove} onmouseleave={onLeave} onclick={onClick} class="block cursor-pointer"></canvas>
 	<p class="absolute top-3 left-3 text-xs text-[var(--text-muted)] max-w-[220px] leading-snug pointer-events-none">
-		Inner ring minor, outer ring major; further out is faster.<br />Select a track to pick everything that mixes with it. Select an empty part of a key to take the whole key. Hold Shift to add.
+		Inner ring minor, outer ring major; further out is faster.<br />Select a track to pick everything that mixes with it. Select an empty part of a key for the whole key. Shift adds.
 	</p>
 	{#if hover.i >= 0}
 		<HoverCard p={points[hover.i]} x={hover.x} y={hover.y} {width} />

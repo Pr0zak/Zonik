@@ -414,7 +414,7 @@
 							<div class="zrow">
 								<span class="ic acc"><Sparkles class="w-5 h-5" /></span>
 								<span class="tx">
-									<b>AI review: {Math.round((aiReview.overall_score || 0) * 100)}% match</b>
+									<b>AI review{#if aiReview.overall_score != null}: {Math.round(aiReview.overall_score * 100)}% match{/if}</b>
 									{#if aiReview.summary}<span>{aiReview.summary}</span>{/if}
 								</span>
 							</div>
@@ -439,16 +439,16 @@
 
 		{#if showAIGen}
 			<Section source="lib" icon={Sparkles} from="From your library" title="AI playlist">
-				<p class="note">Describe the playlist you want in your own words. Claude picks the tracks from your library.</p>
+				<p class="note">Describe the playlist. Claude picks the tracks from your library.</p>
 				<div class="space-y-3">
 					<div>
 						<label for="pl-prompt" class="flabel">Prompt</label>
-						<input id="pl-prompt" type="text" bind:value={aiPrompt} placeholder="e.g. Make a playlist for a late night drive" class={inputClass} />
+						<input id="pl-prompt" type="text" bind:value={aiPrompt} placeholder="e.g. late night drive" class={inputClass} />
 					</div>
 					<div class="grid grid-cols-1 md:grid-cols-2 gap-3">
 						<div>
 							<label for="pl-name-optional" class="flabel">Name (optional)</label>
-							<input id="pl-name-optional" type="text" bind:value={aiName} placeholder="Made up for you if empty" class={inputClass} />
+							<input id="pl-name-optional" type="text" bind:value={aiName} placeholder="Named automatically if empty" class={inputClass} />
 						</div>
 						<div>
 							<label for="pl-max-tracks" class="flabel">Most tracks: <b>{aiLimit}</b></label>

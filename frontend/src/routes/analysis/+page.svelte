@@ -193,7 +193,7 @@
 				{:else}
 					<Button variant="secondary" size="sm" class="mt-4 w-full" onclick={startAnalysis} loading={startingAnalysis}>
 						<AudioWaveform class="w-3.5 h-3.5" />
-						{startingAnalysis ? 'Starting...' : 'Run analysis'}
+						{startingAnalysis ? 'Starting…' : 'Run analysis'}
 					</Button>
 				{/if}
 			</Section>
@@ -211,19 +211,19 @@
 					<p class="text-xs text-[var(--muted)] mt-1.5">Sound-alike data from an audio-similarity model, used to find tracks that sound alike</p>
 					<Button variant="secondary" size="sm" class="mt-4 w-full" onclick={startEmbeddings} loading={startingEmbeddings}>
 						<Sparkles class="w-3.5 h-3.5" />
-						{startingEmbeddings ? 'Starting...' : 'Build sound-alike data'}
+						{startingEmbeddings ? 'Starting…' : 'Build sound-alike data'}
 					</Button>
 				{/if}
 			</Section>
 
 			<Section source="an" icon={Database} title="Tags and artwork" aside="From online sources">
-				<p class="text-[13px] text-[var(--ink-2)] leading-relaxed">Fill missing genres, release years, and album cover art from MusicBrainz, Deezer and iTunes.</p>
+				<p class="text-[13px] text-[var(--ink-2)] leading-relaxed">Fill missing genres, release years and album art from MusicBrainz, Deezer and iTunes.</p>
 				{#if enrichmentJob}
 					{@render running('Enriching', enrichmentJob.progress, enrichmentJob.total, progressPct(enrichmentJob))}
 				{:else}
 					<Button variant="secondary" size="sm" class="mt-4 w-full" onclick={startEnrichment} loading={startingEnrichment}>
 						<Database class="w-3.5 h-3.5" />
-						{startingEnrichment ? 'Starting...' : 'Enrich metadata'}
+						{startingEnrichment ? 'Starting…' : 'Enrich metadata'}
 					</Button>
 				{/if}
 			</Section>
@@ -278,14 +278,14 @@
 		<Section source="an" icon={AudioWaveform} title="Where it is used">
 			<div class="zrow !items-start !py-3">
 				<div class="min-w-0">
-					<div class="text-[15px] font-semibold text-[var(--ink)]">Echo Match</div>
-					<p class="text-[13px] text-[var(--muted)] leading-relaxed">Find tracks with similar sonic textures to any track in your library. Choose "Echo Match" on any track in the <a href="/library" class="text-[var(--s1)] hover:underline">Library</a> to explore acoustic neighbors.</p>
+					<div class="text-[15px] font-semibold text-[var(--ink)]">Find similar</div>
+					<p class="text-[13px] text-[var(--muted)] leading-relaxed">Tracks that sound like a chosen track. Choose <b>Find similar</b> on any track in the <a href="/library" class="text-[var(--s1)] hover:underline">Library</a>.</p>
 				</div>
 			</div>
 			<div class="zrow !items-start !py-3">
 				<div class="min-w-0">
-					<div class="text-[15px] font-semibold text-[var(--ink)]">Steady Vibes</div>
-					<p class="text-[13px] text-[var(--muted)] leading-relaxed">Generate a seamless mix that maintains consistent energy and mood from a seed track, or build a gradual sonic bridge in the <a href="/map?tab=journey" class="text-[var(--s1)] hover:underline">Music Map Journey</a>.</p>
+					<div class="text-[15px] font-semibold text-[var(--ink)]">Sound bridge</div>
+					<p class="text-[13px] text-[var(--muted)] leading-relaxed">A playlist that moves gradually from one track's sound to another's, in the <a href="/map?tab=journey" class="text-[var(--s1)] hover:underline">Music Map Journey</a>.</p>
 				</div>
 			</div>
 		</Section>

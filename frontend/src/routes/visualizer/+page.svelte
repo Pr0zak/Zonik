@@ -223,7 +223,7 @@
 {:else}
 	<p class="text-xs text-[var(--muted)] flex items-center gap-1.5 mb-3">
 		{#if saving}<Loader2 class="w-3 h-3 animate-spin" />Saving…
-		{:else if savedAt}<Check class="w-3 h-3 text-[var(--good)]" />Saved. Open TVs apply it within a second
+		{:else if savedAt}<Check class="w-3 h-3 text-[var(--good)]" />Saved. Open TVs apply it.
 		{:else if cfg.updated_at}Last changed {fmtAgo(cfg.updated_at)} from {cfg.updated_by === 'web' ? 'the web' : cfg.updated_by}
 		{:else}Using the app's defaults{/if}
 	</p>
@@ -301,7 +301,7 @@
 			<p class="text-xs text-[var(--warn-ink)] mb-3">Previews unavailable: {engineError}</p>
 		{/if}
 		{#if stats && !stats.devices.length}
-			<p class="text-xs text-[var(--muted)] mb-3">No stats yet: TVs report them once they run app 1.48 or later.</p>
+			<p class="text-xs text-[var(--muted)] mb-3">No stats yet. TVs report them from app 1.48.</p>
 		{:else if stats}
 			<p class="text-xs text-[var(--muted)] mb-3">
 				{fmtDuration(stats.total_seconds)} on screen from {stats.devices.map((d) => d.name || 'a TV').join(', ')}.

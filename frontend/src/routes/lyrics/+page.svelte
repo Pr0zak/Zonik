@@ -291,7 +291,7 @@
 							{/each}
 						</div>
 					{:else}
-						<p class="text-sm text-[var(--muted)]">No lyrics yet. Look them up, or paste them in with Edit.</p>
+						<p class="text-sm text-[var(--muted)]">No lyrics yet.</p>
 					{/if}
 				{/if}
 			</Section>

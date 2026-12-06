@@ -30,7 +30,7 @@
 			const res = await fetch(`/api/pair/${c}/info`, { credentials: 'same-origin' });
 			if (seq !== lookupSeq) return;
 			if (res.status === 429) {
-				lookupError = 'Too many attempts. Wait a minute and try again.';
+				lookupError = 'Too many attempts.';
 				return;
 			}
 			if (!res.ok) throw new Error();
@@ -39,7 +39,7 @@
 			info = data;
 			left = secondsLeft(data.expires);
 		} catch {
-			if (seq === lookupSeq) lookupError = 'Could not reach the server. Try again.';
+			if (seq === lookupSeq) lookupError = 'Could not reach the server.';
 		} finally {
 			if (seq === lookupSeq) looking = false;
 		}
@@ -79,12 +79,12 @@
 			} else if (res.status === 401) {
 				approveError = 'Your session ended. Sign in again to continue.';
 			} else if (!res.ok) {
-				approveError = data.detail || 'Pairing failed. Try again.';
+				approveError = data.detail || 'Pairing failed.';
 			} else {
 				done = data.device || {};
 			}
 		} catch {
-			approveError = 'Could not reach the server. Try again.';
+			approveError = 'Could not reach the server.';
 		} finally {
 			approving = false;
 		}
@@ -121,7 +121,7 @@
 				<h1 class="text-2xl font-bold text-[var(--text-primary)] tracking-editorial">Done</h1>
 				<p class="text-base text-[var(--text-muted)]">
 					{done.label || deviceTitle(info)} is signing in as <span class="text-[var(--text-primary)]">{name}</span>.
-					You can close this page.
+					Pairing complete.
 				</p>
 				<button onclick={reset} class="text-sm text-[var(--color-primary)] hover:underline py-2">
 					Pair another device
@@ -171,7 +171,7 @@
 						</p>
 					</div>
 					<Button variant="primary" size="lg" class="w-full" loading={approving} onclick={approve}>
-						{approving ? 'Pairing...' : `Pair as ${name}`}
+						{approving ? 'Pairing…' : `Pair as ${name}`}
 					</Button>
 				{/if}
 

@@ -71,7 +71,7 @@
 	}
 
 	// The failed totals below do include these, as "not the track's fault"; say that.
-	const NOT_COUNTED = "Nothing was counted against the tracks; below they show as not the track's fault.";
+	const NOT_COUNTED = "Not counted against the tracks.";
 
 	let copy = $derived.by(() => {
 		if (!incident) return null;
@@ -85,14 +85,14 @@
 			case 'outage':
 				return { head: `Soulseek was disconnected ${range}`, sep: '; ', tail: `${count} ${src}${downloads(count)} failed while waiting. ${NOT_COUNTED}` };
 			case 'cancel':
-				return { head: `You cancelled ${count} ${src}${downloads(count)} at ${range}.`, tail: "Below they show as not the track's fault." };
+				return { head: `${count} ${src}${downloads(count)} cancelled at ${range}.`, tail: NOT_COUNTED };
 			case 'internal':
 				return { head: `Zonik hit an internal error at ${range}`, sep: '; ', tail: `${count} ${src}${downloads(count)} failed. ${NOT_COUNTED}` };
 			case 'unreachable':
 				return { head: `The download service was unreachable at ${range}`, sep: '; ', tail: `${count} ${src}${downloads(count)} failed. ${NOT_COUNTED}` };
 			case 'orphan':
 			default:
-				return { head: `${count} ${src}${downloads(count)} stopped with no reason recorded (${range}).`, tail: "Below they show as not the track's fault." };
+				return { head: `${count} ${src}${downloads(count)} stopped with no reason recorded (${range}).`, tail: NOT_COUNTED };
 		}
 	});
 </script>

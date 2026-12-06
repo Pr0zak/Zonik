@@ -31,8 +31,8 @@
 	// read "Nothing needs you" while one is down.
 	// What each service's outage means, in plain words; the raw error stays in the row's tooltip.
 	const OUTAGE = {
-		redis: { title: 'The task queue (Redis) is down', detail: "Scheduled tasks, downloads and scans can't run until it's back. Logs has the error.", action: 'Logs', href: '/logs' },
-		listenbrainz: { severity: 'warning', title: "ListenBrainz isn't working", detail: 'Similar tracks and genre picks may come back empty and your plays are not sent there. Check the user token in Settings.', action: 'ListenBrainz', href: '/settings?section=listenbrainz' },
+		redis: { title: 'The task queue (Redis) is down', detail: "Scheduled tasks, downloads and scans can't run. Logs has the error.", action: 'Logs', href: '/logs' },
+		listenbrainz: { severity: 'warning', title: "ListenBrainz isn't working", detail: 'Similar tracks and genre picks come back empty and plays are not sent to ListenBrainz.', action: 'ListenBrainz', href: '/settings?section=listenbrainz' },
 		database: { title: 'The database is down', detail: "Nothing can be read or saved until it's back. Logs has the error.", action: 'Logs', href: '/logs' },
 	};
 	let down = $derived(Object.entries(health?.services || {}).filter(([, v]) => v.status === 'error')
@@ -120,7 +120,7 @@
 			{@const ss = soulseekState(slsk)}
 			<a href={ss === 'Not set up' ? '/settings' : '/downloads'} class="zrow">
 				<span class="ic mute"><Activity class="w-5 h-5" /></span>
-				<span class="tx"><b>Soulseek {ss.toLowerCase()}</b><span>{ss === 'Not set up' ? 'Set it up in Settings to download and share.' : 'Downloads and sharing wait until it connects.'}</span></span>
+				<span class="tx"><b>Soulseek {ss.toLowerCase()}</b><span>{ss === 'Not set up' ? 'Soulseek is not set up.' : 'Downloads and sharing wait for the connection.'}</span></span>
 			</a>
 		{/if}
 		<div class="foot">
