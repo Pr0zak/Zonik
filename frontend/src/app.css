@@ -103,7 +103,7 @@
 		--color-stats: var(--src-lib);
 		--color-duplicates: var(--src-lib);
 		--color-tidy: var(--src-lib);
-		--color-favorites: var(--src-lib);
+		--color-favorites: #f87171; /* red-400: hearts are red everywhere */
 		--color-playlists: var(--src-lib);
 		--color-discover: var(--src-fm);
 		--color-discovery: var(--src-fm);

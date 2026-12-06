@@ -164,7 +164,7 @@
 							{/if}
 						</button>
 						<button onclick={() => unstar(fav)}
-							class="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center rounded-full text-[var(--color-favorites)] hover:bg-[var(--surface-2)] transition-colors flex-shrink-0"
+							class="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center rounded-full text-[var(--color-favorites)] hover:text-red-300 hover:bg-[var(--surface-2)] transition-colors flex-shrink-0"
 							title="Remove from favorites" aria-label="Remove from favorites">
 							<Heart class="w-4 h-4" fill="currentColor" />
 						</button>
