@@ -157,7 +157,7 @@ const JOB_TYPE_LABELS = {
 	playlist_unfavorites: 'Non-favorites playlist',
 	audio_analysis: 'Audio analysis',
 	vibe_embeddings: 'Vibe embeddings',
-	recommendation_refresh: 'Music discovery AI',
+	recommendation_refresh: 'Recommendation refresh',
 	upgrade_scan: 'Quality upgrade scan',
 	remix_discovery: 'Remix discovery',
 	download_cleanup: 'Download cleanup',

@@ -76,7 +76,7 @@
 		} catch (e) { addToast(`Couldn't start the library scan: ${e.message || 'no answer from the server'}`, 'error'); }
 	}
 	const RUN_TASKS = [
-		{ label: 'Music discovery AI', hint: 'Score new music against your taste', run: () => startTask('/api/recommendations/refresh', 'Music discovery AI', { limit: 100 }) },
+		{ label: 'Recommendation refresh', hint: 'Score new music against your taste', run: () => startTask('/api/recommendations/refresh', 'Recommendation refresh', { limit: 100 }) },
 		{ label: 'Top charts sync', hint: "Chart tracks you don't have yet", run: () => startTask('/api/schedule/top_charts/run', 'Top charts sync') },
 		{ label: 'Audio analysis', hint: 'Tempo, key and sound of new tracks', run: () => startTask('/api/schedule/audio_analysis/run', 'Audio analysis') },
 	];
