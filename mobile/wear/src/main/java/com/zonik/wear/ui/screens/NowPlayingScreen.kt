@@ -133,7 +133,7 @@ fun NowPlayingScreen(
                 if (!hasInternet) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Connect to Wi-Fi or LTE to stream",
+                        text = "No Wi-Fi or LTE connection",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.error,
                         textAlign = TextAlign.Center,
@@ -234,7 +234,7 @@ private fun EmptyState(
     ) {
         Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.size(6.dp))
-        Text("Shuffle Mix")
+        Text("Shuffle mix")
     }
     Spacer(Modifier.height(4.dp))
     Button(

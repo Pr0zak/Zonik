@@ -70,7 +70,7 @@ fun WearSettingsScreen(onRePair: () -> Unit) {
 
             item {
                 Text(
-                    text = config?.url ?: "(not paired)",
+                    text = config?.url ?: "Not paired",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center,

@@ -28,7 +28,7 @@ fun ConnectionBanner(
 
     val (text, bgColor) = when (state) {
         ConnectionState.Connecting -> "Connecting…" to MaterialTheme.colorScheme.secondaryContainer
-        ConnectionState.Disconnected -> "Player offline" to MaterialTheme.colorScheme.errorContainer
+        ConnectionState.Disconnected -> "Player disconnected" to MaterialTheme.colorScheme.errorContainer
         else -> return
     }
     val fgColor = when (state) {

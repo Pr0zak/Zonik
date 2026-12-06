@@ -68,7 +68,7 @@ class SyncManager @Inject constructor(
                 current
             } else {
                 claimed = true
-                SyncState(isSyncing = true, phase = "Syncing artists...")
+                SyncState(isSyncing = true, phase = "Syncing artists…")
             }
         }
         // Another sync already holds the slot; it will bring the library up to date, so
@@ -92,7 +92,7 @@ class SyncManager @Inject constructor(
     private suspend fun runClaimedSync(background: Boolean, onlyIfChanged: Boolean): Boolean {
         var serverVersion: String? = null
         if (onlyIfChanged) {
-            _syncState.value = _syncState.value.copy(phase = "Checking for changes...")
+            _syncState.value = _syncState.value.copy(phase = "Checking for changes…")
             serverVersion = libraryRepository.getLibraryVersion()
             val tag = serverVersion?.let { "${serverTag()}|$it" }
             val lastTag = settingsRepository.lastSyncedLibraryVersion.first()
@@ -112,7 +112,7 @@ class SyncManager @Inject constructor(
         } else {
             serverVersion = libraryRepository.getLibraryVersion()
         }
-        _syncState.value = _syncState.value.copy(phase = "Syncing artists...")
+        _syncState.value = _syncState.value.copy(phase = "Syncing artists…")
 
         DebugLog.d("Sync", "Starting full sync (search3 method)")
 
@@ -120,38 +120,38 @@ class SyncManager @Inject constructor(
             // Artists via search3 empty query
             val artistCount = libraryRepository.syncArtists { fetched ->
                 _syncState.value = _syncState.value.copy(
-                    detail = "$fetched artists fetched..."
+                    detail = "$fetched artists fetched…"
                 )
             }
             DebugLog.d("Sync", "Artists synced: $artistCount")
 
             // Albums via search3 empty query
             _syncState.value = _syncState.value.copy(
-                phase = "Syncing albums...",
+                phase = "Syncing albums…",
                 artistCount = artistCount
             )
             val albumCount = libraryRepository.syncAlbums { fetched ->
                 _syncState.value = _syncState.value.copy(
-                    detail = "$artistCount artists \u00b7 $fetched albums fetched..."
+                    detail = "$artistCount artists \u00b7 $fetched albums fetched…"
                 )
             }
             DebugLog.d("Sync", "Albums synced: $albumCount")
 
             // Tracks via search3 empty query (bulk, not per-album)
             _syncState.value = _syncState.value.copy(
-                phase = "Syncing tracks...",
+                phase = "Syncing tracks…",
                 albumCount = albumCount
             )
             val trackCount = libraryRepository.syncAllTracks { fetched ->
                 _syncState.value = _syncState.value.copy(
-                    detail = "$artistCount artists \u00b7 $albumCount albums \u00b7 $fetched tracks fetched..."
+                    detail = "$artistCount artists \u00b7 $albumCount albums \u00b7 $fetched tracks fetched…"
                 )
             }
             DebugLog.d("Sync", "Tracks synced: $trackCount")
 
             // Playlists
             _syncState.value = _syncState.value.copy(
-                phase = "Syncing playlists...",
+                phase = "Syncing playlists…",
                 trackCount = trackCount
             )
             val playlistCount = libraryRepository.syncPlaylists()
@@ -197,8 +197,8 @@ class SyncManager @Inject constructor(
             } else {
                 _syncState.value.copy(
                     isSyncing = false,
-                    error = e.message ?: "Sync failed",
-                    lastSyncResult = "Sync failed: ${e.message}",
+                    error = e.message?.takeIf { it.isNotBlank() } ?: "Sync failed",
+                    lastSyncResult = e.message?.takeIf { it.isNotBlank() }?.let { "Sync failed: $it" } ?: "Sync failed",
                     finishedAt = System.currentTimeMillis()
                 )
             }

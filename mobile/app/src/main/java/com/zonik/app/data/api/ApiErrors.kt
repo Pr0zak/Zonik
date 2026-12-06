@@ -14,13 +14,13 @@ import java.net.UnknownHostException
  */
 fun friendlyError(e: Throwable): String = when (e) {
     is HttpException -> serverMessage(e) ?: when (e.code()) {
-        401, 403 -> "The server refused the request — check your login in Settings"
-        404 -> "The server doesn't support this yet — it may need updating"
+        401, 403 -> "The server refused the request (${e.code()})"
+        404 -> "The server has no such endpoint (404)"
         in 500..599 -> "The server hit an error (${e.code()})"
         else -> "The server answered ${e.code()}"
     }
     is SocketTimeoutException -> "The server took too long to answer"
-    is UnknownHostException, is ConnectException -> "Can't reach your Zonik server"
+    is UnknownHostException, is ConnectException -> "Can't reach the Zonik server"
     is IOException -> "Network problem: ${e.message ?: "connection lost"}"
     else -> e.message ?: "Something went wrong"
 }

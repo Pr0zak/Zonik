@@ -253,7 +253,7 @@ private fun NowPlayingHero(
                 size = 600
             )
             Column(modifier = Modifier.width(460.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("NOW PLAYING", style = MaterialTheme.typography.labelMedium, color = ZonikColors.gold, fontWeight = FontWeight.Medium)
+                Text("Now playing", style = MaterialTheme.typography.labelMedium, color = ZonikColors.gold, fontWeight = FontWeight.Medium)
                 Text(track.title, style = MaterialTheme.typography.headlineLarge, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
                     listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString(" — "),

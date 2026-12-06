@@ -50,7 +50,7 @@ class PairingViewModel(
                     }
                     is AuthResult.Http -> _state.value = PairingState.EnterUrl(
                         url = st.url,
-                        error = "Server responded ${r.code} — wrong URL?"
+                        error = "Server responded ${r.code}"
                     )
                     is AuthResult.Failure -> throw r.error
                 }
@@ -58,7 +58,7 @@ class PairingViewModel(
                 Log.w(TAG, "Pair request failed: ${e.message}")
                 _state.value = PairingState.EnterUrl(
                     url = st.url,
-                    error = "Couldn't reach server: ${e.javaClass.simpleName}"
+                    error = "Couldn't reach server${e.message?.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty()}"
                 )
             }
         }
@@ -91,7 +91,7 @@ class PairingViewModel(
                             if (config == null) {
                                 _state.value = PairingState.EnterUrl(
                                     url = serverUrl,
-                                    error = "Server returned ready but missing credentials"
+                                    error = "Server reply had no credentials"
                                 )
                                 return
                             }
@@ -102,7 +102,7 @@ class PairingViewModel(
                         "expired" -> {
                             _state.value = PairingState.EnterUrl(
                                 url = serverUrl,
-                                error = "Code expired — try again"
+                                error = "Code expired"
                             )
                             return
                         }

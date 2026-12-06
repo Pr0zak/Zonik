@@ -185,7 +185,7 @@ class PlaybackManager @Inject constructor(
     fun undoQueueReplace() {
         val snap = replacedQueue ?: return
         replacedQueue = null
-        playTracks(snap.tracks, snap.index.coerceIn(0, snap.tracks.lastIndex), endlessMix = snap.source == SHUFFLE_MIX)
+        playTracks(snap.tracks, snap.index.coerceIn(0, snap.tracks.lastIndex), endlessMix = snap.source == SHUFFLE_MIX || snap.source == "Shuffle Mix")
         _queueSource.value = snap.source
         // The service loads the items asynchronously; seek once they are in.
         scope.launch { delay(600); seekTo(snap.positionMs) }
@@ -423,7 +423,7 @@ class PlaybackManager @Inject constructor(
                 val isNetworkError = error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED
                     || error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
                     || error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_UNSPECIFIED
-                _playbackError.value = if (isNetworkError) "Connection lost — retrying..." else "Playback error"
+                _playbackError.value = if (isNetworkError) "Connection lost, retrying…" else "Playback error"
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -1065,6 +1065,6 @@ class PlaybackManager @Inject constructor(
     }
 
     companion object {
-        const val SHUFFLE_MIX = "Shuffle Mix"
+        const val SHUFFLE_MIX = "Shuffle mix"
     }
 }

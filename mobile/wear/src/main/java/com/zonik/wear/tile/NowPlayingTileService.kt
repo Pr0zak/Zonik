@@ -120,7 +120,7 @@ class NowPlayingTileService : TileService() {
             )
             .addContent(
                 LayoutElementBuilders.Text.Builder()
-                    .setText(if (isPlaying) "Now Playing" else "Paused")
+                    .setText(if (isPlaying) "Now playing" else "Paused")
                     .setFontStyle(
                         LayoutElementBuilders.FontStyle.Builder()
                             .setSize(DimensionBuilders.sp(11f))

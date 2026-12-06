@@ -94,7 +94,7 @@ class ArtistDetailViewModel @Inject constructor(
                 launch { _info.value = libraryRepository.getArtistInfo(artistId) }
                 launch { _topSongs.value = libraryRepository.getArtistTopSongs(artist, 5) }
             } catch (e: Exception) {
-                _error.value = e.message ?: "Failed to load artist"
+                _error.value = e.message ?: "Couldn't load artist"
             } finally {
                 _isLoading.value = false
             }
@@ -162,7 +162,7 @@ fun ArtistDetailScreen(
         when {
             isLoading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
             error != null -> Text(
-                text = error ?: "Unknown error",
+                text = error ?: "Error",
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.align(Alignment.Center)
             )

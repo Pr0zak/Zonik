@@ -291,7 +291,7 @@ class SearchViewModel @Inject constructor(
                 else _uiState.update { it.copy(toast = "That track isn't in the library any more") }
             } catch (e: Exception) {
                 DebugLog.e(TAG, "Play $trackId failed", e)
-                _uiState.update { it.copy(toast = "Couldn't play it: ${friendlyError(e)}") }
+                _uiState.update { it.copy(toast = "Couldn't play: ${friendlyError(e)}") }
             }
         }
     }
@@ -370,7 +370,7 @@ class SearchViewModel @Inject constructor(
                 when {
                     response.error != null -> setRowFailed(
                         key,
-                        if (response.error == "blacklisted") "Blocked by your download blacklist" +
+                        if (response.error == "blacklisted") "Blocked by the download blacklist" +
                             (response.reason?.let { ": $it" } ?: "")
                         else response.error
                     )
@@ -673,7 +673,7 @@ class SearchViewModel @Inject constructor(
                         hasDownloadSearched = true,
                         libraryMatchId = response.libraryTrackId,
                         downloadError = if (response.blacklisted)
-                            "Blocked by your download blacklist" + (response.reason?.let { r -> ": $r" } ?: "")
+                            "Blocked by the download blacklist" + (response.reason?.let { r -> ": $r" } ?: "")
                         else null
                     )
                 }
@@ -738,11 +738,11 @@ internal fun GetButtonState.resolve(jp: JobProgress): GetButtonState {
                 ).joinToString(" · ").ifBlank { null }
             )
             "requested", "queued", "connected" -> base.copy(
-                state = GetState.Searching, label = "Waiting", detail = "Waiting for the peer to start sending"
+                state = GetState.Searching, label = "Waiting", detail = "Waiting for the peer"
             )
-            "completed" -> base.copy(state = GetState.Searching, label = "Adding", detail = "Adding to your library")
+            "completed" -> base.copy(state = GetState.Searching, label = "Adding", detail = "Adding to the library")
             "failed", "denied" -> base.copy(
-                state = GetState.Searching, label = "Retrying", detail = "That source failed — trying another"
+                state = GetState.Searching, label = "Retrying", detail = "Source failed, trying another"
             )
             else -> base.copy(state = GetState.Searching, label = "Finding", detail = "Finding a source")
         }
@@ -1086,7 +1086,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.librarySection(
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
-                        text = "Nothing in your library matches \"$query\"",
+                        text = "No library matches for \"$query\"",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1150,7 +1150,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.catalogSection(
     if (state.hasCatalogSearched && missing.isEmpty() && closeOwned.isEmpty() && state.catalogError == null) {
         item("catalog-empty") {
             Text(
-                text = if (state.catalog.isEmpty()) "No matches in the catalog — try the network search below"
+                text = if (state.catalog.isEmpty()) "No matches in the catalog"
                 else "You already have everything that matches",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1187,7 +1187,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.catalogSection(
             ) {
                 CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Asking AI which songs you mean…", style = MaterialTheme.typography.bodyMedium,
+                Text("Searching with AI…", style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -1195,7 +1195,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.catalogSection(
             item("ai-h") { SubHeader("AI suggestions") }
             if (ai.isEmpty()) {
                 item("ai-empty") {
-                    Text("The AI couldn't place that one — try the artist, a lyric, or where you heard it",
+                    Text("No match found",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
@@ -1215,7 +1215,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.catalogSection(
             TextButton(onClick = onAskAi, modifier = Modifier.padding(horizontal = 8.dp)) {
                 Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Not it? Ask AI which song you mean")
+                Text("Search with AI")
             }
         }
     }
@@ -1284,7 +1284,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.getMoreSection(
         item("dl-have") {
             InfoBanner(
                 icon = Icons.Default.LibraryMusic,
-                text = "You already have this song",
+                text = "This song is in the library",
                 actionLabel = "Play",
                 onAction = { onPlay(trackId) }
             )
@@ -1389,7 +1389,7 @@ private fun StatusBanners(state: SearchUiState) {
         if (!state.soulseekOnline) {
             InfoBanner(
                 icon = Icons.Default.CloudOff,
-                text = "Soulseek is offline on the server — downloads will wait until it reconnects"
+                text = "Soulseek is offline on the server"
             )
         }
         state.statusError?.let { ErrorBanner(text = it) }
@@ -1678,11 +1678,6 @@ private fun EmptyHint(network: Boolean = true) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(4.dp))
-            if (network) Text(
-                text = "Tip: type \"Artist - Track\" for sharper results",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 }

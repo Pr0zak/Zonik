@@ -154,7 +154,7 @@ fun TrackListItem(
             )
             if (onPlayNext != null) {
                 DropdownMenuItem(
-                    text = { Text("Play Next") },
+                    text = { Text("Play next") },
                     onClick = {
                         showMenu = false
                         onPlayNext()
@@ -163,7 +163,7 @@ fun TrackListItem(
             }
             if (onAddToQueue != null) {
                 DropdownMenuItem(
-                    text = { Text("Add to Queue") },
+                    text = { Text("Add to queue") },
                     onClick = {
                         showMenu = false
                         onAddToQueue()
@@ -190,7 +190,7 @@ fun TrackListItem(
             }
             if (onStartRadio != null) {
                 DropdownMenuItem(
-                    text = { Text("Start Radio") },
+                    text = { Text("Start radio") },
                     onClick = {
                         showMenu = false
                         onStartRadio()
@@ -201,7 +201,7 @@ fun TrackListItem(
                 )
             }
             DropdownMenuItem(
-                text = { Text("Track Details") },
+                text = { Text("Song details") },
                 onClick = {
                     showMenu = false
                     showDetails = true
