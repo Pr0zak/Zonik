@@ -536,7 +536,7 @@
 	</div>
 {/snippet}
 
-<div class="max-w-6xl">
+<div class="page-w">
 	<PageHeader title="Settings" icon={Settings} color="var(--color-settings)"
 		subtitle={openKey ? SECTIONS.find(x => x.key === openKey)?.label : ''} />
 

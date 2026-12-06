@@ -980,7 +980,7 @@
 	</div>
 {/snippet}
 
-<div class="disc max-w-6xl">
+<div class="disc page-w">
 	<PageHeader title="Discover" />
 
 	<ScheduleLink tasks={['recommendation_refresh', 'top_charts', 'discover_similar', 'discover_artists', 'remix_discovery']} anchor="discover" class="mb-4" />
@@ -1729,13 +1729,9 @@
 	.bulkmenu button:hover, .bulkmenu button:focus-visible { background: var(--surface-2); color: var(--ink); }
 	@media (min-width: 768px) { .bulkmenu button { min-height: 36px; } }
 
-	/* For you: the list on the left, the taste profile beside it on wide screens. */
+	/* For you: the taste profile as a short strip above the list (beside the long list it
+	   left most of the right half empty), the list full width under it. */
 	.foryou { display: grid; gap: 14px; }
-	@media (min-width: 1024px) {
-		.foryou { grid-template-columns: minmax(0, 1fr) 300px; align-items: start; }
-		.foryou :global(.fy-main) { grid-column: 1; grid-row: 1; }
-		.foryou :global(.fy-side) { grid-column: 2; grid-row: 1; }
-	}
 	.reclist :global(.zrow.rec) { padding: 8px 0; }
 	/* Phones: cover beside the text, and the row's buttons on a line of their own under it, so
 	   the title keeps the width. */

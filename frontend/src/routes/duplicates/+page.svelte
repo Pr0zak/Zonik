@@ -303,7 +303,7 @@
 	onMount(loadDuplicates);
 </script>
 
-<div class="max-w-6xl">
+<div class="page-w">
 	<PageHeader title="Duplicates" icon={Copy} color="var(--color-duplicates)"
 		subtitle={data ? `${data.total_groups} group${data.total_groups !== 1 ? 's' : ''} with ${data.total_duplicates} extra file${data.total_duplicates !== 1 ? 's' : ''}; ${formatSize(data.reclaimable_bytes)} could be freed.` : ''} />
 

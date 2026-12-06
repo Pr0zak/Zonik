@@ -152,7 +152,7 @@
 </script>
 
 
-<div class="max-w-6xl">
+<div class="page-w">
 <PageHeader title="Library tidy" subtitle="Rename and move music files without losing favorites" icon={FolderTree} color={COLOR} />
 
 <Card class="mb-4">

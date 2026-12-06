@@ -150,7 +150,7 @@
 	{#if summary}{added.had.toLocaleString()} already had, <span class={added.failed ? 'bad' : ''}>{added.failed.toLocaleString()} failed</span>{:else}Not counted yet{/if}
 {/snippet}
 
-<Section source="slsk" icon={Radio} from="From Soulseek" title="Soulseek" href={state && state !== 'Not set up' ? '/stats' : ''}>
+<Section source="slsk" icon={Radio} title="Soulseek" href={state && state !== 'Not set up' ? '/stats' : ''}>
 	<svelte:element this={slskHref ? 'a' : 'div'} href={slskHref || undefined} class="zrow srow">
 		<span class="ic {conn.cls}"><conn.icon class="w-5 h-5 {conn.spin ? 'animate-spin' : ''}" /></span>
 		<span class="tx"><b>{conn.word}</b><span>{conn.detail}</span></span>

@@ -466,7 +466,6 @@
 
 	// Page layout as grid areas, leaving out the sections that are not shown (no empty gaps).
 	// Phone: Soulseek, the lanes (the live list starts on the first screen), then search.
-	// Desktop: Soulseek beside search, the results full width, then the lanes.
 	let areasPhone = $derived.by(() => {
 		const a = ['status', 'lanes', 'search'];
 		if (searching || searchDone) a.push('results');
@@ -474,16 +473,24 @@
 		if (isDlAdmin) a.push('blocked');
 		return a.map(x => `"${x}"`).join(' ');
 	});
-	let areasWide = $derived.by(() => {
-		const rows = ['"status search"'];
-		if (searching || searchDone) rows.push('"results results"');
-		rows.push('"lanes lanes"');
+	// Desktop: search full width on top (with its results), then Soulseek beside Sharing
+	// and Blocked (stacked, so the tall Soulseek card leaves no hole), then the lanes.
+	// The spare height of the tall Soulseek card goes to an empty last row beside it
+	// (a 1fr track), so Sharing and Blocked stay stacked with no gap between them.
+	let wideLayout = $derived.by(() => {
+		const rows = [['"search search"', 'auto']];
+		if (searching || searchDone) rows.push(['"results results"', 'auto']);
 		const up = !!(uploadRows.length || sharing);
-		if (up && isDlAdmin) rows.push('"uploads blocked"');
-		else if (up) rows.push('"uploads uploads"');
-		else if (isDlAdmin) rows.push('"blocked blocked"');
-		return rows.join(' ');
+		const side = [up && 'uploads', isDlAdmin && 'blocked'].filter(Boolean);
+		if (side.length) {
+			for (const a of side) rows.push([`"status ${a}"`, 'auto']);
+			rows.push(['"status ."', '1fr']);
+		} else rows.push(['"status status"', 'auto']);
+		rows.push(['"lanes lanes"', 'auto']);
+		return { areas: rows.map(r => r[0]).join(' '), rows: rows.map(r => r[1]).join(' ') };
 	});
+	let areasWide = $derived(wideLayout.areas);
+	let rowsWide = $derived(wideLayout.rows);
 
 	// Lane and period changes are history entries (push); the loads follow the URL in the
 	// effect below, so Back and a reload land on the same lists.
@@ -1537,7 +1544,7 @@
 	<title>{transferringCount ? `(${transferringCount}) ` : ''}Downloads · Zonik</title>
 </svelte:head>
 
-<div class="dl max-w-6xl">
+<div class="dl page-w">
 	<PageHeader title="Downloads" docTitle={false}>
 		{#snippet actions()}
 			<!-- This is the page's live feed (WebSocket), not Soulseek, whose state is in the Soulseek section. -->
@@ -1557,7 +1564,7 @@
 	<IncidentBanner {incidents} onRetry={isDlAdmin ? retryIncident : null} onDismiss={isDlAdmin ? dismissIncident : null} busy={incidentBusy} now={tick} class="mb-3.5" />
 
 	<!-- Phone: Soulseek, the lanes, then search. Desktop: Soulseek beside search, results, then the lanes. -->
-	<div class="dl-grid" style:--areas-phone={areasPhone} style:--areas-wide={areasWide}>
+	<div class="dl-grid" style:--areas-phone={areasPhone} style:--areas-wide={areasWide} style:--rows-wide={rowsWide}>
 	<div class="a-status min-w-0">
 		<SoulseekStatus {status} {summary} backlog={backlogCount} {nextRun} scopePhrase={scopeInfo.phrase}
 			active={activeTile} hrefFor={tileHref} admin={isAdmin($currentUser)} now={tick} />
@@ -1566,7 +1573,7 @@
 	<!-- The lanes: always mounted; pills, scope and empty states render at 0. The drawer
 	     is a sticky column beside it at >= 1280 px and a bottom sheet below. -->
 	<div class="a-lanes grid gap-4 items-start min-w-0 {drawerColumn ? 'xl:grid-cols-[minmax(0,1fr)_25rem]' : ''}">
-		<Section source="slsk" icon={Rows3} from="From Soulseek" title={LANE_TITLE[jobStatusFilter]}>
+		<Section source="slsk" icon={Rows3} title={LANE_TITLE[jobStatusFilter]}>
 			<div class="flex items-center justify-between flex-wrap gap-2 mb-3">
 				<FilterPills class="tap44"
 					options={[
@@ -1790,7 +1797,7 @@
 
 	<!-- Search -->
 	<div class="a-search min-w-0 scroll-mt-16" bind:this={searchSection}>
-	<Section source="slsk" icon={Search} from="From Soulseek" title="Search Soulseek">
+	<Section source="slsk" icon={Search} title="Search Soulseek">
 	<form class="flex flex-wrap gap-2" role="search" onsubmit={(e) => { e.preventDefault(); searchSoulseek(); }}>
 		<div class="flex-1 relative min-w-[min(15rem,100%)]">
 			<Search class="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-disabled)]" />
@@ -1813,7 +1820,7 @@
 	<!-- Search results (full width on desktop) -->
 	{#if searching || searchDone}
 	<div class="a-results min-w-0">
-	<Section source="slsk" icon={Search} from="From Soulseek" title={searching ? 'Searching Soulseek' : 'Search results'}>
+	<Section source="slsk" icon={Search} title={searching ? 'Searching Soulseek' : 'Search results'}>
 	{#if searching}
 			<div class="flex flex-col items-center gap-3 py-4" role="status">
 				<div class="w-6 h-6 border-2 border-[var(--color-downloads)] border-t-transparent rounded-full animate-spin"></div>
@@ -2032,7 +2039,7 @@
 	<!-- Uploads: shared library files peers are pulling from us -->
 	{#if uploadRows.length || sharing}
 	<div class="a-uploads min-w-0">
-		<Section source="slsk" icon={Upload} from="From Soulseek" title="Sharing"
+		<Section source="slsk" icon={Upload} title="Sharing"
 			aside={uploadSending > 0 ? `${uploadSending} sending${uploadSpeed > 0 ? ` at ${formatSpeed(uploadSpeed)}` : ''}` : uploadRows.length ? plural(uploadRows.length, 'upload') : ''}>
 			{#if uploadRows.length}
 				<div class="space-y-2">
@@ -2086,7 +2093,7 @@
 	<!-- Blacklist (admins only) -->
 	{#if isDlAdmin}
 	<div class="a-blocked min-w-0">
-	<Section source="slsk" icon={ShieldBan} from="From your settings" title="Blocked downloads">
+	<Section source="slsk" icon={ShieldBan} title="Blocked downloads">
 	<button onclick={() => showBlacklist = !showBlacklist} aria-expanded={showBlacklist} class="zrow w-full text-left">
 		<span class="tx"><b>{blacklist.length ? plural(blacklist.length, 'blocked artist or track', 'blocked artists or tracks') : 'Nothing is blocked'}</b>
 			<span>Blocked artists and tracks are never downloaded, by hand or by a run.</span></span>
@@ -2224,7 +2231,7 @@
 	.a-uploads { grid-area: uploads; }
 	.a-blocked { grid-area: blocked; }
 	@media (min-width: 1024px) {
-		.dl-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: var(--areas-wide); align-items: start; }
+		.dl-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: var(--areas-wide); grid-template-rows: var(--rows-wide); align-items: start; }
 	}
 	/* 44 px targets on phones for the lane, period and filter pills (FilterPills/Segmented stop at 36). */
 	@media (max-width: 767px) {

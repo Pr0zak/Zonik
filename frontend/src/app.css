@@ -385,3 +385,6 @@ select:focus-visible {
 		background: Canvas;
 	}
 }
+
+/* One content width for every page (look C, 2026-12), left-aligned. */
+.page-w { max-width: 1320px; }

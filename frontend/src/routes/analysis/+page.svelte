@@ -150,7 +150,7 @@
 	}
 </script>
 
-<div class="max-w-6xl">
+<div class="page-w">
 	<PageHeader title="Analysis" icon={AudioWaveform} color="var(--color-analysis)" />
 
 	<ScheduleLink tasks={['audio_analysis', 'vibe_embeddings', 'enrichment']} anchor="analysis" class="mb-4" />

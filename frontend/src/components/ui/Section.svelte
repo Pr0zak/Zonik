@@ -1,6 +1,7 @@
 <script>
 	/**
-	 * A block tinted by where its data comes from (DESIGN.md "Sections tinted by source"):
+	 * A block marked by where its data comes from (DESIGN.md "Sections"): a neutral card with
+	 * a thin source-colour edge,
 	 * round icon, a small "From X" line, the title, and a chevron when a fuller view opens.
 	 * source: slsk | lib | sched | fm | an | sys
 	 */
@@ -29,8 +30,11 @@
 	.zsec {
 		border-radius: 18px;
 		padding: 14px 14px 12px;
-		background: linear-gradient(160deg, color-mix(in srgb, var(--src) 16%, var(--surface)), color-mix(in srgb, var(--src) 5%, var(--surface)) 70%);
-		border: 1px solid color-mix(in srgb, var(--src) 22%, var(--grid));
+		/* Look C (2026-12): one neutral card everywhere; the source shows as the round icon
+		   and a thin edge, so status colours (warn, crit) are the only loud colour. */
+		background: var(--surface);
+		border: 1px solid var(--grid);
+		border-left: 3px solid var(--src);
 		min-width: 0;
 	}
 	.zsec-h { display: flex; align-items: center; gap: 12px; margin: 0 0 10px; min-height: 44px; }
@@ -39,7 +43,7 @@
 		color: #fff; background: color-mix(in srgb, var(--src) 82%, #000);
 	}
 	.zsec-t { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.15; }
-	.zsec-from { font-size: 12px; font-weight: 600; color: color-mix(in srgb, var(--src) 70%, #fff); }
+	.zsec-from { font-size: 12px; font-weight: 600; color: var(--muted); }
 	.zsec-title { font-size: 19px; font-weight: 700; color: var(--ink); letter-spacing: -0.01em; margin: 0; }
 	.zsec-aside { font-size: 12px; font-weight: 500; color: var(--muted); white-space: nowrap; }
 	.zsec-go {
@@ -50,7 +54,7 @@
 	/* Rows inside a section share this look. */
 	.zsec :global(.zrow) {
 		display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 0;
-		border-top: 1px solid color-mix(in srgb, var(--src) 14%, var(--grid));
+		border-top: 1px solid var(--grid);
 	}
 	.zsec :global(.zrow:first-of-type) { border-top: 0; }
 	.zsec :global(.zlink) {

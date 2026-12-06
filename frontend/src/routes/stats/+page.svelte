@@ -1062,7 +1062,7 @@
 	{:else}
 		<div class="grid">
 			{#if insights && !insights.error && insights.summary}
-				<Section source="fm" icon={Sparkles} from="From your listening" title="This week's listening" class="wide"
+				<Section source="fm" icon={Sparkles} title="This week's listening" class="wide"
 					aside={insights.play_count ? plural(insights.play_count, 'play') : ''}>
 					<p class="lead max-w-prose">{insights.summary}</p>
 					{#if insights.highlights?.length}
@@ -1076,7 +1076,7 @@
 			{/if}
 
 			<!-- Library -->
-			<Section source="lib" icon={Library} from="From your library" title="Library" href="/library">
+			<Section source="lib" icon={Library} title="Library" href="/library">
 				<p class="lead">
 					<b>{data.tracks.toLocaleString()}</b> tracks by <b>{data.artists.toLocaleString()}</b> artists on
 					<b>{data.albums.toLocaleString()}</b> albums: <b>{formatSize(data.total_size_bytes)}</b> on disk,
@@ -1114,7 +1114,7 @@
 			</Section>
 
 			<!-- Analyzer -->
-			<Section source="an" icon={AudioLines} from="From the analyzer" title="Audio analysis">
+			<Section source="an" icon={AudioLines} title="Audio analysis">
 				{#if data.tracks > 0}
 					{@const aPct = (data.analyzed / data.tracks) * 100}
 					{@const ePct = (data.embedded / data.tracks) * 100}
@@ -1139,7 +1139,7 @@
 				{/if}
 			</Section>
 
-			<Section source="lib" icon={Users} from="From your library" title="Top artists">
+			<Section source="lib" icon={Users} title="Top artists">
 				<div class="bars">
 					{#each data.top_artists as artist}
 						{@render hbar(artist.name, artist.count, maxArt, 'll')}
@@ -1149,7 +1149,7 @@
 				</div>
 			</Section>
 
-			<Section source="lib" icon={Library} from="From your library" title="Top genres">
+			<Section source="lib" icon={Library} title="Top genres">
 				<div class="bars">
 					{#each data.genres as genre}
 						{@render hbar(genre.name, genre.count, maxGenre, 'll')}
@@ -1159,7 +1159,7 @@
 				</div>
 			</Section>
 
-			<Section source="lib" icon={BarChart3} from="From your library" title="Bitrates">
+			<Section source="lib" icon={BarChart3} title="Bitrates">
 				<div class="bars">
 					{#each BR_ORDER.filter((r) => data.bitrates[r]) as range (range)}
 						{@render hbar(range === 'Lossless' ? 'Lossless' : `${range} kbps`, data.bitrates[range], maxBr, range === 'Lossless' ? 'll' : 'ly')}
@@ -1169,7 +1169,7 @@
 				</div>
 			</Section>
 
-			<Section source="lib" icon={CalendarClock} from="From your library" title="Release years">
+			<Section source="lib" icon={CalendarClock} title="Release years">
 				{#if data.years.length}
 					<!-- svelte-ignore a11y_no_static_element_interactions -->
 					<div class="years" role="img"
@@ -1191,7 +1191,7 @@
 
 			<!-- Listening history -->
 			{#if playHistory}
-				<Section source="fm" icon={Activity} from="From your listening" title="Listening history" class="wide"
+				<Section source="fm" icon={Activity} title="Listening history" class="wide"
 					aside={plural(playHistory.total_plays || 0, 'play')}>
 					{@render pills(PLAY_PERIODS, playPeriod, setPlayPeriod, 'Listening period')}
 					{#if !playHistory.total_plays}
@@ -1226,7 +1226,7 @@
 				</Section>
 			{/if}
 
-			<Section source="fm" icon={Trophy} from="From your listening" title="Most played">
+			<Section source="fm" icon={Trophy} title="Most played">
 				{#if data.most_played.length}
 					<ol class="rank">
 						{#each data.most_played as track, i}
@@ -1240,7 +1240,7 @@
 
 			<!-- Skips -->
 			{#if skipSummary}
-				<Section source="fm" icon={SkipForward} from="From your listening" title="Skips">
+				<Section source="fm" icon={SkipForward} title="Skips">
 					<p class="lead">
 						<b>{plural(skipSummary.tracks_with_skips, 'track')}</b> {skipSummary.tracks_with_skips === 1 ? 'has' : 'have'} skips,
 						<b>{plural(skipSummary.active_skips, 'active skip')}</b> in all; <b>{skipSummary.skipped_7d.toLocaleString()}</b> skipped in the last 7 days.
@@ -1326,7 +1326,7 @@
 			{/if}
 
 			<!-- Listening habits (moved from the Music Map) -->
-			<Section source="fm" icon={Clock} from="From your listening" title="Listening habits" class="wide">
+			<Section source="fm" icon={Clock} title="Listening habits" class="wide">
 				<h3 class="sub">Daily streak</h3>
 				<StreakCalendar />
 				<h3 class="sub mt-5">Listening clock</h3>
@@ -1335,7 +1335,7 @@
 
 			<!-- AI Usage -->
 			{#if aiUsage || aiError}
-				<Section source="sys" icon={Bot} from="From the AI features" title="AI usage" class="wide"
+				<Section source="sys" icon={Bot} title="AI usage" class="wide"
 					aside={aiUsage?.summary?.requests ? plural(aiUsage.summary.requests, 'call') : ''}>
 					{@render pills(AI_PERIODS, aiDays, setAiDays, 'AI usage period')}
 
@@ -1441,7 +1441,7 @@
 
 			<!-- Job Pipeline Dashboard -->
 			{#if jobDashboard}
-				<Section source="sched" icon={Layers} from="From the scheduler" title="Job pipeline, last 24 h" class="wide">
+				<Section source="sched" icon={Layers} title="Job pipeline, last 24 h" class="wide">
 					<p class="lead">
 						<b>{jobDashboard.active_count.toLocaleString()}</b> active now{#if jobStatusEntries.length}; in the last 24 h
 							{#each jobStatusEntries as [status, count], i}{i ? (i === jobStatusEntries.length - 1 ? ' and ' : ', ') : ''}<b style="color: {status === 'failed' ? 'var(--crit-ink)' : 'var(--ink)'}">{count.toLocaleString()}</b> {jobTypeLabel(status).toLowerCase()}{/each}{/if}.
@@ -1484,7 +1484,7 @@
 
 			<!-- Job Stats -->
 			{#if data.job_stats.length}
-				<Section source="sched" icon={History} from="From the scheduler" title="Job history">
+				<Section source="sched" icon={History} title="Job history">
 					<ul class="kv">
 						{#each data.job_stats as js}
 							<li><span>{jobTypeLabel(js.type)}</span><span><b>{js.completed.toLocaleString()}</b> of {js.total.toLocaleString()} finished</span></li>
@@ -1495,7 +1495,7 @@
 
 			<!-- Database & Backend -->
 			{#if data.database || data.backend}
-				<Section source="sys" icon={Database} from="From the server" title="Server">
+				<Section source="sys" icon={Database} title="Server">
 					<ul class="kv">
 						{#if data.database}
 							<li><span>Database</span><b>{data.database.backend === 'postgresql' ? 'PostgreSQL' : 'SQLite'}</b></li>
@@ -1513,7 +1513,7 @@
 
 			<!-- Soulseek P2P -->
 			{#if slsk}
-				<Section source="slsk" icon={Share2} from="From Soulseek" title="Soulseek" href="/downloads">
+				<Section source="slsk" icon={Share2} title="Soulseek" href="/downloads">
 					<div class="zrow">
 						<span class="ic {slsk.connected ? 'good' : 'crit'}">{#if slsk.connected}<Wifi class="w-5 h-5" />{:else}<WifiOff class="w-5 h-5" />{/if}</span>
 						<span class="tx">
@@ -1547,7 +1547,7 @@
 					{/if}
 				</Section>
 
-				<Section source="slsk" icon={ShieldCheck} from="From Soulseek" title="Peer reputation"
+				<Section source="slsk" icon={ShieldCheck} title="Peer reputation"
 					aside={slsk.reputation?.tracked_peers ? plural(slsk.reputation.tracked_peers, 'peer') : ''}>
 					{#if slsk.reputation?.tracked_peers > 0}
 						<ul class="peers">
@@ -1574,7 +1574,7 @@
 				</Section>
 
 				<!-- Soulseek History Charts -->
-				<Section source="slsk" icon={TrendingUp} from="From Soulseek" title="Soulseek history" class="wide">
+				<Section source="slsk" icon={TrendingUp} title="Soulseek history" class="wide">
 					{@render pills(P2P_PERIODS, historyHours, setHistoryHours, 'Soulseek history period')}
 					{#if history?.length > 1}
 						<div class="two">
@@ -1593,11 +1593,14 @@
 </div>
 
 <style>
-	.stats { max-width: 1120px; }
+	.stats { max-width: 1320px; }
 	.grid { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+	/* Desktop: two independent columns (CSS columns), so a short card sits under the one
+	   above it instead of beside a tall one; .wide cards span both. */
 	@media (min-width: 1024px) {
-		.grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-		.grid :global(.wide) { grid-column: 1 / -1; }
+		.grid { display: block; column-count: 2; column-gap: 14px; }
+		.grid > :global(*) { break-inside: avoid; display: block; margin-bottom: 14px; }
+		.grid :global(.wide) { column-span: all; }
 	}
 
 	.lead { font-size: 15px; color: var(--ink-2); line-height: 1.45; margin: 0 0 6px; }

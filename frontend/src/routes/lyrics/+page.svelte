@@ -138,7 +138,7 @@
 </script>
 
 
-<div class="max-w-6xl">
+<div class="page-w">
 	<PageHeader title="Lyrics" icon={Mic2} color={COLOR}
 		subtitle={stats ? `${stats.found} of ${stats.tracks} tracks have lyrics, ${stats.timed} of them timed.` : 'Lyrics for your library'} />
 

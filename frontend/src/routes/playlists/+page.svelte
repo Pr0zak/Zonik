@@ -627,7 +627,7 @@
 </div>
 
 <style>
-	.pl { max-width: 1120px; }
+	.pl { max-width: 1320px; }
 	.stack { display: flex; flex-direction: column; gap: 14px; }
 	.note { font-size: 13px; color: var(--muted); line-height: 1.45; margin: 0 0 10px; }
 	.flabel { display: block; font-size: 13px; color: var(--ink-2); margin-bottom: 6px; }

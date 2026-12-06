@@ -254,7 +254,7 @@
 	});
 </script>
 
-<div class="max-w-6xl space-y-6">
+<div class="page-w space-y-6">
 	<PageHeader title="Upgrades" icon={ArrowUpCircle} color="var(--color-upgrades)" />
 	<ScheduleLink tasks={['upgrade_scan']} anchor="library" class="mb-4" />
 

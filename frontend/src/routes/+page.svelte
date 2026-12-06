@@ -322,7 +322,7 @@
 </div>
 
 <style>
-	.dash { max-width: 1120px; }
+	.dash { max-width: 1320px; }
 	.ptitle { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 14px; }
 	.ptitle h1 { font-size: 28px; font-weight: 700; color: var(--ink); letter-spacing: -0.015em; line-height: 1.1; margin: 0; }
 	.cols { display: grid; gap: 14px; }

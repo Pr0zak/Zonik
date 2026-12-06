@@ -751,7 +751,7 @@
 	</th>
 {/snippet}
 
-<div class="max-w-7xl lib">
+<div class="page-w lib">
 	<PageHeader title="Library">
 		{#snippet actions()}{@render scanButton()}{/snippet}
 	</PageHeader>

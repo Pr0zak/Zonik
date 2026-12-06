@@ -248,7 +248,7 @@
 
 </script>
 
-<div class="max-w-6xl">
+<div class="page-w">
 	<PageHeader title={viewMode === 'jobs' ? 'Job history' : 'App logs'} icon={ScrollText} color="var(--color-logs)">
 		{#snippet actions()}
 			{#if viewMode === 'jobs' && $activeJobs.length > 0}

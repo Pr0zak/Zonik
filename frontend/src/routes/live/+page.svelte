@@ -176,7 +176,7 @@
 	}
 </script>
 
-<div class="max-w-6xl">
+<div class="page-w">
 	<PageHeader
 		title="Live"
 		icon={Radio}
