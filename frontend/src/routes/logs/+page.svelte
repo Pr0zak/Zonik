@@ -5,7 +5,13 @@
 	import { api } from '$lib/api.js';
 	import { ScrollText, ChevronDown, ChevronRight, RotateCcw, XCircle, Smartphone, Trash2, X } from 'lucide-svelte';
 	import { addToast, activeJobs } from '$lib/stores.js';
-	import { formatDateTime, jobTypeLabel } from '$lib/utils.js';
+	import { formatDateTime, formatSize, jobTypeLabel } from '$lib/utils.js';
+
+	// A download's progress and total are bytes; other jobs count items.
+	function progressText(j) {
+		if (j?.type === 'download') return `${formatSize(j.progress ?? 0)} of ${formatSize(j.total ?? 0)}`;
+		return `${(j?.progress ?? 0).toLocaleString()} of ${(j?.total ?? 0).toLocaleString()}`;
+	}
 	import PageHeader from '../../components/ui/PageHeader.svelte';
 	import Card from '../../components/ui/Card.svelte';
 	import Badge from '../../components/ui/Badge.svelte';
@@ -240,12 +246,6 @@
 		return `${Math.floor(s / 60)}m ${s % 60}s`;
 	}
 
-	function formatSize(bytes) {
-		if (!bytes || bytes < 1024) return `${bytes ?? 0} B`;
-		if (bytes < 1048576) return `${(bytes / 1024).toFixed(1)} KB`;
-		return `${(bytes / 1048576).toFixed(1)} MB`;
-	}
-
 </script>
 
 <div class="max-w-6xl">
@@ -321,7 +321,7 @@
 										<p class="text-xs text-[var(--text-muted)] truncate max-w-xs mt-0.5">{job.description}</p>
 									{/if}
 									<p class="text-xs text-[var(--text-disabled)] sm:hidden">
-										{#if job.total}{job.progress}/{job.total}{job.started_at ? ', ' : ''}{/if}{job.started_at ? `started ${formatDateTime(job.started_at)}` : ''}
+										{#if job.total}{progressText(job)}{job.started_at ? ', ' : ''}{/if}{job.started_at ? `started ${formatDateTime(job.started_at)}` : ''}
 									</p>
 								</div>
 							</div>
@@ -343,7 +343,7 @@
 						</td>
 						<td class="px-4 py-3 text-[var(--text-secondary)] font-mono text-xs hidden sm:table-cell">
 							{#if job.total}
-								{job.progress}/{job.total}
+								{progressText(job)}
 							{:else}
 								-
 							{/if}
@@ -367,7 +367,7 @@
 											</div>
 											<div class="bg-[var(--bg-primary)] p-2 rounded-md">
 												<span class="text-[var(--text-muted)] font-mono text-xs">Progress</span>
-												<p class="text-[var(--text-body)] font-mono font-bold">{jobDetail.progress ?? 0} / {jobDetail.total ?? 0}</p>
+												<p class="text-[var(--text-body)] font-mono font-bold">{progressText(jobDetail)}</p>
 											</div>
 											{#if jobDetail.started_at}
 												<div class="bg-[var(--bg-primary)] p-2 rounded-md">

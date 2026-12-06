@@ -298,7 +298,7 @@
 										{np.artist || 'Unknown artist'}{#if np.album}, {np.album}{/if}
 									</p>
 									<p class="text-xs text-[var(--text-disabled)] mt-0.5 truncate">
-										{#if showUser && np.username}{np.username}, {/if}{#if np.client}{np.client}, {/if}started {formatRelativeTime(np.started_at)}
+										{[showUser && np.username, np.client, `started ${formatRelativeTime(np.started_at)}`].filter(Boolean).join(', ')}
 									</p>
 								</div>
 								<button onclick={() => toggleStar(np)}
@@ -352,7 +352,7 @@
 									{h.artist || 'Unknown artist'}{#if h.album}, {h.album}{/if}
 								</p>
 								<p class="text-xs text-[var(--text-disabled)] truncate">
-									{#if showUser && h.username}{h.username}, {/if}{#if clientLabel(h.source)}{clientLabel(h.source)}, {/if}{formatRelativeTime(h.played_at)}
+									{[showUser && h.username, clientLabel(h.source), formatRelativeTime(h.played_at)].filter(Boolean).join(', ')}
 								</p>
 							</div>
 							{#if h.duration}

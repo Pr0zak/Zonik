@@ -138,7 +138,8 @@
 			<span class="text-xs">UTC</span>
 		</label>
 
-		{#if dayOfWeek !== null && dayOfWeek !== undefined}
+		<!-- The day only counts for a weekly task (backend/api/schedule.is_due). -->
+		{#if dayOfWeek !== null && dayOfWeek !== undefined && intervalHours >= 168 && intervalHours % 168 === 0}
 			<label class="flex items-center gap-2">
 				On
 				<select value={dayOfWeek}

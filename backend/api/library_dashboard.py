@@ -134,42 +134,13 @@ async def _library_dashboard(db: AsyncSession) -> dict:
             "finished_at": j_finished.isoformat() if j_finished else None,
         })
 
-    # Duplicates summary (lightweight count query instead of full enriched scan)
+    # Duplicates: the same detector as the Duplicates page and "Needs you", so the
+    # dashboard never shows two different counts (it used a title+artist guess before).
     try:
-        dup_count_result = await db.execute(
-            select(func.count())
-            .select_from(
-                select(func.lower(Track.title), Track.artist_id)
-                .where(Track.artist_id.isnot(None))
-                .group_by(func.lower(Track.title), Track.artist_id)
-                .having(func.count(Track.id) > 1)
-                .subquery()
-            )
-        )
-        dup_groups = dup_count_result.scalar() or 0
-        # Estimate reclaimable: avg file size × extra tracks
-        if dup_groups > 0:
-            dup_extra_result = await db.execute(
-                select(func.sum(Track.file_size))
-                .where(
-                    Track.id.notin_(
-                        select(func.min(Track.id))
-                        .where(Track.artist_id.isnot(None))
-                        .group_by(func.lower(Track.title), Track.artist_id)
-                        .having(func.count(Track.id) > 1)
-                    ),
-                    Track.artist_id.isnot(None),
-                    func.lower(Track.title).in_(
-                        select(func.lower(Track.title))
-                        .where(Track.artist_id.isnot(None))
-                        .group_by(func.lower(Track.title), Track.artist_id)
-                        .having(func.count(Track.id) > 1)
-                    ),
-                )
-            )
-            dup_reclaimable = dup_extra_result.scalar() or 0
-        else:
-            dup_reclaimable = 0
+        from backend.services.cleanup import find_duplicates_enriched
+        dup = await find_duplicates_enriched(db)
+        dup_groups = dup.get("total_groups") or 0
+        dup_reclaimable = dup.get("reclaimable_bytes") or 0
     except Exception:
         dup_groups = 0
         dup_reclaimable = 0
@@ -267,15 +238,28 @@ async def detailed_stats(request: Request, db: AsyncSession = Depends(get_db)):
     for fmt, count in fmt_result.all():
         formats[fmt or "unknown"] = count
 
-    # Genres (top 20)
+    # Genres (top 20): blanks left out, "Pop" and "pop " counted together under the
+    # spelling most tracks use.
+    norm = func.lower(func.trim(Track.genre))
     genre_result = await db.execute(
-        select(Track.genre, func.count(Track.id))
-        .where(Track.genre.isnot(None))
-        .group_by(Track.genre)
+        select(norm, func.count(Track.id), func.max(func.trim(Track.genre)))
+        .where(Track.genre.isnot(None), func.trim(Track.genre) != "")
+        .group_by(norm)
         .order_by(func.count(Track.id).desc())
         .limit(20)
     )
-    genres = [{"name": g, "count": c} for g, c in genre_result.all()]
+    genre_rows = genre_result.all()
+    spelling = {}
+    if genre_rows:
+        sp = await db.execute(
+            select(norm, func.trim(Track.genre), func.count(Track.id))
+            .where(norm.in_([k for k, _, _ in genre_rows]))
+            .group_by(norm, func.trim(Track.genre))
+            .order_by(func.count(Track.id).desc())
+        )
+        for k, name, _ in sp.all():
+            spelling.setdefault(k, name)
+    genres = [{"name": spelling.get(k, fallback), "count": c} for k, c, fallback in genre_rows]
 
     # Top artists by track count
     top_artists_result = await db.execute(
@@ -290,26 +274,29 @@ async def detailed_stats(request: Request, db: AsyncSession = Depends(get_db)):
     # Year distribution
     year_result = await db.execute(
         select(Track.year, func.count(Track.id))
-        .where(Track.year.isnot(None))
+        # Tags carry junk years (0, 1, 198, 2227); keep plausible release years only.
+        .where(Track.year.isnot(None), Track.year >= 1900, Track.year <= datetime.utcnow().year + 1)
         .group_by(Track.year)
         .order_by(Track.year)
     )
     years = [{"year": y, "count": c} for y, c in year_result.all()]
 
     # Bitrate distribution
+    # Track.bitrate is in bits per second. Lossless is decided by format, not by a high
+    # bitrate; the ranges are for lossy files.
+    lossless_fmts = ("flac", "wav", "alac", "aiff", "ape", "wv")
     bitrate_result = await db.execute(
         select(
             case(
-                (Track.bitrate < 128, "< 128"),
-                (Track.bitrate < 256, "128-255"),
-                (Track.bitrate < 320, "256-319"),
-                (Track.bitrate == 320, "320"),
-                (Track.bitrate > 320, "Lossless"),
-                else_="Unknown"
+                (func.lower(Track.format).in_(lossless_fmts), "Lossless"),
+                (Track.bitrate < 128000, "< 128"),
+                (Track.bitrate < 256000, "128-255"),
+                (Track.bitrate < 320000, "256-319"),
+                else_="320+"
             ).label("range"),
             func.count(Track.id)
         )
-        .where(Track.bitrate.isnot(None))
+        .where(Track.bitrate.isnot(None), Track.bitrate > 0)
         .group_by("range")
     )
     bitrates = {r: c for r, c in bitrate_result.all()}

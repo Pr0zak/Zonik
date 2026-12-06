@@ -90,6 +90,8 @@ async def run_scheduled_tasks(ctx: dict):
             )).scalars().all()
         )
 
+    from backend.api.schedule import is_due
+
     now = datetime.utcnow()
     due_tasks = []
     for task in tasks:
@@ -98,20 +100,10 @@ async def run_scheduled_tasks(ctx: dict):
             log.info(f"Skipping {task.task_name} — already running")
             continue
 
-        # Check if enough time has passed since last run
-        if task.last_run_at:
-            hours_since = (now - task.last_run_at).total_seconds() / 3600
-            if hours_since < task.interval_hours:
-                continue
-
-        # Check run_at time if set
-        if task.run_at:
-            try:
-                run_hour, run_min = map(int, task.run_at.split(":"))
-                if now.hour != run_hour or abs(now.minute - run_min) > 5:
-                    continue
-            except ValueError:
-                pass
+        # One rule for the worker and the Schedule page (backend/api/schedule.is_due):
+        # interval since the last run, the clock-time slots and a weekly task's day.
+        if not is_due(task, now):
+            continue
 
         due_tasks.append(task.task_name)
 

@@ -903,6 +903,8 @@
 	let maxFmt = $derived(data?.formats ? Math.max(...Object.values(data.formats), 1) : 1);
 	let maxArt = $derived(data?.top_artists?.length ? data.top_artists[0].count : 1);
 	let maxGenre = $derived(data?.genres?.length ? data.genres[0].count : 1);
+	// Lossy ranges low to high, then lossless (the server's /stats/detailed buckets).
+	const BR_ORDER = ['< 128', '128-255', '256-319', '320+', 'Lossless'];
 	let maxBr = $derived(data?.bitrates ? Math.max(...Object.values(data.bitrates), 1) : 1);
 	let maxYear = $derived(data?.years?.length ? Math.max(...data.years.map(y => y.count)) : 1);
 
@@ -1159,8 +1161,8 @@
 
 			<Section source="lib" icon={BarChart3} from="From your library" title="Bitrates">
 				<div class="bars">
-					{#each Object.entries(data.bitrates).sort() as [range, count]}
-						{@render hbar(`${range} kbps`, count, maxBr, 'll')}
+					{#each BR_ORDER.filter((r) => data.bitrates[r]) as range (range)}
+						{@render hbar(range === 'Lossless' ? 'Lossless' : `${range} kbps`, data.bitrates[range], maxBr, range === 'Lossless' ? 'll' : 'ly')}
 					{:else}
 						<p class="empty">No bitrates yet. They show here once your library has tracks.</p>
 					{/each}
@@ -1444,7 +1446,7 @@
 						<b>{jobDashboard.active_count.toLocaleString()}</b> active now{#if jobStatusEntries.length}; in the last 24 h
 							{#each jobStatusEntries as [status, count], i}{i ? (i === jobStatusEntries.length - 1 ? ' and ' : ', ') : ''}<b style="color: {status === 'failed' ? 'var(--crit-ink)' : 'var(--ink)'}">{count.toLocaleString()}</b> {jobTypeLabel(status).toLowerCase()}{/each}{/if}.
 						{#if jobDashboard.failure_rate_7d > 0}
-							<span style="color: var(--crit-ink)"><b style="color: inherit">{(jobDashboard.failure_rate_7d * 100).toFixed(1)}%</b> failed over 7 days.</span>
+							<span style="color: var(--crit-ink)"><b style="color: inherit">{Number(jobDashboard.failure_rate_7d).toFixed(1)}%</b> failed over 7 days.</span>
 						{/if}
 					</p>
 					<div class="two">

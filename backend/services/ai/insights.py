@@ -100,13 +100,15 @@ Return JSON:
   "trends": ["trend 1", ...]
 }}"""
 
-    result = await call_claude(prompt, max_tokens=512, temperature=0.6, feature="insights")
+    # 512 cut every reply off mid-JSON (output was exactly 512 tokens), so nothing parsed.
+    result = await call_claude(prompt, max_tokens=1500, temperature=0.6, feature="insights")
     if "error" in result:
         return result
 
     parsed = result.get("parsed", {})
     if not parsed:
-        parsed = {"summary": "Unable to generate insights.", "highlights": [], "trends": []}
+        # Not cached, so the next visit asks again instead of showing this for a day.
+        return {"error": "The AI reply could not be read.", "play_count": play_count}
 
     parsed["play_count"] = play_count
     parsed["top_genre"] = genres[0]["genre"] if genres else None

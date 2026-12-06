@@ -8,6 +8,6 @@
 	<span class="font-medium truncate block">{p.title}</span>
 	<span class="text-white/60 truncate block">{p.artist || 'Unknown'}, {p.family}</span>
 	<span class="font-mono text-white/50">
-		{#if p.cam}<span class="text-[#22d3ee]">{p.cam.num}{p.cam.letter}</span>, {/if}{#if p.bpm}{Math.round(p.bpm)} BPM, {/if}{#if p.loudness != null}{p.loudness.toFixed(1)} dB, {/if}{p.plays ? `${p.plays} plays` : 'never played'}
+		{#if p.cam}<span class="text-[#22d3ee]">{p.cam.num}{p.cam.letter}</span>{', '}{/if}{[p.bpm && `${Math.round(p.bpm)} BPM`, p.loudness != null && `${p.loudness.toFixed(1)} dB`, p.plays ? `${p.plays} plays` : 'never played'].filter(Boolean).join(', ')}
 	</span>
 </div>

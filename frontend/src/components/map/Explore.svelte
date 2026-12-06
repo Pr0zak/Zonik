@@ -250,8 +250,11 @@
 		if (!health) return [];
 		const out = [];
 		if (health.unprojected > 0) out.push({ key: 'atlas', text: `${health.unprojected.toLocaleString()} tracks not on the atlas`, action: 'Rebuild atlas', run: rebuildAtlas, busy: rebuilding });
-		const pending = Math.max(health.unanalysed, health.no_embedding);
-		if (pending > 0) out.push({ key: 'analyse', text: `${pending.toLocaleString()} not analysed`, action: 'Analyse', run: analyse, busy: analysing });
+		// Two different gaps, named apart so they match the Analysis page's figures.
+		const parts = [];
+		if (health.unanalysed > 0) parts.push(`${health.unanalysed.toLocaleString()} not analysed`);
+		if (health.no_embedding > 0) parts.push(`${health.no_embedding.toLocaleString()} without sound-alike data`);
+		if (parts.length) out.push({ key: 'analyse', text: parts.join(', '), action: 'Analyse', run: analyse, busy: analysing });
 		if (health.loudness_outliers?.length) out.push({ key: 'loud', text: `${health.loudness_outliers.length} impossible loudness readings (likely broken files)`, action: 'Show them', run: selectOutliers });
 		if (health.no_genre > 0) out.push({ key: 'genre', text: `${health.no_genre.toLocaleString()} tracks with no genre`, action: 'Open library', href: '/library' });
 		return out;
