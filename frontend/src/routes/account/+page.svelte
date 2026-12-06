@@ -4,11 +4,11 @@
 	import { goto } from '$app/navigation';
 	import { UserRound, KeyRound, MonitorSmartphone, Tv, LogOut } from 'lucide-svelte';
 	import PageHeader from '../../components/ui/PageHeader.svelte';
-	import Card from '../../components/ui/Card.svelte';
+	import Section from '../../components/ui/Section.svelte';
 	import Button from '../../components/ui/Button.svelte';
 	import Badge from '../../components/ui/Badge.svelte';
 	import FormInput from '../../components/ui/FormInput.svelte';
-	import { currentUser, authApi, loadMe, logout, passwordProblem, displayName as nameOf } from '$lib/auth.js';
+	import { currentUser, authApi, loadMe, logout, passwordProblem, displayName as nameOf, isAdmin } from '$lib/auth.js';
 	import { confirmAction, addToast } from '$lib/stores.js';
 	import { formatDateTime, formatRelativeTime } from '$lib/utils.js';
 
@@ -81,72 +81,71 @@
 		goto('/login');
 	}
 
-	const th = 'text-left text-[11px] font-semibold text-[var(--text-muted)] px-3 py-2 whitespace-nowrap';
-	const td = 'px-3 py-2 text-sm text-[var(--text-secondary)] whitespace-nowrap';
+	// The subtitle names the role in words (the raw role is "admin" or "user"), as the top bar does.
+	const roleLabel = $derived($currentUser ? (isAdmin($currentUser) ? 'Owner' : 'Member') : '');
+	const kindLabel = (d) => d.kind === 'session' ? 'Browser' : (d.platform === 'tv' ? 'TV' : (d.platform || 'device'));
+
+	const th = 'text-left text-xs font-semibold text-[var(--muted)] px-3 py-2 whitespace-nowrap';
+	const td = 'px-3 py-2 text-sm text-[var(--ink-2)] whitespace-nowrap tabular-nums';
 </script>
 
-<div class="max-w-3xl mx-auto space-y-6">
-	<PageHeader title="Account" subtitle={$currentUser ? `${nameOf($currentUser)}, ${$currentUser.role}` : ''} icon={UserRound} color="var(--color-playlists)">
+<!-- Left-aligned on the shared page width like every other page; the two form sections keep a
+     max width so their inputs don't stretch across 1320 px. -->
+<div class="page-w space-y-4">
+	<PageHeader title="Account" subtitle={$currentUser ? `${nameOf($currentUser)}, ${roleLabel}` : ''} icon={UserRound} color="var(--color-playlists)">
 		{#snippet actions()}
 			<Button variant="secondary" size="sm" onclick={signOut}><LogOut class="w-3.5 h-3.5" />Sign out</Button>
 		{/snippet}
 	</PageHeader>
 
-	<Card padding="p-4">
-		<h2 class="text-base font-semibold text-[var(--text-primary)] mb-3">Profile</h2>
+	<Section source="sys" icon={UserRound} title="Profile" class="max-w-3xl">
 		<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
 			<div>
-				<label for="acc-user" class="block text-xs text-[var(--text-muted)] mb-1">Username</label>
+				<label for="acc-user" class="block text-xs text-[var(--muted)] mb-1">Username</label>
 				<FormInput id="acc-user" value={$currentUser?.username || ''} disabled />
 			</div>
 			<div>
-				<label for="acc-name" class="block text-xs text-[var(--text-muted)] mb-1">Display name</label>
+				<label for="acc-name" class="block text-xs text-[var(--muted)] mb-1">Display name</label>
 				<FormInput id="acc-name" bind:value={displayName} placeholder={$currentUser?.username || ''} />
 			</div>
 		</div>
 		<div class="mt-3 flex justify-end">
 			<Button variant="primary" size="sm" loading={savingName} onclick={saveName}>Save</Button>
 		</div>
-	</Card>
+	</Section>
 
-	<Card padding="p-4">
-		<div class="flex items-center gap-2 mb-3">
-			<KeyRound class="w-4 h-4 text-[var(--text-muted)]" />
-			<h2 class="text-base font-semibold text-[var(--text-primary)]">Change password</h2>
-		</div>
+	<Section source="sys" icon={KeyRound} title="Change password" class="max-w-3xl">
 		<form onsubmit={savePassword} class="space-y-3">
 			<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
 				<div>
-					<label for="acc-cur" class="block text-xs text-[var(--text-muted)] mb-1">Current password</label>
+					<label for="acc-cur" class="block text-xs text-[var(--muted)] mb-1">Current password</label>
 					<FormInput id="acc-cur" type="password" autocomplete="current-password" bind:value={curPw} />
 				</div>
 				<div>
-					<label for="acc-new" class="block text-xs text-[var(--text-muted)] mb-1">New password</label>
+					<label for="acc-new" class="block text-xs text-[var(--muted)] mb-1">New password</label>
 					<FormInput id="acc-new" type="password" autocomplete="new-password" bind:value={newPw} />
 				</div>
 				<div>
-					<label for="acc-conf" class="block text-xs text-[var(--text-muted)] mb-1">Confirm new password</label>
+					<label for="acc-conf" class="block text-xs text-[var(--muted)] mb-1">Confirm new password</label>
 					<FormInput id="acc-conf" type="password" autocomplete="new-password" bind:value={confirmPw} />
 				</div>
 			</div>
-			{#if pwError}<p class="text-xs text-red-400" role="alert">{pwError}</p>{/if}
+			{#if pwError}<p class="text-xs text-[var(--crit-ink)]" role="alert">{pwError}</p>{/if}
 			<div class="flex justify-end">
 				<Button type="submit" variant="primary" size="sm" loading={savingPw}>Change password</Button>
 			</div>
 		</form>
-	</Card>
+	</Section>
 
-	<Card padding="p-4">
-		<div class="flex items-center gap-2 mb-3">
-			<MonitorSmartphone class="w-4 h-4 text-[var(--text-muted)]" />
-			<h2 class="text-base font-semibold text-[var(--text-primary)]">Devices & sessions</h2>
-		</div>
+	<Section source="sys" icon={MonitorSmartphone} title="Devices and sessions"
+		aside={devices.length ? `${devices.length} active` : ''}>
 		{#if devicesLoading}
 			<Skeleton variant="list-item" count={2} tone="high" />
 		{:else if !devices.length}
-			<p class="text-sm text-[var(--text-muted)]">No active sessions.</p>
+			<p class="text-sm text-[var(--muted)]">No active sessions.</p>
 		{:else}
-			<table class="w-full">
+			<!-- Desktop: the table. -->
+			<table class="w-full hidden md:table">
 				<thead>
 					<tr>
 						<th class={th}>Device</th>
@@ -159,12 +158,12 @@
 				</thead>
 				<tbody>
 					{#each devices as d (d.kind + d.id)}
-						<tr class="border-t border-white/[0.04]">
+						<tr class="border-t border-[var(--grid)]">
 							<td class="{td} max-w-[16rem] truncate">
-								<span class="text-[var(--text-primary)]">{d.label || 'Unknown'}</span>
+								<span class="text-[var(--ink)]">{d.label || 'Unknown'}</span>
 								{#if d.current}<Badge variant="success" size="sm" class="ml-2">This session</Badge>{/if}
 							</td>
-							<td class={td}><span class="inline-flex items-center gap-1.5">{#if d.platform === 'tv'}<Tv class="w-3.5 h-3.5" />{/if}{d.kind === 'session' ? 'Browser' : (d.platform === 'tv' ? 'TV' : (d.platform || 'device'))}</span></td>
+							<td class={td}><span class="inline-flex items-center gap-1.5">{#if d.platform === 'tv'}<Tv class="w-3.5 h-3.5" />{/if}{kindLabel(d)}</span></td>
 							<td class="{td} font-mono text-xs">{d.ip || '-'}</td>
 							<td class={td}>{d.created_at ? formatDateTime(d.created_at) : '-'}</td>
 							<td class={td}>{d.last_seen_at ? formatRelativeTime(d.last_seen_at) : '-'}</td>
@@ -175,6 +174,27 @@
 					{/each}
 				</tbody>
 			</table>
+			<!-- Phone: stacked rows (device on top, the rest on muted lines, Revoke at the right) so
+			     nothing is clipped or pushed off screen. -->
+			<div class="md:hidden">
+				{#each devices as d (d.kind + d.id)}
+					<div class="zrow">
+						<div class="flex-1 min-w-0">
+							<div class="flex items-center gap-x-2 flex-wrap">
+								<span class="text-[15px] font-semibold text-[var(--ink)] break-words min-w-0">{d.label || 'Unknown'}</span>
+								{#if d.current}<Badge variant="success" size="sm">This session</Badge>{/if}
+							</div>
+							<div class="text-xs text-[var(--muted)] mt-0.5">
+								<span class="inline-flex items-center gap-1">{#if d.platform === 'tv'}<Tv class="w-3 h-3" />{/if}{kindLabel(d)}</span>{#if d.ip}, <span class="font-mono break-all">{d.ip}</span>{/if}
+							</div>
+							<div class="text-xs text-[var(--muted)] tabular-nums">
+								Signed in {d.created_at ? formatDateTime(d.created_at) : '-'}, last seen {d.last_seen_at ? formatRelativeTime(d.last_seen_at) : '-'}
+							</div>
+						</div>
+						<Button variant="danger" size="sm" class="flex-shrink-0" onclick={() => revoke(d)}>Revoke</Button>
+					</div>
+				{/each}
+			</div>
 		{/if}
-	</Card>
+	</Section>
 </div>

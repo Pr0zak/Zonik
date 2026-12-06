@@ -1,7 +1,7 @@
 <script>
 	import { onMount } from 'svelte';
 	import { addToast } from '$lib/stores.js';
-	import { jobTypeLabel } from '$lib/utils.js';
+	import { jobTypeLabel, formatSize } from '$lib/utils.js';
 	import { api } from '$lib/api.js';
 	import FormatBadge from '../../components/ui/FormatBadge.svelte';
 	import {
@@ -14,7 +14,7 @@
 	import Skeleton from '../../components/ui/Skeleton.svelte';
 	import EmptyState from '../../components/ui/EmptyState.svelte';
 	import Pagination from '../../components/ui/Pagination.svelte';
-	import StatTile from '../../components/ui/StatTile.svelte';
+	import Section from '../../components/ui/Section.svelte';
 	import FilterPills from '../../components/ui/FilterPills.svelte';
 	import DataTable from '../../components/ui/DataTable.svelte';
 	import Toolbar from '../../components/ui/Toolbar.svelte';
@@ -51,17 +51,16 @@
 		skipped: 'warning',
 	};
 
-	const statTiles = $derived([
-		{ filter: null, label: 'Total', value: stats?.total ?? 0, color: 'var(--text-secondary)' },
-		{ filter: 'pending', label: 'Pending', value: stats?.pending ?? 0, color: '#9ca3af' },
-		{ filter: 'queued', label: 'Queued', value: stats?.queued ?? 0, color: '#60a5fa' },
-		{ filter: 'downloading', label: 'Downloading', value: stats?.downloading ?? 0, color: '#818cf8' },
-		{ filter: 'completed', label: 'Completed', value: stats?.completed ?? 0, color: '#4ade80',
-			detail: stats?.size_delta ? `${stats.size_delta > 0 ? '+' : ''}${formatBytes(stats.size_delta)}` : '' },
-		{ filter: 'failed', label: 'Failed', value: stats?.failed ?? 0, color: '#f87171',
-			tone: stats?.failed ? 'bad' : 'default', detail: stats?.failed ? 'Show and retry' : '' },
-		{ filter: 'skipped', label: 'Skipped', value: stats?.skipped ?? 0, color: '#fbbf24' },
-	]);
+	// The completed upgrades' net size change, said once as a sentence (the number strip that
+	// carried it is gone, DESIGN.md rule 5; the counts live in the status chips).
+	const sizeSentence = $derived.by(() => {
+		const d = stats?.size_delta;
+		if (!d || !stats?.completed) return '';
+		const n = stats.completed.toLocaleString();
+		return d > 0
+			? `${n} completed upgrades added ${formatSize(d)} to the library.`
+			: `${n} completed upgrades freed ${formatSize(-d)}.`;
+	});
 
 	const statusOptions = $derived([
 		{ value: null, label: 'All', color: 'upgrades', count: stats?.total },
@@ -71,8 +70,8 @@
 		{ value: 'completed', label: 'Completed', color: 'upgrades', count: stats?.completed },
 		{ value: 'failed', label: 'Failed', color: 'upgrades', count: stats?.failed },
 		{ value: 'skipped', label: 'Skipped', color: 'upgrades', count: stats?.skipped },
-	// Empty states are hidden (the tiles above still show every count); seven pills
-	// wrapped onto a second line. The active filter always stays visible.
+	// Empty states are hidden (a zero count needs no chip); seven pills wrapped onto a
+	// second line. The active filter always stays visible.
 	].filter(o => o.value === null || o.value === activeFilter || (o.count || 0) > 0));
 
 	const reasonOptions = [
@@ -234,12 +233,6 @@
 		}
 	}
 
-	function formatBytes(bytes) {
-		if (!bytes) return '—';
-		if (bytes > 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
-		return (bytes / 1024).toFixed(0) + ' KB';
-	}
-
 	function formatBitrate(bps) {
 		if (!bps) return '—';
 		return Math.round(bps / 1000) + 'k';
@@ -258,18 +251,13 @@
 	<PageHeader title="Upgrades" icon={ArrowUpCircle} color="var(--color-upgrades)" />
 	<ScheduleLink tasks={['upgrade_scan']} anchor="library" class="mb-4" />
 
-	{#if stats}
-		<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3">
-			{#each statTiles as tile}
-				<StatTile label={tile.label} value={tile.value.toLocaleString()} color={tile.color}
-					detail={tile.detail} tone={tile.tone} active={activeFilter === tile.filter}
-					onclick={() => setFilter(tile.filter)} title="Show {tile.label.toLowerCase()} upgrades" />
-			{/each}
-		</div>
-
+	<Section source="slsk" icon={ArrowUpCircle} title="Upgrades"
+		aside={stats ? `${(stats.total ?? 0).toLocaleString()} tracks` : ''}>
+	{#if sizeSentence}
+		<p class="text-sm text-[var(--muted)] tabular-nums">{sizeSentence}</p>
 	{/if}
-
-	<Toolbar>
+	<!-- Still sticky, painted in the section's surface so it doesn't band across the card. -->
+	<Toolbar class="!mt-0 !bg-[var(--surface)]">
 		{#snippet row1Left()}
 			<FilterPills options={statusOptions} value={activeFilter} onchange={setFilter} variant="outline" />
 		{/snippet}
@@ -277,7 +265,7 @@
 			<FilterPills options={reasonOptions} value={activeReason} onchange={setReason} variant="outline" />
 		{/snippet}
 		{#snippet row2Left()}
-			<span class="text-[var(--text-secondary)] font-medium">{selected.size} selected</span>
+			<span class="text-[var(--ink-2)] font-medium tabular-nums">{selected.size} selected</span>
 		{/snippet}
 		{#snippet row2Right()}
 			<Button variant="secondary" size="sm" onclick={scanLibrary} disabled={scanning} loading={scanning}>
@@ -334,7 +322,10 @@
 			{ key: 'attempts', label: 'Tries', sortable: true, align: 'center', headerClass: 'hidden sm:table-cell' },
 			{ key: '__actions', label: 'Actions', align: 'right' },
 		]}
+		<!-- Desktop: the table. Below md, stacked rows (further down) so titles are not cut
+		     to a few letters. -->
 		<DataTable
+			class="hidden md:block"
 			columns={tableColumns}
 			rows={upgrades}
 			sortKey={sortCol}
@@ -392,7 +383,7 @@
 				<td class="px-3 py-2">
 					<div class="flex items-center gap-2">
 						<FormatBadge format={u.original_format} />
-						<span class="text-xs text-[var(--text-muted)]">{formatBitrate(u.original_bitrate)}</span>
+						<span class="text-xs text-[var(--muted)] tabular-nums">{formatBitrate(u.original_bitrate)}</span>
 					</div>
 				</td>
 				<td class="px-3 py-2 hidden md:table-cell">
@@ -408,17 +399,17 @@
 						<span class="text-xs text-[var(--text-disabled)]">—</span>
 					{/if}
 				</td>
-				<td class="px-3 py-2">
+				<td class="px-3 py-2 whitespace-nowrap">
 					<Badge variant={statusVariants[u.status] || 'default'}>{jobTypeLabel(u.status)}</Badge>
 					{#if u.status === 'downloading'}
 						<Loader2 class="w-3 h-3 text-indigo-400 animate-spin inline ml-1" />
 					{/if}
 				</td>
-				<td class="px-3 py-2 hidden lg:table-cell">
-					<span class="text-xs text-[var(--text-muted)]">{reasonLabels[u.reason] || u.reason}</span>
+				<td class="px-3 py-2 hidden lg:table-cell whitespace-nowrap">
+					<span class="text-xs text-[var(--muted)]">{reasonLabels[u.reason] || u.reason}</span>
 				</td>
 				<td class="px-3 py-2 text-center hidden sm:table-cell">
-					<span class="text-xs text-[var(--text-muted)]">{u.attempts}/{u.max_attempts}</span>
+					<span class="text-xs text-[var(--muted)] tabular-nums">{u.attempts}/{u.max_attempts}</span>
 				</td>
 				<td class="px-3 py-2 text-right">
 					<div class="flex items-center gap-1 justify-end">
@@ -436,6 +427,63 @@
 			{/snippet}
 		</DataTable>
 
+		<!-- Phone: one stacked row per upgrade. Title and artist on top, formats, status and
+		     reason on a muted line, the checkbox at the left and Skip or Retry at the right. -->
+		<div class="md:hidden">
+			{#if upgrades.some(u => u.status === 'pending')}
+				<label class="zrow text-sm text-[var(--ink-2)]">
+					<input type="checkbox" onchange={toggleSelectAll} checked={allPendingSelected}
+						class="rounded accent-emerald-500 w-5 h-5" />
+					Select all pending
+				</label>
+			{/if}
+			{#each upgrades as u (u.id)}
+				<div class="zrow">
+					{#if u.status === 'pending'}
+						<input type="checkbox" checked={selected.has(u.id)} onchange={() => toggleSelect(u.id)} aria-label="Select {u.title || 'this track'}"
+							class="rounded accent-emerald-500 w-5 h-5 flex-shrink-0" />
+					{/if}
+					<div class="relative w-10 h-10 rounded-md overflow-hidden flex-shrink-0 bg-[var(--surface-2)] flex items-center justify-center">
+						<ArrowUpCircle class="w-4 h-4 text-[var(--muted)]" />
+						{#if u.album_id}
+							<img src="/rest/getCoverArt?id={u.album_id}&size=40" alt=""
+								class="absolute inset-0 w-full h-full object-cover"
+								onerror={(e) => { e.currentTarget.style.display = 'none'; }} />
+						{/if}
+					</div>
+					<div class="flex-1 min-w-0">
+						<p class="text-[15px] font-semibold text-[var(--ink)] truncate">{u.title || 'Unknown'}</p>
+						<p class="text-xs text-[var(--muted)] truncate">{u.artist || 'Unknown'}</p>
+						<div class="flex items-center gap-x-2 gap-y-0.5 flex-wrap text-xs text-[var(--muted)] tabular-nums mt-0.5">
+							<FormatBadge format={u.original_format} />
+							<span>{formatBitrate(u.original_bitrate)}</span>
+							{#if u.status === 'completed' && u.upgraded_format}
+								<ArrowRight class="w-3 h-3 text-[var(--good)]" />
+								<FormatBadge format={u.upgraded_format} />
+								<span>{formatBitrate(u.upgraded_bitrate)}</span>
+							{/if}
+							<Badge variant={statusVariants[u.status] || 'default'} size="sm">{jobTypeLabel(u.status)}</Badge>
+							{#if u.status === 'downloading'}<Loader2 class="w-3 h-3 text-[var(--s1)] animate-spin" />{/if}
+							<span class="whitespace-nowrap">{reasonLabels[u.reason] || u.reason}</span>
+						</div>
+						{#if u.error_message}
+							<p class="text-xs text-[var(--crit-ink)] break-words mt-0.5">{u.error_message}</p>
+						{/if}
+					</div>
+					{#if u.status === 'pending'}
+						<button onclick={() => skipUpgrade(u.id)} class="min-w-[44px] min-h-[44px] flex items-center justify-center text-[var(--muted)] hover:text-amber-400 transition-colors flex-shrink-0" title="Skip" aria-label="Skip this upgrade">
+							<SkipForward class="w-4 h-4" />
+						</button>
+					{:else if u.status === 'failed'}
+						<button onclick={() => retryUpgrade(u.id)} class="min-w-[44px] min-h-[44px] flex items-center justify-center text-[var(--muted)] hover:text-blue-400 transition-colors flex-shrink-0" title="Retry" aria-label="Retry this upgrade">
+							<RotateCcw class="w-4 h-4" />
+						</button>
+					{/if}
+				</div>
+			{/each}
+		</div>
+
 		<Pagination {total} {offset} limit={perPage} onchange={handlePageChange} />
 	{/if}
+	</Section>
 </div>
