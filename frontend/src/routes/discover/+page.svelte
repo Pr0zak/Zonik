@@ -724,7 +724,6 @@
 				addToast(`${jobTypeLabel(name)} finished`, 'success');
 				if (name === 'top_charts') scanTopTracks();
 				else if (name === 'discover_similar') scanSimilarTracks();
-				else if (name === 'discover_artists') scanSimilarArtists();
 				else if (name === 'recommendation_refresh') loadRecommendations();
 			},
 			onFail: () => addToast(`${jobTypeLabel(name)} failed. Logs has the reason.`, 'error'),
@@ -983,7 +982,7 @@
 <div class="disc page-w">
 	<PageHeader title="Discover" />
 
-	<ScheduleLink tasks={['recommendation_refresh', 'top_charts', 'discover_similar', 'discover_artists', 'remix_discovery']} anchor="discover" class="mb-4" />
+	<ScheduleLink tasks={['recommendation_refresh', 'top_charts', 'discover_similar', 'remix_discovery']} anchor="discover" class="mb-4" />
 
 	<!-- Where to look: three places, then the views of the open one. Plain buttons with
 	     aria-current (the view is in ?tab=, so Back steps back through them); arrow keys move along a row. -->

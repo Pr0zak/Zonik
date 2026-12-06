@@ -30,7 +30,6 @@ log = logging.getLogger(__name__)
 _TASK_LABELS = {
     "top_charts": "Top Charts Scan",
     "discover_similar": "Similar Tracks Scan",
-    "discover_artists": "Similar Artists Scan",
     "library_scan": "Library Scan",
     "enrichment": "Enrichment",
     "audio_analysis": "Audio Analysis",

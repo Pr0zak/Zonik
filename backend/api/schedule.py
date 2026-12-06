@@ -20,7 +20,6 @@ DEFAULT_TASKS = [
     {"task_name": "enrichment", "interval_hours": 24, "run_at": "03:30"},
     {"task_name": "top_charts", "interval_hours": 24, "run_at": "04:00", "count": 50},
     {"task_name": "discover_similar", "interval_hours": 48, "run_at": "04:30", "count": 10},
-    {"task_name": "discover_artists", "interval_hours": 48, "run_at": "05:00", "count": 10},
     {"task_name": "playlist_weekly_top", "interval_hours": 168, "run_at": "06:00", "day_of_week": 0, "count": 50},
     {"task_name": "playlist_weekly_discover", "interval_hours": 168, "run_at": "06:30", "day_of_week": 0, "count": 30},
     {"task_name": "playlist_favorites", "interval_hours": 24, "run_at": "01:00"},
@@ -45,6 +44,8 @@ RENAMED_TASKS = {"lastfm_top_tracks": "top_charts"}  # the chart comes from Deez
 RETIRED_TASKS = frozenset({
     "lastfm_sync",  # Love Sync, removed with the Last.fm integration
     "library_cleanup",  # an old row with no runner; it only showed up as a task "switched off"
+    "discover_artists",  # Similar Artist Discovery: scheduled but never had a runner; the
+                         # Discover page's Artists tab finds similar artists on demand
 })
 
 
@@ -80,7 +81,6 @@ TASK_LABELS = {
     "enrichment": "Metadata Enrichment",
     "top_charts": "Top Charts Sync",
     "discover_similar": "Similar Track Discovery",
-    "discover_artists": "Similar Artist Discovery",
     "playlist_weekly_top": "Weekly Top Playlist",
     "playlist_weekly_discover": "Weekly Discovery Mix",
     "playlist_favorites": "Favorites Playlist",
@@ -101,7 +101,6 @@ TASK_DESCRIPTIONS = {
     "enrichment": "Fill in missing metadata (genre, year, cover art, artist pictures) from MusicBrainz, Deezer and iTunes for tracks that lack it.",
     "top_charts": "Fetch the current charts from Deezer and Apple Music and check which tracks are already in your library.",
     "discover_similar": "Find tracks similar to your starred favorites using ListenBrainz listening data.",
-    "discover_artists": "Discover new artists related to those in your library, from ListenBrainz and Deezer similar artists.",
     "playlist_weekly_top": "Auto-generate a playlist from this week's most-played chart tracks found in your library.",
     "playlist_weekly_discover": "Auto-generate a discovery playlist with a random mix of tracks from your library.",
     "playlist_favorites": "Rebuild the Favorites playlist from all currently starred tracks.",

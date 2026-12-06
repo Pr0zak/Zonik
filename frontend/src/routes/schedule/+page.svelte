@@ -23,7 +23,7 @@
 		{ id: 'analysis', label: 'Analysis', icon: AudioWaveform, href: '/analysis', source: 'an', from: 'From the analyzer',
 			tasks: ['audio_analysis', 'vibe_embeddings'] },
 		{ id: 'discover', label: 'Discover', icon: Compass, href: '/discover', source: 'fm', from: 'From discovery',
-			tasks: ['recommendation_refresh', 'top_charts', 'discover_similar', 'discover_artists', 'remix_discovery'] },
+			tasks: ['recommendation_refresh', 'top_charts', 'discover_similar', 'remix_discovery'] },
 		{ id: 'playlists', label: 'Playlists', icon: ListMusic, href: '/playlists', source: 'sched', from: 'From the scheduler',
 			tasks: ['playlist_weekly_top', 'playlist_weekly_discover', 'playlist_favorites', 'playlist_unfavorites'] },
 		{ id: 'housekeeping', label: 'Housekeeping', link: 'Open logs', icon: Trash2, href: '/logs', source: 'sched', from: 'From the scheduler',
@@ -35,7 +35,7 @@
 	const COUNT_LABEL = {
 		lyrics_fetch: 'Tracks per run', audio_analysis: 'Tracks per run', vibe_embeddings: 'Tracks per run',
 		top_charts: 'Chart size', upgrade_scan: 'Tracks per run',
-		discover_similar: 'Tracks per run', discover_artists: 'Artists per run', remix_discovery: 'Tracks per run',
+		discover_similar: 'Tracks per run', remix_discovery: 'Tracks per run',
 		playlist_weekly_top: 'Playlist length', playlist_weekly_discover: 'Playlist length',
 	};
 	// Tasks whose batch size the worker reads even when the stored count is empty, and its default.
