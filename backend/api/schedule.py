@@ -42,7 +42,10 @@ KNOWN_TASKS = frozenset(d["task_name"] for d in DEFAULT_TASKS)
 # history). reconcile_task_names() renames or deletes their rows; the scheduler never runs a
 # name outside KNOWN_TASKS.
 RENAMED_TASKS = {"lastfm_top_tracks": "top_charts"}  # the chart comes from Deezer + Apple Music
-RETIRED_TASKS = frozenset({"lastfm_sync"})  # Love Sync, removed with the Last.fm integration
+RETIRED_TASKS = frozenset({
+    "lastfm_sync",  # Love Sync, removed with the Last.fm integration
+    "library_cleanup",  # an old row with no runner; it only showed up as a task "switched off"
+})
 
 
 async def reconcile_task_names(db: AsyncSession) -> bool:

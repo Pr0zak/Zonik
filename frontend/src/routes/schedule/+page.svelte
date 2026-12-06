@@ -198,7 +198,7 @@
 	{/if}
 {/snippet}
 
-<div class="max-w-4xl">
+<div class="page-w">
 	<PageHeader
 		title="Schedule"
 		icon={Clock}
@@ -210,7 +210,8 @@
 	{:else if loadError}
 		<ErrorState title="Couldn't load the schedule" onretry={() => load()} />
 	{:else if total}
-		<div class="flex flex-col gap-3.5">
+		<!-- Desktop: the groups flow in two independent columns (no row gaps). -->
+		<div class="sched-cols">
 			{#each GROUPS as group (group.id)}
 				{@const present = group.tasks.filter((n) => tasks[n])}
 				{#if present.length}
@@ -246,3 +247,11 @@
 	{/if}
 </div>
 
+
+<style>
+	.sched-cols { display: flex; flex-direction: column; gap: 14px; }
+	@media (min-width: 1024px) {
+		.sched-cols { display: block; column-count: 2; column-gap: 14px; }
+		.sched-cols > :global(*) { break-inside: avoid; margin-bottom: 14px; }
+	}
+</style>

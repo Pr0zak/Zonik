@@ -2,7 +2,7 @@
 	// One scheduled task as a row: a switch that carries the task name, a Run button, when it runs next
 	// and last ran, then its timing fields labelled in words ("Every", "At", "On"). Phone first: every
 	// control is at least 44 px tall below md, and fields use 16 px text so iOS doesn't zoom.
-	import { Play, Download } from 'lucide-svelte';
+	import { Play, Download, ChevronDown } from 'lucide-svelte';
 	import Button from './Button.svelte';
 	import { parseUTC, formatDateTime, formatCountdown, formatWhen } from '$lib/utils.js';
 
@@ -60,6 +60,27 @@
 		return days === 1 ? '1 day ago' : `${days} days ago`;
 	}
 	const lowerFirst = (s) => (s ? s[0].toLowerCase() + s.slice(1) : s);
+
+	// The settings fold away so the page lists tasks, not 18 open forms; one line says
+	// how the task is set, with the UTC clock time also in the viewer's own time.
+	let open = $state(false);
+	function localTime(hhmm) {
+		const [h, m] = String(hhmm || '').split(':').map(Number);
+		if (!Number.isFinite(h) || !Number.isFinite(m)) return '';
+		const d = new Date();
+		d.setUTCHours(h, m, 0, 0);
+		return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+	}
+	let summary = $derived.by(() => {
+		const every = intervals.find((o) => o.value === intervalHours)?.label || `${intervalHours} hours`;
+		const parts = [`Every ${every}`];
+		if (intervalHours >= 168 && intervalHours % 168 === 0 && dayOfWeek !== null && dayOfWeek !== undefined)
+			parts[0] += ` on ${dayOptions[dayOfWeek]?.label ?? ''}`;
+		if (runAt) parts[0] += ` at ${runAt} UTC (${localTime(runAt)} your time)`;
+		if (count !== null && count !== undefined) parts.push(`${countLabel.toLowerCase()} ${count}`);
+		if (autoDownload !== null) parts.push(autoDownload ? 'auto-download on' : 'auto-download off');
+		return parts.join(', ');
+	});
 </script>
 
 <div class="py-2">
@@ -117,6 +138,16 @@
 		</span>
 	</div>
 
+	<!-- How it is set, in one line; the fields open under it. -->
+	<button type="button" class="pl-[52px] mt-1 flex items-center gap-1.5 min-h-[44px] md:min-h-[32px] text-left text-[13px] text-[var(--ink-2)] hover:text-[var(--ink)]"
+		aria-expanded={open} aria-controls="{id}-fields" onclick={() => (open = !open)}>
+		<span class="min-w-0">{summary}</span>
+		<ChevronDown class="w-4 h-4 flex-shrink-0 transition-transform {open ? 'rotate-180' : ''}" aria-hidden="true" />
+		<span class="sr-only">{open ? 'Hide settings' : 'Change settings'}</span>
+	</button>
+
+	{#if open}
+	<div id="{id}-fields">
 	<!-- Timing fields, labelled so "24 h" next to "03:00" doesn't read as a clock setting. -->
 	<div class="pl-[52px] mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-[var(--muted)]">
 		<label class="flex items-center gap-2">
@@ -177,5 +208,7 @@
 
 	{#if children}
 		<div class="pl-[52px] mt-2">{@render children()}</div>
+	{/if}
+	</div>
 	{/if}
 </div>
