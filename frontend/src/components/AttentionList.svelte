@@ -120,7 +120,7 @@
 			{@const ss = soulseekState(slsk)}
 			<a href={ss === 'Not set up' ? '/settings' : '/downloads'} class="zrow">
 				<span class="ic mute"><Activity class="w-5 h-5" /></span>
-				<span class="tx"><b>Soulseek {ss.toLowerCase()}</b><span>{ss === 'Not set up' ? 'Soulseek is not set up.' : 'Downloads and sharing wait for the connection.'}</span></span>
+				<span class="tx"><b>Soulseek {ss.toLowerCase()}</b><span>{ss === 'Not set up' ? 'Downloads and sharing need a Soulseek account.' : 'Downloads and sharing wait for the connection.'}</span></span>
 			</a>
 		{/if}
 		<div class="foot">

@@ -907,7 +907,7 @@
 
 	const RETRY_NOTE = {
 		not_found: "These weren't found last time.",
-		no_better: "These weren't found last time.",
+		no_better: "No better source was found last time.",
 		infra: 'These stopped for reasons outside the track: cancelled, a restart or an outage.',
 		rejected: "These downloaded but weren't kept: already in the library, no better, or the wrong song.",
 	};

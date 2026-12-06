@@ -475,7 +475,7 @@
 			addToast('API key created.', 'success');
 			await loadUsers();
 		} catch (e) {
-			addToast(`Couldn't make an API key: ${e?.message || 'no answer from the server'}`, 'error');
+			addToast(`Couldn't create an API key: ${e?.message || 'no answer from the server'}`, 'error');
 		}
 	}
 
@@ -890,7 +890,7 @@
 										<Shield class="w-3.5 h-3.5 text-red-400" />
 									</Button>
 								{:else}
-									<Button variant="ghost" size="sm" onclick={() => generateApiKey(user.id)} title="Create an API key for the phone app" aria-label="Make an API key for {user.username}">
+									<Button variant="ghost" size="sm" onclick={() => generateApiKey(user.id)} title="Create an API key for the phone app" aria-label="Create an API key for {user.username}">
 										<Shield class="w-3.5 h-3.5" />
 									</Button>
 								{/if}
