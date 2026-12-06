@@ -39,7 +39,7 @@ fun AuthResult<*>.describe(): String = when (this) {
         is java.net.UnknownHostException -> "Server not found"
         is java.net.ConnectException -> "Can't connect to the server"
         is java.net.SocketTimeoutException -> "The server didn't answer in time"
-        else -> error.message ?: error.javaClass.simpleName
+        else -> error.message?.takeIf { it.isNotBlank() } ?: "Something went wrong"
     }
 }
 

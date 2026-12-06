@@ -62,14 +62,14 @@ enum class TrackSort(val label: String) {
     ARTIST("Artist"),
     ALBUM("Album"),
     DURATION("Duration"),
-    RECENT("Recently Added")
+    RECENT("Recently added")
 }
 
 enum class AlbumSort(val label: String) {
     NAME("Name"),
     ARTIST("Artist"),
     YEAR("Year"),
-    RECENT("Recently Added")
+    RECENT("Recently added")
 }
 
 @HiltViewModel
@@ -224,7 +224,7 @@ class LibraryViewModel @Inject constructor(
             try {
                 _favorites.value = libraryRepository.getStarredTracks()
             } catch (e: Exception) {
-                _favoritesError.value = e.message ?: "The server didn't answer"
+                _favoritesError.value = e.message ?: "Can't reach the server"
             } finally {
                 _isLoadingFavorites.value = false
             }
@@ -300,7 +300,7 @@ class LibraryViewModel @Inject constructor(
             try {
                 _playlists.value = libraryRepository.getPlaylists()
             } catch (e: Exception) {
-                _playlistsError.value = e.message ?: "The server didn't answer"
+                _playlistsError.value = e.message ?: "Can't reach the server"
             } finally {
                 _isLoadingPlaylists.value = false
             }
@@ -316,7 +316,7 @@ class LibraryViewModel @Inject constructor(
                 libraryRepository.deleteTracksFromServer(trackIds)
                 _deleteResult.value = "Deleted ${trackIds.size} tracks from server"
             } catch (e: Exception) {
-                _deleteResult.value = "Delete failed: ${e.message}"
+                _deleteResult.value = "Delete failed${e.message?.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty()}"
             } finally {
                 _isDeleting.value = false
             }
@@ -1101,7 +1101,7 @@ private fun LoadError(what: String, reason: String, onRetry: () -> Unit) {
     Box(modifier = Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                text = "Couldn't load your $what",
+                text = "Couldn't load $what",
                 style = MaterialTheme.typography.titleMedium
             )
             Spacer(modifier = Modifier.height(4.dp))
@@ -1174,7 +1174,7 @@ private fun FlaggedTab(
         AlertDialog(
             onDismissRequest = { showConfirmDialog = false },
             title = { Text("Delete ${tracks.size} tracks?") },
-            text = { Text("This will permanently delete these tracks from the Zonik server. This cannot be undone.") },
+            text = { Text("Permanently deletes these tracks from the Zonik server. This can't be undone.") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -1223,7 +1223,7 @@ private fun FlaggedTab(
                         Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (isDeleting) "Deleting..." else "Delete All from Server")
+                    Text(if (isDeleting) "Deleting…" else "Delete all from server")
                 }
             }
         }

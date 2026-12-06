@@ -271,7 +271,7 @@ class LoginViewModel @Inject constructor(
                         _uiState.update {
                             it.copy(
                                 isLoading = false, useApiKey = true, legacyServer = true,
-                                error = "This server doesn't support password sign-in yet. Use your API key."
+                                error = "This server doesn't support password sign-in"
                             )
                         }
                     } else {
@@ -369,7 +369,7 @@ class LoginViewModel @Inject constructor(
             lastProblem = problem
         }
         _uiState.update {
-            it.copy(pairing = it.pairing?.copy(error = "Paired, but the server didn't accept the login ($lastProblem). Try again."))
+            it.copy(pairing = it.pairing?.copy(error = "Paired, but the server didn't accept the login ($lastProblem)"))
         }
         return false
     }
@@ -419,7 +419,7 @@ class LoginViewModel @Inject constructor(
             "Connection timed out. Server may be offline."
         } catch (e: Exception) {
             DebugLog.e(TAG, "Connection test failed", e)
-            "Connection failed: ${e.message}"
+            "Connection failed${e.message?.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty()}"
         }
     }
 

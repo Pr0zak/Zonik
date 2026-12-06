@@ -113,7 +113,7 @@ class VoicePlaylistManager @Inject constructor(
         try {
             sr.startListening(intent)
         } catch (e: Exception) {
-            _state.value = VoiceState.Failed("Couldn't start listening: ${e.message}")
+            _state.value = VoiceState.Failed("Couldn't start listening${e.message?.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty()}")
         }
     }
 
@@ -144,7 +144,7 @@ class VoicePlaylistManager @Inject constructor(
                         // Nothing in the library fits, but real songs do.
                         _state.value = VoiceState.Missing(resp.name.ifBlank { q }, 0, resp.missing)
                     } else {
-                        _state.value = VoiceState.Failed(resp.error ?: "Couldn't build a mix for that — try rephrasing.")
+                        _state.value = VoiceState.Failed(resp.error ?: "Couldn't build a mix")
                     }
                     return@launch
                 }
@@ -222,7 +222,7 @@ class VoicePlaylistManager @Inject constructor(
         SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Didn't hear anything — try again."
         SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Network error during recognition."
         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission is required."
-        SpeechRecognizer.ERROR_AUDIO -> "Microphone error — try again."
+        SpeechRecognizer.ERROR_AUDIO -> "Microphone error"
         else -> "Speech recognition failed (code $code)."
     }
 }

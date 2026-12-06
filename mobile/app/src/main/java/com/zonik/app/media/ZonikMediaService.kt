@@ -1774,7 +1774,7 @@ class ZonikMediaService : MediaLibraryService() {
         }
         val tabMap = mapOf(
             "mix" to buildBrowsableItem(id = MIX_ID, title = "Mix", artworkUri = iconUri(R.drawable.ic_auto_shuffle), extras = listExtras()),
-            "recent" to buildBrowsableItem(id = RECENT_ID, title = "Recently Added", artworkUri = iconUri(R.drawable.ic_auto_recent), extras = gridExtras()),
+            "recent" to buildBrowsableItem(id = RECENT_ID, title = "Recently added", artworkUri = iconUri(R.drawable.ic_auto_recent), extras = gridExtras()),
             "library" to buildBrowsableItem(id = LIBRARY_ID, title = "Library", artworkUri = iconUri(R.drawable.ic_auto_library), extras = listExtras()),
             "playlists" to buildBrowsableItem(id = PLAYLISTS_ID, title = "Playlists", artworkUri = iconUri(R.drawable.ic_auto_playlists), extras = listExtras())
         )
@@ -1867,12 +1867,12 @@ class ZonikMediaService : MediaLibraryService() {
 
     private fun mixChildren(): List<MediaItem> {
         return listOf(
-            buildPlayableItem(id = SHUFFLE_MIX_ID, title = "Shuffle Mix", subtitle = "Endless random mix", artworkUri = iconUri(R.drawable.ic_auto_shuffle)),
+            buildPlayableItem(id = SHUFFLE_MIX_ID, title = "Shuffle mix", subtitle = "Endless random mix", artworkUri = iconUri(R.drawable.ic_auto_shuffle)),
             buildBrowsableItem(id = RECENTLY_PLAYED_ID, title = "Recently played", subtitle = "Albums you've been listening to", artworkUri = iconUri(R.drawable.ic_auto_history), extras = gridExtras()),
             buildPlayableItem(id = FAVORITES_ID, title = "Favorites", subtitle = "Starred tracks, shuffled", artworkUri = iconUri(R.drawable.ic_auto_favorite)),
-            buildPlayableItem(id = NEGLECTED_GEMS_ID, title = "Neglected Gems", subtitle = "Starred, never played", artworkUri = iconUri(R.drawable.ic_auto_gems)),
-            buildPlayableItem(id = NEWLY_ADDED_ID, title = "Newly Added", subtitle = "Newest 100 tracks", artworkUri = iconUri(R.drawable.ic_auto_recent)),
-            buildPlayableItem(id = NON_FAVORITES_ID, title = "Non-Favorites", subtitle = "Unstarred tracks, shuffled", artworkUri = iconUri(R.drawable.ic_auto_favorite_border))
+            buildPlayableItem(id = NEGLECTED_GEMS_ID, title = "Neglected gems", subtitle = "Starred, never played", artworkUri = iconUri(R.drawable.ic_auto_gems)),
+            buildPlayableItem(id = NEWLY_ADDED_ID, title = "Newly added", subtitle = "Newest 100 tracks", artworkUri = iconUri(R.drawable.ic_auto_recent)),
+            buildPlayableItem(id = NON_FAVORITES_ID, title = "Non-favorites", subtitle = "Unstarred tracks, shuffled", artworkUri = iconUri(R.drawable.ic_auto_favorite_border))
         )
     }
 
@@ -1948,7 +1948,7 @@ class ZonikMediaService : MediaLibraryService() {
     private fun resolveItem(mediaId: String): MediaItem? {
         return when {
             mediaId == ROOT_ID -> buildBrowsableItem(id = ROOT_ID, title = "Zonik")
-            mediaId == RECENT_ID -> buildBrowsableItem(id = RECENT_ID, title = "Recently Added")
+            mediaId == RECENT_ID -> buildBrowsableItem(id = RECENT_ID, title = "Recently added")
             mediaId == LIBRARY_ID -> buildBrowsableItem(id = LIBRARY_ID, title = "Library")
             mediaId == PLAYLISTS_ID -> buildBrowsableItem(id = PLAYLISTS_ID, title = "Playlists")
             mediaId == MIX_ID -> buildBrowsableItem(id = MIX_ID, title = "Mix")
@@ -1959,10 +1959,10 @@ class ZonikMediaService : MediaLibraryService() {
             mediaId == RECENTLY_PLAYED_ID -> buildBrowsableItem(id = RECENTLY_PLAYED_ID, title = "Recently played")
             mediaId == DOWNLOADS_MIX_ID -> buildPlayableItem(id = DOWNLOADS_MIX_ID, title = "Shuffle downloads")
             mediaId == SHUFFLE_MIX_ID -> buildPlayableItem(id = SHUFFLE_MIX_ID, title = "Shuffle")
-            mediaId == NEGLECTED_GEMS_ID -> buildPlayableItem(id = NEGLECTED_GEMS_ID, title = "Neglected Gems")
-            mediaId == NEWLY_ADDED_ID -> buildPlayableItem(id = NEWLY_ADDED_ID, title = "Newly Added")
+            mediaId == NEGLECTED_GEMS_ID -> buildPlayableItem(id = NEGLECTED_GEMS_ID, title = "Neglected gems")
+            mediaId == NEWLY_ADDED_ID -> buildPlayableItem(id = NEWLY_ADDED_ID, title = "Newly added")
             mediaId == FAVORITES_ID -> buildPlayableItem(id = FAVORITES_ID, title = "Favorites")
-            mediaId == NON_FAVORITES_ID -> buildPlayableItem(id = NON_FAVORITES_ID, title = "Non-Favorites")
+            mediaId == NON_FAVORITES_ID -> buildPlayableItem(id = NON_FAVORITES_ID, title = "Non-favorites")
             mediaId.startsWith(PLAY_ALL_PREFIX) -> buildPlayableItem(id = mediaId, title = "Play all")
             mediaId.startsWith(SHUFFLE_ALL_PREFIX) -> buildPlayableItem(id = mediaId, title = "Shuffle")
             mediaId.startsWith(TRACK_PREFIX) -> {
@@ -2203,7 +2203,7 @@ class ZonikMediaService : MediaLibraryService() {
         }
         val previewId = PREVIEW_ID_PREFIX + (response.jobId ?: t.key.hashCode().toString())
         val preview = previewItem(previewId, t, when {
-            response.error == "blacklisted" -> "Blocked by your download blacklist"
+            response.error == "blacklisted" -> "Blocked by the download blacklist"
             response.error != null -> "Couldn't get it: ${response.error}"
             response.jobId == null -> "Couldn't start the download"
             else -> "Preview · getting the full track…"

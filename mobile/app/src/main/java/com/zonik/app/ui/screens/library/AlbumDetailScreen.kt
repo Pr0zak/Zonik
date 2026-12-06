@@ -116,7 +116,7 @@ class AlbumDetailViewModel @Inject constructor(
                     }
                 }
             } catch (e: Exception) {
-                _error.value = e.message ?: "Failed to load album"
+                _error.value = e.message ?: "Couldn't load album"
             } finally {
                 _isLoading.value = false
             }
@@ -245,7 +245,7 @@ fun AlbumDetailScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = error ?: "Unknown error",
+                        text = error ?: "Error",
                         color = MaterialTheme.colorScheme.error
                     )
                 }

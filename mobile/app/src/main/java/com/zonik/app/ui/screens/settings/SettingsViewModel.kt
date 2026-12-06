@@ -193,7 +193,7 @@ class SettingsViewModel @Inject constructor(
                     nodeClient.connectedNodes.await()
                 } catch (e: Exception) {
                     com.zonik.app.data.DebugLog.e("WearPair", "connectedNodes failed: ${e.message}", e)
-                    _wearPairStatus.value = "Couldn't reach watch: ${e.message}"
+                    _wearPairStatus.value = "Couldn't reach watch${e.message?.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty()}"
                     return@launch
                 }
                 com.zonik.app.data.DebugLog.d(
@@ -233,7 +233,7 @@ class SettingsViewModel @Inject constructor(
                     if (watchToken != null) " with its own login" else " (using this phone's login)"
             } catch (e: Exception) {
                 com.zonik.app.data.DebugLog.e("WearPair", "pairWatch failed: ${e.message}", e)
-                _wearPairStatus.value = "Send failed: ${e.message}"
+                _wearPairStatus.value = "Send failed${e.message?.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty()}"
             }
         }
     }
@@ -631,7 +631,7 @@ class SettingsViewModel @Inject constructor(
                 val response = libraryRepository.ping()
                 _connectionTestResult.value = if (response) "Connected" else "Auth failed"
             } catch (e: Exception) {
-                _connectionTestResult.value = "Failed: ${e.message?.take(50)}"
+                _connectionTestResult.value = "Failed${e.message?.takeIf { it.isNotBlank() }?.let { ": ${it.take(50)}" }.orEmpty()}"
             }
             _isTestingConnection.value = false
         }

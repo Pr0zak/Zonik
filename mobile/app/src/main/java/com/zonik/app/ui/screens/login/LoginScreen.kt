@@ -123,7 +123,7 @@ private fun PhoneServerPicker(viewModel: LoginViewModel, uiState: LoginUiState) 
 
     if (uiState.servers.isEmpty()) {
         Text(
-            text = if (uiState.discovering) "Looking for Zonik servers…"
+            text = if (uiState.discovering) "Searching for servers…"
             else "No server found. Enter its address below.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -323,13 +323,13 @@ internal fun CredentialsForm(
             onClick = { viewModel.setUseApiKey(!uiState.useApiKey) },
             modifier = Modifier.align(Alignment.CenterHorizontally)
         ) {
-            Text(if (uiState.useApiKey) "Use your password instead" else "Use an API key instead")
+            Text(if (uiState.useApiKey) "Use password" else "Use API key")
         }
         TextButton(
             onClick = { viewModel.startPairing(server) },
             modifier = Modifier.align(Alignment.CenterHorizontally)
         ) {
-            Text("Pair with a code instead")
+            Text("Pair with code")
         }
     }
 }
@@ -345,7 +345,7 @@ private fun PhonePairing(viewModel: LoginViewModel, uiState: LoginUiState) {
     Spacer(Modifier.height(8.dp))
     TextButton(
         onClick = { viewModel.stopPairing(); viewModel.selectServer(pairing.server) },
-    ) { Text("Sign in with a password instead") }
+    ) { Text("Use password") }
 }
 
 // endregion
@@ -379,7 +379,7 @@ private fun PairingCodeBlock(pairing: PairingUi, codeSize: androidx.compose.ui.u
             CircularProgressIndicator()
             Spacer(Modifier.height(12.dp))
             Text(
-                pairing.error ?: "Getting a pairing code…",
+                pairing.error ?: "Requesting pairing code…",
                 color = if (pairing.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium
             )

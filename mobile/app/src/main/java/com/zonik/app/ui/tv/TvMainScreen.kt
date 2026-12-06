@@ -592,7 +592,7 @@ class TvViewModel @Inject constructor(
 
     fun uploadLogs() {
         viewModelScope.launch {
-            _logUploadResult.value = "Uploading..."
+            _logUploadResult.value = "Uploading…"
             val id = logUploader.uploadLogsToServer()
             _logUploadResult.value = if (id != null) "Uploaded (ID: $id)" else "Upload failed"
         }
@@ -606,21 +606,21 @@ class TvViewModel @Inject constructor(
 
     fun checkForUpdate() {
         viewModelScope.launch {
-            _updateStatus.value = "Checking..."
+            _updateStatus.value = "Checking…"
             try {
                 val update = updateChecker.checkForUpdate()
                 if (update != null) {
-                    _updateStatus.value = "Downloading v${update.version}..."
+                    _updateStatus.value = "Downloading v${update.version}…"
                     val success = updateChecker.downloadAndInstall(update) { progress ->
                         _updateProgress.value = progress
                     }
-                    _updateStatus.value = if (success) "Installing..." else "Download failed"
+                    _updateStatus.value = if (success) "Installing…" else "Download failed"
                     _updateProgress.value = null
                 } else {
                     _updateStatus.value = "Up to date"
                 }
             } catch (e: Exception) {
-                _updateStatus.value = "Failed: ${e.message?.take(30)}"
+                _updateStatus.value = "Failed${e.message?.takeIf { it.isNotBlank() }?.let { ": ${it.take(30)}" }.orEmpty()}"
             }
         }
     }
@@ -1130,7 +1130,7 @@ private fun TvSyncStatus(viewModel: TvViewModel, modifier: Modifier = Modifier) 
             val upToDate = syncState.lastSyncResult == "Library up to date"
             Text(
                 text = when {
-                    syncState.isSyncing -> syncState.phase.ifEmpty { "Syncing library..." }
+                    syncState.isSyncing -> syncState.phase.ifEmpty { "Syncing library…" }
                     failed -> "Library sync failed"
                     upToDate -> "Library up to date"
                     else -> "Library synced"
@@ -1283,9 +1283,9 @@ private fun TvSettingsContent(
         TvSettingsButton(
             modifier = Modifier.focusRequester(firstRow),
             icon = Icons.Default.Sync,
-            title = if (syncState.isSyncing) "Syncing..." else "Sync Library",
+            title = if (syncState.isSyncing) "Syncing…" else "Sync library",
             subtitle = when {
-                syncState.isSyncing -> syncState.phase.ifEmpty { "Starting..." }
+                syncState.isSyncing -> syncState.phase.ifEmpty { "Starting…" }
                 syncState.lastSyncResult != null -> syncState.lastSyncResult!!
                 else -> "Sync tracks, albums, and artists from server"
             },
@@ -1301,8 +1301,8 @@ private fun TvSettingsContent(
         TvSettingsButton(
             icon = Icons.Default.GraphicEq,
             title = "Visualizer",
-            subtitle = if (ambientOn) "On · ${effectCount.size} effects in rotation — press OK to set up"
-                       else "Off — press OK to set up",
+            subtitle = if (ambientOn) "On · ${effectCount.size} effects in rotation"
+                       else "Off",
             onClick = onOpenVisualizer,
             modifier = Modifier.focusRequester(visualizerRow)
         )
@@ -1311,10 +1311,10 @@ private fun TvSettingsContent(
         val logResult by viewModel.logUploadResult.collectAsState()
         TvSettingsButton(
             icon = Icons.Default.Upload,
-            title = "Upload Logs",
-            subtitle = logResult ?: "Send debug logs to server for troubleshooting",
+            title = "Send logs to server",
+            subtitle = logResult ?: "Upload this app's debug log to the Zonik server",
             onClick = { viewModel.uploadLogs() },
-            isLoading = logResult == "Uploading..."
+            isLoading = logResult == "Uploading…"
         )
 
         // Check Update
@@ -1322,10 +1322,10 @@ private fun TvSettingsContent(
         val updateProgress by viewModel.updateProgress.collectAsState()
         TvSettingsButton(
             icon = Icons.Default.SystemUpdate,
-            title = "Check for Update",
-            subtitle = updateStatus ?: "Download and install latest version",
+            title = "Check for update",
+            subtitle = updateStatus ?: "Download and install the latest version",
             onClick = { viewModel.checkForUpdate() },
-            isLoading = updateStatus == "Checking..." || updateProgress != null
+            isLoading = updateStatus == "Checking…" || updateProgress != null
         )
 
         // Disconnect

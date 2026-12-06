@@ -374,7 +374,7 @@ private fun PlaybackSection(viewModel: SettingsViewModel, uiState: SettingsUiSta
     GroupDivider()
     ChoiceRow(
         title = "Preload upcoming tracks",
-        hint = "Downloads the next tracks ahead of time so playback doesn't stall",
+        hint = "Downloads the next tracks ahead of time",
         icon = Icons.Default.FastForward,
         options = listOf(0 to "Off", 1 to "1 track", 2 to "2 tracks", 3 to "3 tracks", 5 to "5 tracks", 10 to "10 tracks"),
         selected = uiState.cacheReadAhead,
@@ -762,13 +762,13 @@ private fun StorageSection(viewModel: SettingsViewModel, uiState: SettingsUiStat
     GroupDivider()
     SettingRow(
         title = "Clear artwork cache",
-        summary = "Album covers will download again as you browse",
+        summary = "Album covers reload from the server",
         icon = Icons.Default.HideImage,
         onClick = {
             askToConfirm(
                 ConfirmRequest(
                     title = "Clear artwork cache?",
-                    message = "Album covers will download again as you browse.",
+                    message = "Album covers reload from the server.",
                     confirmLabel = "Clear",
                     onConfirm = { viewModel.clearCoverArtCache(context) }
                 )
@@ -785,14 +785,14 @@ private fun DevicesSection(viewModel: SettingsViewModel) {
     val tabOrder by viewModel.autoTabOrder.collectAsStateWithLifecycle()
     val tabLabels = mapOf(
         "mix" to "Mix",
-        "recent" to "Recently Added",
+        "recent" to "Recently added",
         "library" to "Library",
         "playlists" to "Playlists"
     )
 
     SettingRow(
         title = "Set up Wear OS watch",
-        summary = wearStatus ?: "Send this server's details to your paired watch so you don't have to type them",
+        summary = wearStatus ?: "Send the server details to the paired watch",
         icon = Icons.Default.Watch,
         onClick = viewModel::pairWatch,
         trailing = { FilledTonalButton(onClick = viewModel::pairWatch) { Text("Send") } }
@@ -800,7 +800,7 @@ private fun DevicesSection(viewModel: SettingsViewModel) {
     GroupDivider()
     SettingRow(
         title = "Pair a TV",
-        summary = "Enter the code shown on a TV to sign it in as you",
+        summary = "Enter the code shown on a TV",
         icon = Icons.Default.Tv,
         onClick = viewModel::openPairTv,
         trailing = {
@@ -1233,10 +1233,10 @@ private fun PairTvDialog(state: PairTvState, viewModel: SettingsViewModel) {
                     Text(state.message)
                 }
                 is PairTvState.Confirm -> Text(
-                    "It will be signed in as ${state.pairAs}, with your library, favourites and playlists. " +
+                    "It will be signed in as ${state.pairAs}, with your library, favorites and playlists. " +
                         "You can remove it later from the server's Devices page."
                 )
-                is PairTvState.Done -> Text("${state.deviceLabel} is signed in. It will open your library in a moment.")
+                is PairTvState.Done -> Text("${state.deviceLabel} is signed in")
             }
         },
         confirmButton = {

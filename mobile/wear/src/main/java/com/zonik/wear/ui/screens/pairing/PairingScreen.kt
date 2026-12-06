@@ -92,7 +92,7 @@ private fun EnterUrl(state: PairingState.EnterUrl, viewModel: PairingViewModel) 
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            text = "Open Zonik on your phone → Settings → Wear OS → Send",
+            text = "Phone: Settings, Wear OS, Send",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -109,7 +109,7 @@ private fun EnterUrl(state: PairingState.EnterUrl, viewModel: PairingViewModel) 
         }
         Spacer(Modifier.height(12.dp))
         Text(
-            text = "or enter URL manually",
+            text = "Enter URL",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier

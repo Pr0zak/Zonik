@@ -72,7 +72,7 @@ fun SyncStatusAction(syncState: SyncState, onSync: () -> Unit) {
     ) { state ->
         when (state) {
             SyncLook.IDLE -> IconButton(onClick = onSync) {
-                Icon(Icons.Default.Refresh, contentDescription = "Update library")
+                Icon(Icons.Default.Refresh, contentDescription = "Sync library")
             }
             SyncLook.UPDATING -> StatusLabel {
                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -89,7 +89,7 @@ fun SyncStatusAction(syncState: SyncState, onSync: () -> Unit) {
             SyncLook.FAILED -> TextButton(onClick = onSync) {
                 Icon(Icons.Default.ErrorOutline, contentDescription = null,
                     tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
-                Text("Update failed, retry", style = MaterialTheme.typography.labelLarge,
+                Text("Update failed", style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(start = 6.dp))
             }

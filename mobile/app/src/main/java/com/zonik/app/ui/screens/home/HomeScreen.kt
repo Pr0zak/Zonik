@@ -300,7 +300,7 @@ internal fun HomeContent(
 
         // Shuffle Mix leads: it's the one-tap "just play something", and it never runs out.
         ShuffleTile(
-            title = "Shuffle Mix",
+            title = "Shuffle mix",
             sub = "Endless random mix from your library",
             icon = Icons.Default.Shuffle,
             onClick = onShuffleMix,
@@ -329,7 +329,7 @@ internal fun HomeContent(
 
         if (newAlbums.isNotEmpty()) {
             SectionTitle(
-                text = "New in your library",
+                text = "New in the library",
                 actionLabel = if (onNavigateToLibraryAlbums != null) "All albums" else null,
                 onAction = onNavigateToLibraryAlbums
             )
@@ -344,7 +344,7 @@ internal fun HomeContent(
         if (newAlbums.isEmpty()) {
             if (syncState.isSyncing) {
                 Text(
-                    text = "Getting your library from the server. You can play music meanwhile.",
+                    text = "Loading the library from the server",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(32.dp)
@@ -366,7 +366,7 @@ internal fun HomeContent(
                         OutlinedButton(onClick = onSyncNow) {
                             Icon(Icons.Default.Refresh, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Update library")
+                            Text("Sync library")
                         }
                     }
                 }
