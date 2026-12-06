@@ -747,7 +747,7 @@ async def import_downloaded_file(
                 shutil.move(str(src), str(dest))
             except Exception as e:
                 log.warning(f"[import] Failed to move {src} → {dest}: {e}")
-                _why("couldn't move it into the library")
+                _why(f"couldn't move it into the library: {e}")
                 return None
 
             # Re-parse from the new location.
@@ -904,7 +904,7 @@ async def import_downloaded_file(
         shutil.move(str(src), str(dest))
     except Exception as e:
         log.warning(f"[import] Failed to move {src} → {dest}: {e}")
-        _why("couldn't move it into the library")
+        _why(f"couldn't move it into the library: {e}")
         return None
 
     # Re-parse from new location
