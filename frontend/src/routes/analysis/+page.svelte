@@ -2,13 +2,11 @@
 	import ScheduleLink from '../../components/ui/ScheduleLink.svelte';
 	import { onMount } from 'svelte';
 	import { addToast, activeJobs } from '$lib/stores.js';
-	import { AudioWaveform, Sparkles, Database, Search } from 'lucide-svelte';
+	import { AudioWaveform, Sparkles, Database, Search, Loader2 } from 'lucide-svelte';
 	import PageHeader from '../../components/ui/PageHeader.svelte';
-	import Card from '../../components/ui/Card.svelte';
+	import Section from '../../components/ui/Section.svelte';
 	import Button from '../../components/ui/Button.svelte';
 	import Skeleton from '../../components/ui/Skeleton.svelte';
-	import Badge from '../../components/ui/Badge.svelte';
-	import Toggle from '../../components/ui/Toggle.svelte';
 	import FormInput from '../../components/ui/FormInput.svelte';
 
 	let stats = $state(null);
@@ -150,193 +148,146 @@
 	}
 </script>
 
+{#snippet running(label, done, total, pct)}
+	<!-- A running job: spinner plus a word and its count, then a thin bar. No pulsing text. -->
+	<div class="mt-3">
+		<div class="flex items-center justify-between mb-1">
+			<span class="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--s1)]"><Loader2 class="w-3.5 h-3.5 animate-spin" />{label}</span>
+			<span class="text-xs text-[var(--muted)] tabular-nums">{(done ?? 0).toLocaleString()} of {(total ?? 0).toLocaleString()}</span>
+		</div>
+		<div class="h-1.5 bg-[var(--surface-2)] rounded-full overflow-hidden">
+			<div class="h-full bg-[var(--s1)] rounded-full transition-[width]" style="width: {pct}%"></div>
+		</div>
+	</div>
+{/snippet}
+
 <div class="page-w">
-	<PageHeader title="Analysis" icon={AudioWaveform} color="var(--color-analysis)" />
+	<PageHeader title="Analysis" />
 
 	<ScheduleLink tasks={['audio_analysis', 'vibe_embeddings', 'enrichment']} anchor="analysis" class="mb-4" />
 
 	{#if loading}
-		<div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+		<div class="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">
 			<Skeleton variant="card" count={3} />
 		</div>
 	{:else if stats}
-		<div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-			<Card padding="p-4" class="flex flex-col justify-between">
-				<div>
-					<div class="flex items-center justify-between mb-2">
-						<div class="flex items-center gap-2">
-							<AudioWaveform class="w-4 h-4 text-[var(--s1)]" />
-							<span class="text-xs text-[var(--text-muted)] font-mono">Audio analyzed</span>
-						</div>
-						<span class="text-xs font-mono font-semibold text-[var(--color-accent-light)] bg-[var(--color-accent)]/15 px-2 py-0.5 rounded-full">
-							{stats.analyzable ? (stats.analyzed / stats.analyzable * 100).toFixed(1) : stats.analysis_pct}%
-						</span>
-					</div>
-					<p class="text-2xl font-bold text-[var(--text-primary)] font-mono">{stats.analyzed.toLocaleString()} <span class="text-sm text-[var(--text-muted)] font-normal">/ {(stats.analyzable ?? stats.total_tracks).toLocaleString()}</span></p>
-					<div class="mt-2.5 h-1.5 bg-[var(--border-interactive)] rounded-full overflow-hidden flex">
-						<div class="h-full bg-[var(--color-accent)] transition-[width]" style="width: {stats.analyzable ? (stats.analyzed / stats.analyzable * 100) : stats.analysis_pct}%"></div>
-						{#if stats.skipped > 0}
-							<div class="h-full bg-amber-600/60 transition-[width]" style="width: {stats.analyzable ? (stats.skipped / stats.total_tracks * 100) : 0}%"></div>
-						{/if}
-					</div>
+		<!-- Three jobs, three sections: the same neutral secondary button on each (no rainbow buttons or pills). -->
+		<div class="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4 items-start">
+			<Section source="an" icon={AudioWaveform} title="Audio analysis"
+				aside="{stats.analyzable ? (stats.analyzed / stats.analyzable * 100).toFixed(1) : stats.analysis_pct}% done">
+				<p class="text-2xl font-bold text-[var(--ink)] tabular-nums">{stats.analyzed.toLocaleString()} <span class="text-sm text-[var(--muted)] font-normal">of {(stats.analyzable ?? stats.total_tracks).toLocaleString()} tracks</span></p>
+				<div class="mt-2.5 h-1.5 bg-[var(--surface-2)] rounded-full overflow-hidden flex">
+					<div class="h-full bg-[var(--src-an)] transition-[width]" style="width: {stats.analyzable ? (stats.analyzed / stats.analyzable * 100) : stats.analysis_pct}%"></div>
 					{#if stats.skipped > 0}
-						<p class="text-xs text-amber-500 mt-1.5" title={Object.entries(stats.skipped_by_format || {}).map(([f, c]) => `${c} ${f}`).join(', ')}>
-							{stats.skipped} skipped, format not supported ({Object.keys(stats.skipped_by_format || {}).join(', ')})
-						</p>
+						<div class="h-full transition-[width]" style="background: color-mix(in srgb, var(--warn-ink) 55%, transparent); width: {stats.analyzable ? (stats.skipped / stats.total_tracks * 100) : 0}%"></div>
 					{/if}
 				</div>
+				{#if stats.skipped > 0}
+					<p class="text-xs text-[var(--warn-ink)] mt-1.5 tabular-nums" title={Object.entries(stats.skipped_by_format || {}).map(([f, c]) => `${c} ${f}`).join(', ')}>
+						{stats.skipped.toLocaleString()} skipped, format not supported ({Object.keys(stats.skipped_by_format || {}).join(', ')})
+					</p>
+				{/if}
 				{#if analysisJob}
 					{@const ap = analysisProgress(analysisJob)}
-					<div class="mt-4 p-2 rounded bg-[var(--bg-primary)]">
-						<div class="flex items-center justify-between mb-1">
-							<span class="text-xs text-[var(--color-info)] font-medium animate-pulse">Running...</span>
-							<span class="text-xs text-[var(--text-muted)] font-mono">{ap.done}/{ap.total}</span>
-						</div>
-						<div class="h-1 bg-[var(--border-interactive)] rounded-full">
-							<div class="h-full bg-[var(--color-info)] rounded-full transition-[width]" style="width: {ap.pct}%"></div>
-						</div>
-					</div>
+					{@render running('Analyzing', ap.done, ap.total, ap.pct)}
 				{:else}
-					<Button variant="primary" size="sm" class="mt-4 w-full" onclick={startAnalysis} loading={startingAnalysis}>
+					<Button variant="secondary" size="sm" class="mt-4 w-full" onclick={startAnalysis} loading={startingAnalysis}>
 						<AudioWaveform class="w-3.5 h-3.5" />
 						{startingAnalysis ? 'Starting...' : 'Run analysis'}
 					</Button>
 				{/if}
-			</Card>
+			</Section>
 
-			<Card padding="p-4" class="flex flex-col justify-between">
-				<div>
-					<div class="flex items-center justify-between mb-2">
-						<div class="flex items-center gap-2">
-							<Sparkles class="w-4 h-4 text-[var(--color-analysis)]" />
-							<span class="text-xs text-[var(--text-muted)] font-mono">Sound-alike data</span>
-						</div>
-						<span class="text-xs font-mono font-semibold text-purple-300 bg-purple-500/15 px-2 py-0.5 rounded-full">
-							{stats.embedding_pct}%
-						</span>
+			<Section source="an" icon={Sparkles} title="Sound-alike data" aside="{stats.embedding_pct}% done">
+				{#if embeddingsJob}
+					{@const ep = embeddingsProgress(embeddingsJob)}
+					<p class="text-2xl font-bold text-[var(--ink)] tabular-nums">{ep.done.toLocaleString()} <span class="text-sm text-[var(--muted)] font-normal">of {ep.total.toLocaleString()} tracks</span></p>
+					{@render running('Building', ep.done, ep.total, ep.pct)}
+				{:else}
+					<p class="text-2xl font-bold text-[var(--ink)] tabular-nums">{stats.with_embeddings.toLocaleString()} <span class="text-sm text-[var(--muted)] font-normal">of {stats.total_tracks.toLocaleString()} tracks</span></p>
+					<div class="mt-2.5 h-1.5 bg-[var(--surface-2)] rounded-full overflow-hidden">
+						<div class="h-full bg-[var(--src-an)] rounded-full transition-[width]" style="width: {stats.embedding_pct}%"></div>
 					</div>
-					{#if embeddingsJob}
-						{@const ep = embeddingsProgress(embeddingsJob)}
-						<p class="text-2xl font-bold text-[var(--text-primary)] font-mono">{ep.done.toLocaleString()} <span class="text-sm text-[var(--text-muted)] font-normal">/ {ep.total.toLocaleString()}</span></p>
-						<div class="mt-2.5 h-1.5 bg-[var(--border-interactive)] rounded-full">
-							<div class="h-full bg-[var(--color-analysis)] rounded-full transition-[width]" style="width: {ep.pct}%"></div>
-						</div>
-						<span class="text-xs text-[var(--color-analysis)] font-medium animate-pulse mt-2 block">Running...</span>
-					{:else}
-						<p class="text-2xl font-bold text-[var(--text-primary)] font-mono">{stats.with_embeddings.toLocaleString()} <span class="text-sm text-[var(--text-muted)] font-normal">/ {stats.total_tracks.toLocaleString()}</span></p>
-						<div class="mt-2.5 h-1.5 bg-[var(--border-interactive)] rounded-full">
-							<div class="h-full bg-[var(--color-analysis)] rounded-full transition-[width]" style="width: {stats.embedding_pct}%"></div>
-						</div>
-						<p class="text-xs text-[var(--text-muted)] mt-1.5">Sound-alike data from an audio-similarity model, used to find tracks that sound alike</p>
-					{/if}
-				</div>
-				{#if !embeddingsJob}
+					<p class="text-xs text-[var(--muted)] mt-1.5">Sound-alike data from an audio-similarity model, used to find tracks that sound alike</p>
 					<Button variant="secondary" size="sm" class="mt-4 w-full" onclick={startEmbeddings} loading={startingEmbeddings}>
-						<Sparkles class="w-3.5 h-3.5 text-[var(--color-analysis)]" />
+						<Sparkles class="w-3.5 h-3.5" />
 						{startingEmbeddings ? 'Starting...' : 'Build sound-alike data'}
 					</Button>
 				{/if}
-			</Card>
+			</Section>
 
-			<Card padding="p-4" class="flex flex-col justify-between">
-				<div>
-					<div class="flex items-center justify-between mb-2">
-						<div class="flex items-center gap-2">
-							<Database class="w-4 h-4 text-emerald-400" />
-							<span class="text-xs text-[var(--text-muted)] font-mono">Enrichment</span>
-						</div>
-						<span class="text-xs font-mono font-semibold text-emerald-400 bg-emerald-500/15 px-2 py-0.5 rounded-full">From online sources</span>
-					</div>
-					<p class="text-lg font-bold text-[var(--text-primary)]">Tags and artwork</p>
-					<p class="text-xs text-[var(--text-muted)] mt-1.5 leading-relaxed">Fill missing genres, release years, and album cover art from MusicBrainz, Deezer and iTunes.</p>
-				</div>
+			<Section source="an" icon={Database} title="Tags and artwork" aside="From online sources">
+				<p class="text-[13px] text-[var(--ink-2)] leading-relaxed">Fill missing genres, release years, and album cover art from MusicBrainz, Deezer and iTunes.</p>
 				{#if enrichmentJob}
-					<div class="mt-4 p-2 rounded bg-[var(--bg-primary)]">
-						<div class="flex items-center justify-between mb-1">
-							<span class="text-xs text-emerald-400 font-medium animate-pulse">Enriching...</span>
-							<span class="text-xs text-[var(--text-muted)] font-mono">{enrichmentJob.progress}/{enrichmentJob.total}</span>
-						</div>
-						<div class="h-1 bg-[var(--border-interactive)] rounded-full">
-							<div class="h-full bg-emerald-500 rounded-full transition-[width]" style="width: {progressPct(enrichmentJob)}%"></div>
-						</div>
-					</div>
+					{@render running('Enriching', enrichmentJob.progress, enrichmentJob.total, progressPct(enrichmentJob))}
 				{:else}
-					<Button variant="success" size="sm" class="mt-4 w-full" onclick={startEnrichment} loading={startingEnrichment}>
+					<Button variant="secondary" size="sm" class="mt-4 w-full" onclick={startEnrichment} loading={startingEnrichment}>
 						<Database class="w-3.5 h-3.5" />
 						{startingEnrichment ? 'Starting...' : 'Enrich metadata'}
 					</Button>
 				{/if}
-			</Card>
+			</Section>
 		</div>
 	{/if}
 
-	<Card padding="p-4" class="mb-6">
-		<div class="flex items-center gap-2 mb-1">
-			<Search class="w-4 h-4 text-[var(--color-analysis)]" />
-			<h2 class="text-base font-semibold text-[var(--text-primary)]">Search by sound</h2>
-		</div>
-		<p class="text-xs text-[var(--text-muted)] mb-3">Describe a sound in plain words and find the tracks in your library that sound like it.</p>
-		<div class="flex gap-3">
-			<FormInput
-				type="text"
-				bind:value={vibeQuery}
-				placeholder="e.g., chill ambient beats, energetic dance music..."
-				aria-label="Describe a sound"
-				onkeydown={(e) => { if (e.key === 'Enter') vibeSearch(); }}
-				class="flex-1"
-			/>
-			<Button variant="primary" loading={searching} disabled={!vibeQuery} onclick={vibeSearch}>
-				<Sparkles class="w-3.5 h-3.5" />
-				Search
-			</Button>
-		</div>
-		<div class="flex items-center gap-1.5 flex-wrap mt-2.5">
-			<span class="text-[11px] text-[var(--text-disabled)] font-mono mr-1">Try:</span>
-			{#each ['late night synthwave', 'warm acoustic guitar', 'driving bassline techno', 'melancholic piano'] as sample}
-				<button onclick={() => { vibeQuery = sample; vibeSearch(); }}
-					class="text-xs px-2.5 py-1 rounded-full bg-[var(--surface-container-high)] text-[var(--text-secondary)] hover:text-white hover:bg-[var(--surface-container-highest)] transition-colors">
-					{sample}
-				</button>
-			{/each}
-		</div>
-
-		{#if vibeResults.length}
-			<div class="mt-4 rounded-lg space-y-0.5">
-				{#each vibeResults as r}
-					<div class="px-4 py-3 flex items-center justify-between hover:bg-[var(--surface-container-high)] transition-colors rounded">
-						<div>
-							<span class="font-medium text-[var(--text-primary)]">{r.title}</span>
-							<span class="text-[var(--text-secondary)] text-sm ml-2">{r.artist || ''}</span>
-						</div>
-						<Badge variant="success">{(r.similarity * 100).toFixed(1)}%</Badge>
-					</div>
+	<div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+		<Section source="an" icon={Search} title="Search by sound">
+			<p class="text-[13px] text-[var(--ink-2)] mb-3">Describe a sound in plain words and find the tracks in your library that sound like it.</p>
+			<div class="flex gap-3">
+				<FormInput
+					type="text"
+					bind:value={vibeQuery}
+					placeholder="e.g., chill ambient beats, energetic dance music..."
+					aria-label="Describe a sound"
+					onkeydown={(e) => { if (e.key === 'Enter') vibeSearch(); }}
+					class="flex-1"
+				/>
+				<!-- The page's one blue primary button. -->
+				<Button variant="primary" loading={searching} disabled={!vibeQuery} onclick={vibeSearch}>
+					<Sparkles class="w-3.5 h-3.5" />
+					Search
+				</Button>
+			</div>
+			<!-- Sample queries: subtle text buttons, not pills. -->
+			<div class="flex items-center gap-x-1 flex-wrap mt-2">
+				<span class="text-xs text-[var(--muted)] mr-1">Try</span>
+				{#each ['late night synthwave', 'warm acoustic guitar', 'driving bassline techno', 'melancholic piano'] as sample}
+					<button onclick={() => { vibeQuery = sample; vibeSearch(); }}
+						class="text-xs px-1.5 min-h-[44px] md:min-h-[28px] rounded text-[var(--ink-2)] hover:text-[var(--ink)] underline decoration-[var(--grid)] underline-offset-4 hover:decoration-[var(--muted)] transition-colors">
+						{sample}
+					</button>
 				{/each}
 			</div>
-		{/if}
-	</Card>
 
-	<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-		<Card padding="p-4">
-			<div class="flex items-start gap-3">
-				<div class="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 bg-purple-500/15">
-					<AudioWaveform class="w-4 h-4 text-purple-400" />
+			{#if vibeResults.length}
+				<div class="mt-3">
+					{#each vibeResults as r}
+						<div class="zrow">
+							<div class="flex-1 min-w-0">
+								<div class="text-[15px] font-semibold text-[var(--ink)] truncate">{r.title}</div>
+								<div class="text-[13px] text-[var(--muted)] truncate">{r.artist || ''}</div>
+							</div>
+							<span class="text-xs text-[var(--ink-2)] tabular-nums flex-shrink-0">{(r.similarity * 100).toFixed(1)}% match</span>
+						</div>
+					{/each}
 				</div>
-				<div>
-					<h2 class="text-sm font-semibold text-[var(--text-primary)] mb-1">Echo Match</h2>
-					<p class="text-xs text-[var(--text-muted)] leading-relaxed">Find tracks with similar sonic textures to any track in your library. Choose "Echo Match" on any track in the <a href="/library" class="text-[var(--color-accent-light)] hover:underline">Library</a> to explore acoustic neighbors.</p>
+			{/if}
+		</Section>
+
+		<!-- Where the data is used: plain rows with their links inside, not cards that look clickable. -->
+		<Section source="an" icon={AudioWaveform} title="Where it is used">
+			<div class="zrow !items-start !py-3">
+				<div class="min-w-0">
+					<div class="text-[15px] font-semibold text-[var(--ink)]">Echo Match</div>
+					<p class="text-[13px] text-[var(--muted)] leading-relaxed">Find tracks with similar sonic textures to any track in your library. Choose "Echo Match" on any track in the <a href="/library" class="text-[var(--s1)] hover:underline">Library</a> to explore acoustic neighbors.</p>
 				</div>
 			</div>
-		</Card>
-		<Card padding="p-4">
-			<div class="flex items-start gap-3">
-				<div class="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 bg-indigo-500/15">
-					<Sparkles class="w-4 h-4 text-indigo-400" />
-				</div>
-				<div>
-					<h2 class="text-sm font-semibold text-[var(--text-primary)] mb-1">Steady Vibes</h2>
-					<p class="text-xs text-[var(--text-muted)] leading-relaxed">Generate a seamless mix that maintains consistent energy and mood from a seed track, or build a gradual sonic bridge in the <a href="/map?tab=journey" class="text-[var(--color-accent-light)] hover:underline">Music Map Journey</a>.</p>
+			<div class="zrow !items-start !py-3">
+				<div class="min-w-0">
+					<div class="text-[15px] font-semibold text-[var(--ink)]">Steady Vibes</div>
+					<p class="text-[13px] text-[var(--muted)] leading-relaxed">Generate a seamless mix that maintains consistent energy and mood from a seed track, or build a gradual sonic bridge in the <a href="/map?tab=journey" class="text-[var(--s1)] hover:underline">Music Map Journey</a>.</p>
 				</div>
 			</div>
-		</Card>
+		</Section>
 	</div>
 </div>

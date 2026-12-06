@@ -5,12 +5,15 @@
 	import { formatDuration, formatRelativeTime, coverUrl } from '$lib/utils.js';
 	import { currentUser, isAdmin } from '$lib/auth.js';
 	import PageHeader from '../../components/ui/PageHeader.svelte';
-	import Card from '../../components/ui/Card.svelte';
-	import Badge from '../../components/ui/Badge.svelte';
+	import Section from '../../components/ui/Section.svelte';
+	import Segmented from '../../components/ui/Segmented.svelte';
 	import Skeleton from '../../components/ui/Skeleton.svelte';
 	import EmptyState from '../../components/ui/EmptyState.svelte';
 
-	const SECTION_COLOR = 'var(--color-live, #f43f5e)';
+	// Recently played and Skipped load 50 rows each; show them 15 at a time (client-side).
+	const PAGE = 15;
+	let historyShown = $state(PAGE);
+	let skipsShown = $state(PAGE);
 
 	let nowPlaying = $state([]);
 	let history = $state([]);
@@ -70,6 +73,7 @@
 	function setSkipSort(sort) {
 		if (skipSort === sort) return;
 		skipSort = sort;
+		skipsShown = PAGE;
 		loadingSkips = true;
 		loadSkips();
 	}
@@ -176,152 +180,103 @@
 	}
 </script>
 
-<div class="page-w">
+{#snippet cover(item, size)}
+	<button class="relative rounded-md bg-[var(--surface-2)] overflow-hidden flex-shrink-0 {size === 56 ? 'w-14 h-14' : 'w-11 h-11'}"
+		onclick={() => play(item)}
+		title="Play" aria-label="Play">
+		{#if coverUrl(item.cover_art)}
+			<img src={coverUrl(item.cover_art, size)} alt="" class="w-full h-full object-cover" loading="lazy" />
+		{:else}
+			<div class="flex items-center justify-center w-full h-full">
+				<Music class="w-4 h-4 text-[var(--muted)]" />
+			</div>
+		{/if}
+	</button>
+{/snippet}
+
+{#snippet star(item)}
+	<button onclick={() => toggleStar(item)}
+		class="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center transition-colors flex-shrink-0
+			{item.starred ? 'text-red-400 hover:text-red-300' : 'text-[var(--muted)] hover:text-red-300'}"
+		title={item.starred ? 'Remove from favorites' : 'Add to favorites'} aria-label={item.starred ? 'Remove from favorites' : 'Add to favorites'}>
+		<Heart class="w-4 h-4" fill={item.starred ? 'currentColor' : 'none'} />
+	</button>
+{/snippet}
+
+{#snippet skipCount(s)}
+	<span class="tabular-nums font-semibold {s.skip_count >= 3 ? 'text-[var(--crit-ink)]' : s.skip_count > 0 ? 'text-[var(--warn-ink)]' : 'text-[var(--muted)]'}"
+		title="Skips on this track (each full listen removes one)">{s.skip_count} {s.skip_count === 1 ? 'skip' : 'skips'}</span>
+{/snippet}
+
+<div class="page-w live-pg">
 	<PageHeader
 		title="Live"
-		icon={Radio}
-		color={SECTION_COLOR}
 		subtitle="What every client is doing right now">
 		{#snippet actions()}
-			<Badge variant="info">
-				<span class="inline-block w-1.5 h-1.5 rounded-full bg-current animate-pulse mr-1.5"></span>
-				Live
-			</Badge>
+			<!-- One pulsing dot plus the word, no pill or extra icon (rule 1). -->
+			<span class="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--good)]">
+				<span class="inline-block w-2 h-2 rounded-full bg-current animate-pulse"></span>Live
+			</span>
 		{/snippet}
 	</PageHeader>
 
-	<!-- Top row: Connected clients + Now playing side-by-side -->
-	<div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-6">
+	<!-- Two independent columns on desktop: clients and recent plays on the left, now playing and skips on the right. -->
+	<div class="live-grid">
+		<div class="live-col">
 		<!-- Connected clients -->
-		<section class="flex flex-col">
-			<div class="flex items-center justify-between mb-2">
-				<div class="flex items-center gap-2">
-					<Plug class="w-4 h-4" style="color: {SECTION_COLOR}" />
-					<h2 class="text-xs font-mono font-bold text-[var(--text-muted)]">Connected clients</h2>
+		<Section source="sys" icon={Plug} title="Connected clients" class="a-clients"
+			aside={loadingClients ? '' : `${(clients.ws_clients.length + clients.api_clients.length).toLocaleString()} active`}>
+			{#if loadingClients}
+				<Skeleton variant="list-item" count={2} />
+			{:else if !clients.ws_clients.length && !clients.api_clients.length}
+				<EmptyState
+					compact
+					title="No clients connected"
+					description="Web pages, apps and Subsonic clients that are connected show here."
+				>
+					{#snippet icon()}<Plug class="w-6 h-6" />{/snippet}
+				</EmptyState>
+			{:else}
+				<div>
+					{#each clients.ws_clients as ws}
+						<div class="zrow">
+							<div class="w-9 h-9 rounded-md bg-[var(--surface-2)] flex items-center justify-center flex-shrink-0">
+								<Globe class="w-4 h-4 text-[var(--ink-2)]" />
+							</div>
+							<div class="flex-1 min-w-0">
+								<p class="text-[15px] font-semibold text-[var(--ink)] truncate">{deviceLabel(ws.user_agent)}</p>
+								<p class="text-xs text-[var(--muted)] truncate">
+									{ws.ip ? `${ws.ip}, ` : ''}connected {formatRelativeTime(ws.connected_at)}
+								</p>
+							</div>
+							<span class="text-xs text-[var(--muted)] flex-shrink-0">WebSocket</span>
+						</div>
+					{/each}
+					{#each clients.api_clients as api}
+						<div class="zrow">
+							<div class="w-9 h-9 rounded-md bg-[var(--surface-2)] flex items-center justify-center flex-shrink-0">
+								<Radio class="w-4 h-4 text-[var(--ink-2)]" />
+							</div>
+							<div class="flex-1 min-w-0">
+								<p class="text-[15px] font-semibold text-[var(--ink)] truncate">
+									{api.client_name || 'Subsonic'}
+									<span class="text-[var(--muted)] font-normal">({api.username})</span>
+								</p>
+								<p class="text-xs text-[var(--muted)] truncate">
+									{api.ip ? `${api.ip}, ` : ''}last activity {formatRelativeTime(api.last_seen)}
+								</p>
+							</div>
+							<span class="text-xs text-[var(--muted)] tabular-nums flex-shrink-0 text-right">
+								API<span class="hidden sm:inline">, {api.endpoint_count} calls</span>
+							</span>
+						</div>
+					{/each}
 				</div>
-				{#if !loadingClients}
-					<span class="text-xs font-mono text-[var(--text-disabled)]">{clients.ws_clients.length + clients.api_clients.length} active</span>
-				{/if}
-			</div>
-			<Card padding="p-0" class="flex-1 flex flex-col justify-center">
-				{#if loadingClients}
-					<Skeleton variant="list-item" count={2} />
-				{:else if !clients.ws_clients.length && !clients.api_clients.length}
-					<EmptyState
-						compact
-						title="No clients connected"
-						description="Web pages, apps and Subsonic clients that are connected show here."
-					>
-						{#snippet icon()}<Plug class="w-6 h-6" />{/snippet}
-					</EmptyState>
-				{:else}
-					<div class="divide-y divide-[var(--border-subtle)]">
-						{#each clients.ws_clients as ws}
-							<div class="flex items-center gap-3 px-4 py-3">
-								<div class="w-9 h-9 rounded-md bg-[var(--surface-container-high)] flex items-center justify-center flex-shrink-0">
-									<Globe class="w-4 h-4 text-[var(--text-secondary)]" />
-								</div>
-								<div class="flex-1 min-w-0">
-									<p class="text-sm font-medium text-[var(--text-primary)] truncate">{deviceLabel(ws.user_agent)} (WebSocket)</p>
-									<p class="text-xs text-[var(--text-muted)] truncate">
-										{ws.ip ? `${ws.ip}, ` : ''}connected {formatRelativeTime(ws.connected_at)}
-									</p>
-								</div>
-								<Badge variant="success">WS</Badge>
-							</div>
-						{/each}
-						{#each clients.api_clients as api}
-							<div class="flex items-center gap-3 px-4 py-3">
-								<div class="w-9 h-9 rounded-md bg-[var(--surface-container-high)] flex items-center justify-center flex-shrink-0">
-									<Radio class="w-4 h-4" style="color: {SECTION_COLOR}" />
-								</div>
-								<div class="flex-1 min-w-0">
-									<p class="text-sm font-medium text-[var(--text-primary)] truncate">
-										{api.client_name || 'Subsonic'}
-										<span class="text-[var(--text-disabled)] font-normal">({api.username})</span>
-									</p>
-									<p class="text-xs text-[var(--text-muted)] truncate">
-										{api.ip ? `${api.ip}, ` : ''}last activity {formatRelativeTime(api.last_seen)}
-									</p>
-								</div>
-								<span class="text-xs text-[var(--text-muted)] font-mono mr-2 hidden sm:inline">
-									{api.endpoint_count} calls
-								</span>
-								<Badge variant="info">API</Badge>
-							</div>
-						{/each}
-					</div>
-				{/if}
-			</Card>
-		</section>
+			{/if}
+		</Section>
 
-		<!-- Now playing -->
-		<section class="flex flex-col">
-			<div class="flex items-center justify-between mb-2">
-				<div class="flex items-center gap-2">
-					<Disc3 class="w-4 h-4" style="color: {SECTION_COLOR}" />
-					<h2 class="text-xs font-mono font-bold text-[var(--text-muted)]">Now playing</h2>
-				</div>
-				{#if !loadingNow}
-					<span class="text-xs font-mono text-[var(--text-disabled)]">{nowPlaying.length} streaming</span>
-				{/if}
-			</div>
-			<Card padding="p-0" class="flex-1 flex flex-col justify-center">
-				{#if loadingNow}
-					<Skeleton variant="list-item" count={2} />
-				{:else if !nowPlaying.length}
-					<EmptyState
-						compact
-						title="Nothing playing"
-						description="Tracks that clients are actively streaming will show up here."
-					>
-						{#snippet icon()}<Disc3 class="w-6 h-6" />{/snippet}
-					</EmptyState>
-				{:else}
-					<div class="divide-y divide-[var(--border-subtle)]">
-						{#each nowPlaying as np}
-							<div class="flex items-center gap-3 px-4 py-3 group">
-								<button class="relative w-14 h-14 rounded-md bg-[var(--surface-base)] overflow-hidden flex-shrink-0"
-									onclick={() => play(np)}
-									title="Play" aria-label="Play">
-									{#if coverUrl(np.cover_art)}
-										<img src={coverUrl(np.cover_art, 56)} alt="" class="w-full h-full object-cover" loading="lazy" />
-									{:else}
-										<div class="flex items-center justify-center w-full h-full">
-											<Music class="w-5 h-5 text-[var(--text-disabled)]" />
-										</div>
-									{/if}
-								</button>
-								<div class="flex-1 min-w-0">
-									<p class="text-sm font-medium text-[var(--text-primary)] truncate">{np.title}</p>
-									<p class="text-xs text-[var(--text-muted)] truncate">
-										{np.artist || 'Unknown artist'}{#if np.album}, {np.album}{/if}
-									</p>
-									<p class="text-xs text-[var(--text-disabled)] mt-0.5 truncate">
-										{[showUser && np.username, np.client, `started ${formatRelativeTime(np.started_at)}`].filter(Boolean).join(', ')}
-									</p>
-								</div>
-								<button onclick={() => toggleStar(np)}
-									class="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center transition-colors flex-shrink-0
-										{np.starred ? 'text-red-400 hover:text-red-300' : 'text-[var(--text-muted)] hover:text-red-300'}"
-									title={np.starred ? 'Remove from favorites' : 'Add to favorites'} aria-label={np.starred ? 'Remove from favorites' : 'Add to favorites'}>
-									<Heart class="w-4 h-4" fill={np.starred ? 'currentColor' : 'none'} />
-								</button>
-							</div>
-						{/each}
-					</div>
-				{/if}
-			</Card>
-		</section>
-	</div>
-
-	<!-- Recently played -->
-	<section class="mb-6">
-		<div class="flex items-center gap-2 mb-2">
-			<History class="w-4 h-4" style="color: {SECTION_COLOR}" />
-			<h2 class="text-sm font-semibold text-[var(--text-primary)]">Recently played</h2>
-		</div>
-		<Card padding="p-0">
+		<!-- Recently played: 15 rows, Show more adds 15 more (all client-side, same API call). -->
+		<Section source="fm" icon={History} title="Recently played" class="a-history">
 			{#if loadingHistory}
 				<Skeleton variant="list-item" count={6} />
 			{:else if !history.length}
@@ -332,61 +287,74 @@
 					{#snippet icon()}<History class="w-10 h-10" />{/snippet}
 				</EmptyState>
 			{:else}
-				<div class="divide-y divide-[var(--border-subtle)]">
-					{#each history as h (h.id)}
-						<div class="flex items-center gap-3 px-4 py-2.5 group">
-							<button class="relative w-10 h-10 rounded bg-[var(--surface-base)] overflow-hidden flex-shrink-0"
-								onclick={() => play(h)}
-								title="Play" aria-label="Play">
-								{#if coverUrl(h.cover_art)}
-									<img src={coverUrl(h.cover_art, 40)} alt="" class="w-full h-full object-cover" loading="lazy" />
-								{:else}
-									<div class="flex items-center justify-center w-full h-full">
-										<Music class="w-4 h-4 text-[var(--text-disabled)]" />
-									</div>
-								{/if}
-							</button>
+				<div>
+					{#each history.slice(0, historyShown) as h (h.id)}
+						<div class="zrow">
+							{@render cover(h, 40)}
 							<div class="flex-1 min-w-0">
-								<p class="text-sm text-[var(--text-primary)] truncate">{h.title}</p>
-								<p class="text-xs text-[var(--text-muted)] truncate">
+								<p class="text-[15px] font-semibold text-[var(--ink)] truncate">{h.title}</p>
+								<p class="text-[13px] text-[var(--ink-2)] truncate">
 									{h.artist || 'Unknown artist'}{#if h.album}, {h.album}{/if}
 								</p>
-								<p class="text-xs text-[var(--text-disabled)] truncate">
+								<p class="text-xs text-[var(--muted)] truncate">
 									{[showUser && h.username, clientLabel(h.source), formatRelativeTime(h.played_at)].filter(Boolean).join(', ')}
 								</p>
 							</div>
 							{#if h.duration}
-								<span class="text-xs text-[var(--text-muted)] font-mono hidden sm:block">{formatDuration(h.duration)}</span>
+								<span class="text-xs text-[var(--muted)] tabular-nums hidden sm:block">{formatDuration(h.duration)}</span>
 							{/if}
-							<button onclick={() => toggleStar(h)}
-								class="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center transition-colors flex-shrink-0
-									{h.starred ? 'text-red-400 hover:text-red-300' : 'text-[var(--text-muted)] hover:text-red-300'}"
-								title={h.starred ? 'Remove from favorites' : 'Add to favorites'} aria-label={h.starred ? 'Remove from favorites' : 'Add to favorites'}>
-								<Heart class="w-4 h-4" fill={h.starred ? 'currentColor' : 'none'} />
-							</button>
+							{@render star(h)}
+						</div>
+					{/each}
+				</div>
+				{#if history.length > historyShown}
+					<button class="zlink w-full" onclick={() => (historyShown += PAGE)}>
+						Show more ({(history.length - historyShown).toLocaleString()} left)
+					</button>
+				{/if}
+			{/if}
+		</Section>
+
+		</div>
+		<div class="live-col">
+		<!-- Now playing -->
+		<Section source="fm" icon={Disc3} title="Now playing" class="a-now"
+			aside={loadingNow ? '' : `${nowPlaying.length.toLocaleString()} streaming`}>
+			{#if loadingNow}
+				<Skeleton variant="list-item" count={2} />
+			{:else if !nowPlaying.length}
+				<EmptyState
+					compact
+					title="Nothing playing"
+					description="Tracks that clients are actively streaming will show up here."
+				>
+					{#snippet icon()}<Disc3 class="w-6 h-6" />{/snippet}
+				</EmptyState>
+			{:else}
+				<div>
+					{#each nowPlaying as np}
+						<div class="zrow">
+							{@render cover(np, 56)}
+							<div class="flex-1 min-w-0">
+								<p class="text-[15px] font-semibold text-[var(--ink)] truncate">{np.title}</p>
+								<p class="text-[13px] text-[var(--ink-2)] truncate">
+									{np.artist || 'Unknown artist'}{#if np.album}, {np.album}{/if}
+								</p>
+								<p class="text-xs text-[var(--muted)] mt-0.5 truncate">
+									{[showUser && np.username, np.client, `started ${formatRelativeTime(np.started_at)}`].filter(Boolean).join(', ')}
+								</p>
+							</div>
+							{@render star(np)}
 						</div>
 					{/each}
 				</div>
 			{/if}
-		</Card>
-	</section>
+		</Section>
 
-	<!-- Skipped -->
-	<section class="mb-6">
-		<div class="flex items-center gap-2 mb-2">
-			<SkipForward class="w-4 h-4" style="color: {SECTION_COLOR}" />
-			<h2 class="text-sm font-semibold text-[var(--text-primary)]">Skipped</h2>
-			<div class="ml-auto flex rounded-md border border-[var(--border-subtle)] overflow-hidden text-xs">
-				{#each [['recent', 'Recent'], ['most', 'Most skipped']] as [key, label]}
-					<button onclick={() => setSkipSort(key)} aria-pressed={skipSort === key}
-						class="px-2.5 py-1 transition-colors
-							{skipSort === key ? 'bg-[var(--surface-container-high)] text-[var(--text-primary)]' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'}">
-						{label}
-					</button>
-				{/each}
-			</div>
-		</div>
-		<Card padding="p-0">
+		<!-- Skipped -->
+		<Section source="fm" icon={SkipForward} title="Skipped" class="a-skips">
+			<Segmented class="mb-2" label="Sort skipped tracks" value={skipSort} onchange={setSkipSort}
+				options={[{ value: 'recent', label: 'Recent' }, { value: 'most', label: 'Most skipped' }]} />
 			{#if loadingSkips}
 				<Skeleton variant="list-item" count={4} />
 			{:else if !skips.length}
@@ -397,49 +365,52 @@
 					{#snippet icon()}<SkipForward class="w-10 h-10" />{/snippet}
 				</EmptyState>
 			{:else}
-				<div class="divide-y divide-[var(--border-subtle)]">
-					{#each skips as s (s.track_id)}
-						<div class="flex items-center gap-3 px-4 py-2.5 group">
-							<button class="relative w-10 h-10 rounded bg-[var(--surface-base)] overflow-hidden flex-shrink-0"
-								onclick={() => play(s)}
-								title="Play" aria-label="Play">
-								{#if coverUrl(s.cover_art)}
-									<img src={coverUrl(s.cover_art, 40)} alt="" class="w-full h-full object-cover" loading="lazy" />
-								{:else}
-									<div class="flex items-center justify-center w-full h-full">
-										<Music class="w-4 h-4 text-[var(--text-disabled)]" />
-									</div>
-								{/if}
-							</button>
+				<div>
+					{#each skips.slice(0, skipsShown) as s (s.track_id)}
+						<div class="zrow">
+							{@render cover(s, 40)}
 							<div class="flex-1 min-w-0">
-								<p class="text-sm text-[var(--text-primary)] truncate">{s.title}</p>
-								<p class="text-xs text-[var(--text-muted)] truncate">
+								<p class="text-[15px] font-semibold text-[var(--ink)] truncate">{s.title}</p>
+								<p class="text-[13px] text-[var(--ink-2)] truncate">
 									{s.artist || 'Unknown artist'}{#if s.album}, {s.album}{/if}
 								</p>
-								<p class="text-xs text-[var(--text-disabled)] truncate">
-									Last skipped {formatRelativeTime(s.last_skipped_at)}, {s.play_count} {s.play_count === 1 ? 'play' : 'plays'}
+								<!-- Below md the skip count leads this line so the title keeps the width. -->
+								<p class="text-xs text-[var(--muted)] truncate">
+									<span class="md:hidden">{@render skipCount(s)}, </span>last skipped {formatRelativeTime(s.last_skipped_at)}, {s.play_count} {s.play_count === 1 ? 'play' : 'plays'}
 								</p>
 							</div>
-							<span title="Skips on this track (each full listen removes one)">
-								<Badge variant={s.skip_count >= 3 ? 'error' : s.skip_count > 0 ? 'warning' : 'default'}>
-									{s.skip_count} {s.skip_count === 1 ? 'skip' : 'skips'}
-								</Badge>
-							</span>
+							<span class="hidden md:inline text-xs whitespace-nowrap">{@render skipCount(s)}</span>
 							<button onclick={() => resetSkips(s)}
-								class="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center transition-colors flex-shrink-0 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+								class="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center transition-colors flex-shrink-0 text-[var(--muted)] hover:text-[var(--ink)]"
 								title="Clear skips" aria-label="Clear skips">
 								<RotateCcw class="w-4 h-4" />
 							</button>
-							<button onclick={() => toggleStar(s)}
-								class="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center transition-colors flex-shrink-0
-									{s.starred ? 'text-red-400 hover:text-red-300' : 'text-[var(--text-muted)] hover:text-red-300'}"
-								title={s.starred ? 'Remove from favorites' : 'Add to favorites'} aria-label={s.starred ? 'Remove from favorites' : 'Add to favorites'}>
-								<Heart class="w-4 h-4" fill={s.starred ? 'currentColor' : 'none'} />
-							</button>
+							{@render star(s)}
 						</div>
 					{/each}
 				</div>
+				{#if skips.length > skipsShown}
+					<button class="zlink w-full" onclick={() => (skipsShown += PAGE)}>
+						Show more ({(skips.length - skipsShown).toLocaleString()} left)
+					</button>
+				{/if}
 			{/if}
-		</Card>
-	</section>
+		</Section>
+		</div>
+	</div>
 </div>
+
+<style>
+	/* Phone: one column in reading order (clients, now playing, recent, skipped). Desktop: two
+	   independent columns, each stacking its own sections, so no row heights are shared. */
+	.live-grid { display: flex; flex-direction: column; gap: 14px; }
+	.live-col { display: contents; }
+	.live-pg :global(.a-clients) { order: 1; }
+	.live-pg :global(.a-now) { order: 2; }
+	.live-pg :global(.a-history) { order: 3; }
+	.live-pg :global(.a-skips) { order: 4; }
+	@media (min-width: 1024px) {
+		.live-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+		.live-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+	}
+</style>

@@ -3,7 +3,7 @@
 	import { onMount, onDestroy } from 'svelte';
 	import { page } from '$app/stores';
 	import { api } from '$lib/api.js';
-	import { ScrollText, ChevronDown, ChevronRight, RotateCcw, XCircle, Smartphone, Trash2, X } from 'lucide-svelte';
+	import { ScrollText, ChevronDown, ChevronRight, RotateCcw, XCircle, Smartphone, Trash2, CheckCircle2, AlertTriangle, Loader2, Clock, Ban, CircleMinus } from 'lucide-svelte';
 	import { addToast, activeJobs } from '$lib/stores.js';
 	import { formatDateTime, formatSize, jobTypeLabel } from '$lib/utils.js';
 
@@ -13,8 +13,8 @@
 		return `${(j?.progress ?? 0).toLocaleString()} of ${(j?.total ?? 0).toLocaleString()}`;
 	}
 	import PageHeader from '../../components/ui/PageHeader.svelte';
-	import Card from '../../components/ui/Card.svelte';
-	import Badge from '../../components/ui/Badge.svelte';
+	import Section from '../../components/ui/Section.svelte';
+	import Segmented from '../../components/ui/Segmented.svelte';
 	import Button from '../../components/ui/Button.svelte';
 	import Skeleton from '../../components/ui/Skeleton.svelte';
 	import EmptyState from '../../components/ui/EmptyState.svelte';
@@ -228,13 +228,15 @@
 		}
 	}
 
-	function statusVariant(status) {
+	// A state is an icon plus a word (DESIGN.md rule 1), coloured only when it means something.
+	function statusLook(status) {
 		switch (status) {
-			case 'completed': return 'success';
-			case 'failed': return 'error';
-			case 'running': return 'info';
-			case 'pending': return 'warning';
-			default: return 'default';
+			case 'completed': case 'downloaded': return { icon: CheckCircle2, cls: 'text-[var(--good)]' };
+			case 'failed': return { icon: AlertTriangle, cls: 'text-[var(--crit-ink)]' };
+			case 'running': return { icon: Loader2, cls: 'text-[var(--s1)]', spin: true };
+			case 'skipped': return { icon: CircleMinus, cls: 'text-[var(--warn-ink)]' };
+			case 'cancelled': return { icon: Ban, cls: 'text-[var(--muted)]' };
+			default: return { icon: Clock, cls: 'text-[var(--muted)]' };
 		}
 	}
 
@@ -248,42 +250,47 @@
 
 </script>
 
+{#snippet jobStatus(status)}
+	{@const look = statusLook(status)}
+	<span class="inline-flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap {look.cls}">
+		<look.icon class="w-3.5 h-3.5 flex-shrink-0 {look.spin ? 'animate-spin' : ''}" />{jobTypeLabel(status)}
+	</span>
+{/snippet}
+
+{#snippet cancelButton(job)}
+	<button onclick={(e) => { e.stopPropagation(); cancelJob(job.id); }}
+		class="w-11 h-11 -my-2 grid place-items-center rounded-full text-[var(--muted)] hover:text-[var(--crit-ink)] transition-colors" title="Cancel job" aria-label="Cancel job">
+		<XCircle class="w-4 h-4" />
+	</button>
+{/snippet}
+
 <div class="page-w">
-	<PageHeader title={viewMode === 'jobs' ? 'Job history' : 'App logs'} icon={ScrollText} color="var(--color-logs)">
+	<!-- The sidebar calls this page Logs; the title matches it in both views. -->
+	<PageHeader title="Logs">
 		{#snippet actions()}
 			{#if viewMode === 'jobs' && $activeJobs.length > 0}
-				<Badge variant="info">
-					<span class="inline-block w-1.5 h-1.5 rounded-full bg-current animate-pulse mr-1.5"></span>
-					Live
-				</Badge>
+				<!-- One dot plus the word, no pill (rule 1). -->
+				<span class="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--good)]">
+					<span class="inline-block w-2 h-2 rounded-full bg-current animate-pulse"></span>Live
+				</span>
 			{/if}
 		{/snippet}
 	</PageHeader>
 
-	<div class="inline-flex gap-1 mb-4 bg-[var(--surface-container-low)] rounded-xl p-1.5 ghost-border">
-		<button onclick={() => switchView('jobs')} aria-pressed={viewMode === 'jobs'}
-			class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors {viewMode === 'jobs' ? 'bg-[var(--color-logs)] text-[var(--on-fill)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}">
-			<ScrollText class="w-3.5 h-3.5 inline -mt-0.5 mr-1.5" />Jobs
-		</button>
-		<button onclick={() => switchView('app')} aria-pressed={viewMode === 'app'}
-			class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors {viewMode === 'app' ? 'bg-[var(--color-logs)] text-[var(--on-fill)] shadow-sm' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}">
-			<Smartphone class="w-3.5 h-3.5 inline -mt-0.5 mr-1.5" />App logs
-			{#if appTotal > 0}
-				<span class="ml-1 text-[11px] font-mono bg-black/20 px-1.5 py-0.5 rounded-full">{appTotal}</span>
-			{/if}
-		</button>
-	</div>
+	<!-- Jobs / App logs: the shared segmented control, not a coloured fill. -->
+	<Segmented class="mb-4" label="Log type" value={viewMode} onchange={switchView}
+		options={[{ value: 'jobs', label: 'Jobs' }, { value: 'app', label: 'App logs', count: appTotal > 0 ? appTotal : null }]} />
 
 	{#if viewMode === 'jobs'}
-		<!-- Category filters -->
-		<FilterPills
-			options={categories.map(c => ({ value: c.key, label: c.label, color: 'logs' }))}
-			value={categoryFilter}
-			onchange={changeCategory}
-			class="mb-4 overflow-x-auto pb-1"
-		/>
+		<Section source="sched" icon={ScrollText} title="Job history" aside={!loading && total ? `${total.toLocaleString()} jobs` : ''}>
+			<!-- Category filters -->
+			<FilterPills
+				options={categories.map(c => ({ value: c.key, label: c.label, color: 'logs' }))}
+				value={categoryFilter}
+				onchange={changeCategory}
+				class="mb-3 overflow-x-auto pb-1"
+			/>
 
-		<Card padding="p-0">
 			{#if jobsError && !loading}
 				<ErrorState title="Couldn't load the job history" onretry={loadJobs} />
 			{:else if loading}
@@ -291,94 +298,89 @@
 			{:else if jobs.length}
 				{@const jobColumns = [
 					{ key: 'type', label: 'Type' },
-					{ key: 'status', label: 'Status' },
-					{ key: 'progress', label: 'Progress', headerClass: 'hidden sm:table-cell' },
+					{ key: 'status', label: 'Status', headerClass: 'hidden md:table-cell' },
+					{ key: 'progress', label: 'Progress', headerClass: 'hidden md:table-cell' },
 					{ key: 'duration', label: 'Duration', headerClass: 'hidden md:table-cell' },
-					{ key: 'started_at', label: 'Started', headerClass: 'hidden sm:table-cell' },
+					{ key: 'started_at', label: 'Started', headerClass: 'hidden md:table-cell' },
 				]}
+				<!-- Below md each row stacks: the job name with its status beside it on top, progress and
+				     start time on a muted second line. The other columns show from md up. -->
 				<DataTable columns={jobColumns} rows={jobs} rowKey={(j) => j.id} onrowclick={toggleExpand}>
 					{#snippet header()}
-						<th class="px-4 py-3 font-medium text-xs">Type</th>
-						<th class="px-4 py-3 font-medium text-xs">Status</th>
-						<th class="px-4 py-3 font-medium text-xs hidden sm:table-cell">Progress</th>
-						<th class="px-4 py-3 font-medium text-xs hidden md:table-cell">Duration</th>
-						<th class="px-4 py-3 font-medium text-xs hidden sm:table-cell">Started</th>
+						<th class="px-3 py-2.5 font-medium text-xs">Type</th>
+						<th class="px-3 py-2.5 font-medium text-xs hidden md:table-cell">Status</th>
+						<th class="px-3 py-2.5 font-medium text-xs hidden md:table-cell">Progress</th>
+						<th class="px-3 py-2.5 font-medium text-xs hidden md:table-cell">Duration</th>
+						<th class="px-3 py-2.5 font-medium text-xs hidden md:table-cell">Started</th>
 					{/snippet}
 					{#snippet row(job)}
-						<td class="px-3 sm:px-4 py-3">
+						<td class="px-3 py-3">
 							<div class="flex items-center gap-2.5">
 								{#if expandedJob === job.id}
-									<ChevronDown class="w-3.5 h-3.5 text-[var(--text-muted)] flex-shrink-0" />
+									<ChevronDown class="w-3.5 h-3.5 text-[var(--muted)] flex-shrink-0" />
 								{:else}
-									<ChevronRight class="w-3.5 h-3.5 text-[var(--text-muted)] flex-shrink-0" />
+									<ChevronRight class="w-3.5 h-3.5 text-[var(--muted)] flex-shrink-0" />
 								{/if}
-								<div class="min-w-0">
-									<div class="flex items-center gap-2">
-										<p class="font-medium text-sm text-[var(--text-primary)]">{jobTypeLabel(job.type)}</p>
-										<span class="hidden md:inline text-[11px] font-code text-[var(--text-disabled)] px-1.5 py-0.5 rounded bg-[var(--surface-container-high)]">{job.type}</span>
+								<div class="min-w-0 flex-1">
+									<!-- Friendly name only; the raw snake_case type chip is gone. -->
+									<div class="flex items-center gap-x-3 gap-y-0.5 flex-wrap">
+										<p class="font-semibold text-sm text-[var(--ink)]">{jobTypeLabel(job.type)}</p>
+										<span class="md:hidden">{@render jobStatus(job.status)}</span>
 									</div>
 									{#if job.description}
-										<p class="text-xs text-[var(--text-muted)] truncate max-w-xs mt-0.5">{job.description}</p>
+										<p class="text-xs text-[var(--muted)] truncate max-w-xs mt-0.5">{job.description}</p>
 									{/if}
-									<p class="text-xs text-[var(--text-disabled)] sm:hidden">
+									<p class="text-xs text-[var(--muted)] tabular-nums md:hidden">
 										{#if job.total}{progressText(job)}{job.started_at ? ', ' : ''}{/if}{job.started_at ? `started ${formatDateTime(job.started_at)}` : ''}
 									</p>
 								</div>
+								{#if job.status === 'running'}<span class="md:hidden">{@render cancelButton(job)}</span>{/if}
 							</div>
 						</td>
-						<td class="px-4 py-3">
-							<div class="flex items-center gap-2">
-								{#if job.status === 'running'}
-									<span class="animate-pulse">
-										<Badge variant={statusVariant(job.status)}>{jobTypeLabel(job.status)}</Badge>
-									</span>
-									<button onclick={(e) => { e.stopPropagation(); cancelJob(job.id); }}
-										class="text-[var(--text-muted)] hover:text-red-400 transition-colors" title="Cancel job" aria-label="Cancel job">
-										<XCircle class="w-4 h-4" />
-									</button>
-								{:else}
-									<Badge variant={statusVariant(job.status)}>{jobTypeLabel(job.status)}</Badge>
-								{/if}
+						<td class="px-3 py-3 hidden md:table-cell">
+							<div class="flex items-center gap-1">
+								{@render jobStatus(job.status)}
+								{#if job.status === 'running'}{@render cancelButton(job)}{/if}
 							</div>
 						</td>
-						<td class="px-4 py-3 text-[var(--text-secondary)] font-mono text-xs hidden sm:table-cell">
+						<td class="px-3 py-3 text-[var(--ink-2)] tabular-nums text-xs whitespace-nowrap hidden md:table-cell">
 							{#if job.total}
 								{progressText(job)}
 							{:else}
 								-
 							{/if}
 						</td>
-						<td class="px-4 py-3 text-[var(--text-muted)] font-mono text-xs hidden md:table-cell">
+						<td class="px-3 py-3 text-[var(--muted)] tabular-nums text-xs whitespace-nowrap hidden md:table-cell">
 							{formatJobDuration(job.started_at, job.finished_at)}
 						</td>
-						<td class="px-4 py-3 text-[var(--text-muted)] text-xs font-mono hidden sm:table-cell">
+						<td class="px-3 py-3 text-[var(--muted)] text-xs tabular-nums whitespace-nowrap hidden md:table-cell">
 							{job.started_at ? formatDateTime(job.started_at) : '-'}
 						</td>
 					{/snippet}
 					{#snippet expandRow(job)}
 						{#if expandedJob === job.id && jobDetail}
 							<tr>
-								<td colspan="5" class="px-4 py-3 bg-[var(--surface-container)]">
+								<td colspan="5" class="px-3 py-3 bg-[var(--surface-2)]">
 									<div class="space-y-2 text-xs animate-fade-slide-in">
 										<div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-											<div class="bg-[var(--bg-primary)] p-2 rounded-md">
-												<span class="text-[var(--text-muted)] font-mono text-xs">Job ID</span>
-												<p class="text-[var(--text-body)] font-code text-xs truncate">{jobDetail.id}</p>
+											<div class="bg-[var(--plane)] p-2 rounded-md">
+												<span class="text-[var(--muted)] text-xs">Job ID</span>
+												<p class="text-[var(--ink-2)] font-code text-xs truncate">{jobDetail.id}</p>
 											</div>
-											<div class="bg-[var(--bg-primary)] p-2 rounded-md">
-												<span class="text-[var(--text-muted)] font-mono text-xs">Progress</span>
-												<p class="text-[var(--text-body)] font-mono font-bold">{progressText(jobDetail)}</p>
+											<div class="bg-[var(--plane)] p-2 rounded-md">
+												<span class="text-[var(--muted)] text-xs">Progress</span>
+												<p class="text-[var(--ink-2)] tabular-nums font-bold">{progressText(jobDetail)}</p>
 											</div>
 											{#if jobDetail.started_at}
-												<div class="bg-[var(--bg-primary)] p-2 rounded-md">
-													<span class="text-[var(--text-muted)] font-mono text-xs">Started</span>
-													<p class="text-[var(--text-body)] font-mono text-xs">{formatDateTime(jobDetail.started_at)}</p>
+												<div class="bg-[var(--plane)] p-2 rounded-md">
+													<span class="text-[var(--muted)] text-xs">Started</span>
+													<p class="text-[var(--ink-2)] tabular-nums text-xs">{formatDateTime(jobDetail.started_at)}</p>
 												</div>
 											{/if}
 											{#if jobDetail.finished_at}
-												<div class="bg-[var(--bg-primary)] p-2 rounded-md">
-													<span class="text-[var(--text-muted)] font-mono text-xs">Finished</span>
-													<p class="text-[var(--text-body)] font-mono text-xs">{formatDateTime(jobDetail.finished_at)}</p>
+												<div class="bg-[var(--plane)] p-2 rounded-md">
+													<span class="text-[var(--muted)] text-xs">Finished</span>
+													<p class="text-[var(--ink-2)] tabular-nums text-xs">{formatDateTime(jobDetail.finished_at)}</p>
 												</div>
 											{/if}
 										</div>
@@ -386,46 +388,46 @@
 										{#if jobDetail.result}
 											{@const parsed = (() => { try { return JSON.parse(jobDetail.result); } catch { return null; } })()}
 											<div>
-												<span class="text-[var(--text-muted)] font-mono">Result</span>
+												<span class="text-[var(--muted)]">Result</span>
 												{#if parsed && typeof parsed === 'object' && !parsed.error}
 													<div class="mt-1 grid grid-cols-2 sm:grid-cols-4 gap-2">
 														{#each Object.entries(parsed) as [key, value]}
-															<div class="bg-[var(--bg-primary)] p-2 rounded-md">
-																<span class="text-[var(--text-muted)] font-mono text-xs">{key}</span>
-																<p class="text-[var(--text-body)] font-mono font-bold">{typeof value === 'number' ? value.toLocaleString() : value}</p>
+															<div class="bg-[var(--plane)] p-2 rounded-md">
+																<span class="text-[var(--muted)] text-xs">{key}</span>
+																<p class="text-[var(--ink-2)] tabular-nums font-bold break-words">{typeof value === 'number' ? value.toLocaleString() : value}</p>
 															</div>
 														{/each}
 													</div>
 												{:else}
-													<pre class="mt-1 bg-[var(--bg-primary)] text-[var(--text-secondary)] p-3 rounded-md overflow-x-auto font-code">{jobDetail.result}</pre>
+													<pre class="mt-1 bg-[var(--plane)] text-[var(--ink-2)] p-3 rounded-md overflow-x-auto font-code">{jobDetail.result}</pre>
 												{/if}
 											</div>
 										{:else if !jobDetail.tracks}
-											<p class="text-[var(--text-muted)] italic">No result data — job may have been interrupted by a restart.</p>
+											<p class="text-[var(--muted)] italic">No result data — job may have been interrupted by a restart.</p>
 										{/if}
 										{#if jobDetail.tracks}
 											{@const trackList = (() => { try { return JSON.parse(jobDetail.tracks); } catch { return null; } })()}
 											<div>
-												<span class="text-[var(--text-muted)] font-mono">Tracks</span>
+												<span class="text-[var(--muted)]">Tracks</span>
 												{#if Array.isArray(trackList)}
 													<div class="mt-1 space-y-1 max-h-48 overflow-y-auto">
 														{#each trackList as t}
-															<div class="flex items-center gap-2 bg-[var(--bg-primary)] px-2 py-1.5 rounded-md flex-wrap">
-																<Badge variant={t.status === 'downloaded' ? 'success' : t.status === 'failed' ? 'error' : t.status === 'skipped' ? 'warning' : 'default'}>{jobTypeLabel(t.status)}</Badge>
-																<span class="text-[var(--text-body)] truncate">{t.artist} — {t.track}</span>
+															<div class="flex items-center gap-2 bg-[var(--plane)] px-2 py-1.5 rounded-md flex-wrap">
+																{@render jobStatus(t.status)}
+																<span class="text-[var(--ink-2)] truncate">{t.artist} — {t.track}</span>
 																{#if t.username}
-																	<span class="text-[var(--text-muted)] text-xs">from {t.username}</span>
+																	<span class="text-[var(--muted)] text-xs">from {t.username}</span>
 																{/if}
 																{#if t.error}
-																	<span class="text-red-400 text-xs ml-auto" title={t.error}>{t.error}</span>
+																	<span class="text-[var(--crit-ink)] text-xs ml-auto" title={t.error}>{t.error}</span>
 																{:else if t.reason}
-																	<span class="text-orange-400 text-xs ml-auto">{t.reason}</span>
+																	<span class="text-[var(--warn-ink)] text-xs ml-auto">{t.reason}</span>
 																{/if}
 															</div>
 														{/each}
 													</div>
 												{:else}
-													<pre class="mt-1 bg-[var(--bg-primary)] text-[var(--text-secondary)] p-3 rounded-md overflow-x-auto max-h-48 overflow-y-auto font-code">{jobDetail.tracks}</pre>
+													<pre class="mt-1 bg-[var(--plane)] text-[var(--ink-2)] p-3 rounded-md overflow-x-auto max-h-48 overflow-y-auto font-code">{jobDetail.tracks}</pre>
 												{/if}
 											</div>
 										{/if}
@@ -449,16 +451,16 @@
 					description="Jobs appear here when you scan your library, download tracks or run analysis."
 				>
 					{#snippet icon()}<ScrollText class="w-10 h-10" />{/snippet}
-					{#snippet action()}<a href="/schedule" class="text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline underline-offset-2">Open Schedule</a>{/snippet}
+					{#snippet action()}<a href="/schedule" class="text-sm font-medium text-[var(--ink-2)] hover:text-[var(--ink)] underline underline-offset-2">Open Schedule</a>{/snippet}
 				</EmptyState>
 			{/if}
-		</Card>
+		</Section>
 
 		<Pagination {total} {offset} {limit} onchange={handlePageChange} />
 
 	{:else}
-		<!-- App Logs view -->
-		<Card padding="p-0">
+		<!-- App Logs view: sent up by the phone app to the server, so it sits under the server source. -->
+		<Section source="sys" icon={Smartphone} title="App logs" aside={!appLoading && appTotal ? `${appTotal.toLocaleString()} logs` : ''}>
 			{#if appError && !appLoading}
 				<ErrorState title="Couldn't load the app logs" onretry={loadAppLogs} />
 			{:else if appLoading}
@@ -466,52 +468,52 @@
 			{:else if appLogs.length}
 				{@const appLogColumns = [
 					{ key: 'device', label: 'Device' },
-					{ key: 'version', label: 'Version' },
-					{ key: 'user', label: 'User', headerClass: 'hidden sm:table-cell' },
-					{ key: 'size', label: 'Size', headerClass: 'hidden sm:table-cell' },
+					{ key: 'version', label: 'Version', headerClass: 'hidden md:table-cell' },
+					{ key: 'user', label: 'User', headerClass: 'hidden md:table-cell' },
+					{ key: 'size', label: 'Size', headerClass: 'hidden md:table-cell' },
 					{ key: 'received', label: 'Received', headerClass: 'hidden md:table-cell' },
 					{ key: 'actions', label: '' },
 				]}
 				<DataTable columns={appLogColumns} rows={appLogs} rowKey={(l) => l.id} onrowclick={toggleLogExpand}>
 					{#snippet header()}
-						<th class="px-4 py-3 font-medium text-xs">Device</th>
-						<th class="px-4 py-3 font-medium text-xs">Version</th>
-						<th class="px-4 py-3 font-medium text-xs hidden sm:table-cell">User</th>
-						<th class="px-4 py-3 font-medium text-xs hidden sm:table-cell">Size</th>
-						<th class="px-4 py-3 font-medium text-xs hidden md:table-cell">Received</th>
-						<th class="px-4 py-3 font-medium text-xs w-10"></th>
+						<th class="px-3 py-2.5 font-medium text-xs">Device</th>
+						<th class="px-3 py-2.5 font-medium text-xs hidden md:table-cell">Version</th>
+						<th class="px-3 py-2.5 font-medium text-xs hidden md:table-cell">User</th>
+						<th class="px-3 py-2.5 font-medium text-xs hidden md:table-cell">Size</th>
+						<th class="px-3 py-2.5 font-medium text-xs hidden md:table-cell">Received</th>
+						<th class="px-3 py-2.5 font-medium text-xs w-12"></th>
 					{/snippet}
 					{#snippet row(log)}
-						<td class="px-3 sm:px-4 py-3">
+						<td class="px-3 py-3">
 							<div class="flex items-center gap-2">
 								{#if expandedLog === log.id}
-									<ChevronDown class="w-3.5 h-3.5 text-[var(--text-muted)] flex-shrink-0" />
+									<ChevronDown class="w-3.5 h-3.5 text-[var(--muted)] flex-shrink-0" />
 								{:else}
-									<ChevronRight class="w-3.5 h-3.5 text-[var(--text-muted)] flex-shrink-0" />
+									<ChevronRight class="w-3.5 h-3.5 text-[var(--muted)] flex-shrink-0" />
 								{/if}
 								<div class="min-w-0">
-									<p class="font-medium text-[var(--text-body)] truncate">{log.device}</p>
-									<p class="text-xs text-[var(--text-disabled)] sm:hidden">
-										v{log.app_version}{log.created_at ? `, received ${formatDateTime(log.created_at)}` : ''}
+									<p class="font-semibold text-[var(--ink)] truncate">{log.device}</p>
+									<p class="text-xs text-[var(--muted)] tabular-nums md:hidden">
+										v{log.app_version}{log.username ? `, ${log.username}` : ''}{log.created_at ? `, received ${formatDateTime(log.created_at)}` : ''}
 									</p>
 								</div>
 							</div>
 						</td>
-						<td class="px-4 py-3">
-							<Badge variant="default">{log.app_version}</Badge>
+						<td class="px-3 py-3 text-[var(--ink-2)] text-xs tabular-nums hidden md:table-cell">
+							{log.app_version}
 						</td>
-						<td class="px-4 py-3 text-[var(--text-secondary)] text-xs hidden sm:table-cell">
+						<td class="px-3 py-3 text-[var(--ink-2)] text-xs hidden md:table-cell">
 							{log.username || '-'}
 						</td>
-						<td class="px-4 py-3 text-[var(--text-muted)] font-mono text-xs hidden sm:table-cell">
+						<td class="px-3 py-3 text-[var(--muted)] tabular-nums text-xs whitespace-nowrap hidden md:table-cell">
 							{formatSize(log.log_size)}
 						</td>
-						<td class="px-4 py-3 text-[var(--text-muted)] text-xs font-mono hidden md:table-cell">
+						<td class="px-3 py-3 text-[var(--muted)] text-xs tabular-nums whitespace-nowrap hidden md:table-cell">
 							{log.created_at ? formatDateTime(log.created_at) : '-'}
 						</td>
-						<td class="px-4 py-3">
+						<td class="px-1 py-1">
 							<button onclick={(e) => { e.stopPropagation(); deleteLog(log.id); }}
-								class="text-[var(--text-muted)] hover:text-red-400 transition-colors" title="Delete log" aria-label="Delete log">
+								class="w-11 h-11 grid place-items-center rounded-full text-[var(--muted)] hover:text-[var(--crit-ink)] transition-colors" title="Delete log" aria-label="Delete log">
 								<Trash2 class="w-3.5 h-3.5" />
 							</button>
 						</td>
@@ -519,31 +521,31 @@
 					{#snippet expandRow(log)}
 						{#if expandedLog === log.id && logDetail}
 							<tr>
-								<td colspan="6" class="px-4 py-3 bg-[var(--surface-container)]">
+								<td colspan="6" class="px-3 py-3 bg-[var(--surface-2)]">
 									<div class="space-y-2 text-xs animate-fade-slide-in">
 										<div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-											<div class="bg-[var(--bg-primary)] p-2 rounded-md">
-												<span class="text-[var(--text-muted)] font-mono text-xs">Device</span>
-												<p class="text-[var(--text-body)] text-xs">{logDetail.device}</p>
+											<div class="bg-[var(--plane)] p-2 rounded-md">
+												<span class="text-[var(--muted)] text-xs">Device</span>
+												<p class="text-[var(--ink-2)] text-xs">{logDetail.device}</p>
 											</div>
-											<div class="bg-[var(--bg-primary)] p-2 rounded-md">
-												<span class="text-[var(--text-muted)] font-mono text-xs">App version</span>
-												<p class="text-[var(--text-body)] font-mono font-bold">{logDetail.app_version}</p>
+											<div class="bg-[var(--plane)] p-2 rounded-md">
+												<span class="text-[var(--muted)] text-xs">App version</span>
+												<p class="text-[var(--ink-2)] tabular-nums font-bold">{logDetail.app_version}</p>
 											</div>
-											<div class="bg-[var(--bg-primary)] p-2 rounded-md">
-												<span class="text-[var(--text-muted)] font-mono text-xs">Timestamp</span>
-												<p class="text-[var(--text-body)] font-mono text-xs">{formatDateTime(logDetail.timestamp)}</p>
+											<div class="bg-[var(--plane)] p-2 rounded-md">
+												<span class="text-[var(--muted)] text-xs">Timestamp</span>
+												<p class="text-[var(--ink-2)] tabular-nums text-xs">{formatDateTime(logDetail.timestamp)}</p>
 											</div>
 											{#if logDetail.username}
-												<div class="bg-[var(--bg-primary)] p-2 rounded-md">
-													<span class="text-[var(--text-muted)] font-mono text-xs">User</span>
-													<p class="text-[var(--text-body)] font-mono">{logDetail.username}</p>
+												<div class="bg-[var(--plane)] p-2 rounded-md">
+													<span class="text-[var(--muted)] text-xs">User</span>
+													<p class="text-[var(--ink-2)]">{logDetail.username}</p>
 												</div>
 											{/if}
 										</div>
 										<div>
-											<span class="text-[var(--text-muted)] font-mono">Log output</span>
-											<pre class="mt-1 bg-[var(--bg-primary)] text-[var(--text-secondary)] p-3 rounded-md overflow-x-auto max-h-96 overflow-y-auto font-code text-xs whitespace-pre-wrap break-all">{logDetail.logs}</pre>
+											<span class="text-[var(--muted)]">Log output</span>
+											<pre class="mt-1 bg-[var(--plane)] text-[var(--ink-2)] p-3 rounded-md overflow-x-auto max-h-96 overflow-y-auto font-code text-xs whitespace-pre-wrap break-all">{logDetail.logs}</pre>
 										</div>
 									</div>
 								</td>
@@ -559,8 +561,9 @@
 					{#snippet icon()}<Smartphone class="w-10 h-10" />{/snippet}
 				</EmptyState>
 			{/if}
-		</Card>
+		</Section>
 
 		<Pagination total={appTotal} offset={appOffset} limit={appLimit} onchange={handleAppPageChange} />
 	{/if}
 </div>
+

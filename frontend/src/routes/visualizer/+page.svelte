@@ -1,8 +1,8 @@
 <script>
 	import { onMount, onDestroy } from 'svelte';
-	import { Tv, Check, AlertTriangle, Loader2 } from 'lucide-svelte';
+	import { Tv, Check, AlertTriangle, Loader2, ChevronDown, SlidersHorizontal, Orbit, Sparkles, Mic2 } from 'lucide-svelte';
 	import PageHeader from '../../components/ui/PageHeader.svelte';
-	import Card from '../../components/ui/Card.svelte';
+	import Section from '../../components/ui/Section.svelte';
 	import Toggle from '../../components/ui/Toggle.svelte';
 	import FilterPills from '../../components/ui/FilterPills.svelte';
 	import Button from '../../components/ui/Button.svelte';
@@ -184,152 +184,204 @@
 		{ key: 'moments_glimpses', label: 'Moments: world glimpses' },
 		{ key: 'lyrics_clean', label: 'Lyrics: clean (no explicit words)' },
 	];
+
+	// The settings split into four sections by what they control (prefix of the key). Inside a
+	// section the "Journey: " / "Journey " prefix is dropped from the label, since the title says it.
+	function groupOf(key) {
+		const p = key.split('_')[0];
+		return p === 'journey' ? 'Journey' : p === 'moments' ? 'Moments' : p === 'lyrics' ? 'Lyrics' : 'General';
+	}
+	function shortLabel(label, group) {
+		if (group === 'General' || label === group || label.startsWith(`${group} only`)) return label;
+		const rest = label.replace(new RegExp(`^${group}:?\\s+`), '');
+		return rest.charAt(0).toUpperCase() + rest.slice(1);
+	}
+	const SETTING_GROUPS = [
+		{ title: 'General', icon: SlidersHorizontal },
+		{ title: 'Journey', icon: Orbit },
+		{ title: 'Moments', icon: Sparkles },
+		{ title: 'Lyrics', icon: Mic2 },
+	].map((g) => ({
+		...g,
+		switches: SWITCHES.filter((s) => groupOf(s.key) === g.title).map((s) => ({ ...s, label: shortLabel(s.label, g.title) })),
+		selects: SETTINGS.filter((s) => groupOf(s.key) === g.title).map((s) => ({ ...s, label: shortLabel(s.label, g.title) })),
+	}));
 </script>
 
-
+<div class="page-w vis">
 <PageHeader
 	title="TV Visualizer"
 	subtitle={shaders ? `${onCount} of ${effects.length} effects on; the settings apply to every TV` : 'Google TV app'}
-	icon={Tv}
-	color={COLOR}
 />
 
 {#if loadError}
-	<Card class="mb-4"><p class="text-sm text-[var(--color-error)] flex items-center gap-2"><AlertTriangle class="w-4 h-4" />{loadError}</p></Card>
+	<p class="mb-4 text-sm text-[var(--crit-ink)] flex items-center gap-2"><AlertTriangle class="w-4 h-4" />{loadError}</p>
 {/if}
 
 {#if !cfg || !shaders}
 	{#if !loadError}<Skeleton variant="card" count={2} />{/if}
 {:else}
-	<Card class="mb-6">
-		<div class="flex items-center justify-between mb-3 gap-3">
-			<h2 class="text-sm font-semibold text-[var(--text-primary)]">Settings</h2>
-			<p class="text-xs text-[var(--text-muted)] flex items-center gap-1.5 whitespace-nowrap">
-				{#if saving}<Loader2 class="w-3 h-3 animate-spin" />Saving…
-				{:else if savedAt}<Check class="w-3 h-3 text-[var(--color-success)]" />Saved. Open TVs apply it within a second
-				{:else if cfg.updated_at}Last changed {fmtAgo(cfg.updated_at)} from {cfg.updated_by === 'web' ? 'the web' : cfg.updated_by}
-				{:else}Using the app's defaults{/if}
-			</p>
-		</div>
-		<div class="flex flex-wrap gap-x-6 gap-y-2 mb-4">
-			{#each SWITCHES as s}
-				<Toggle label={s.label} checked={cfg.config[s.key]} color={COLOR}
-					onchange={(v) => save({ [s.key]: v })} />
-			{/each}
-		</div>
-		<div class="grid grid-cols-2 md:grid-cols-3 gap-3">
-			{#each SETTINGS as s}
-				<label class="text-xs text-[var(--text-muted)]">
-					{s.label}
-					<select class="{inputClass} mt-1" value={cfg.config[s.key]}
-						onchange={(e) => {
-							const raw = e.currentTarget.value;
-							save({ [s.key]: typeof cfg.defaults[s.key] === 'number' ? Number(raw) : raw });
-						}}>
-						{#each cfg.options[s.key] as [value, label]}
-							<option {value}>{label}{value === cfg.defaults[s.key] ? ' (default)' : ''}</option>
-						{/each}
-					</select>
-				</label>
-			{/each}
-		</div>
-	</Card>
+	<p class="text-xs text-[var(--muted)] flex items-center gap-1.5 mb-3">
+		{#if saving}<Loader2 class="w-3 h-3 animate-spin" />Saving…
+		{:else if savedAt}<Check class="w-3 h-3 text-[var(--good)]" />Saved. Open TVs apply it within a second
+		{:else if cfg.updated_at}Last changed {fmtAgo(cfg.updated_at)} from {cfg.updated_by === 'web' ? 'the web' : cfg.updated_by}
+		{:else}Using the app's defaults{/if}
+	</p>
 
-	<div class="flex flex-wrap items-center justify-between gap-3 mb-4">
-		<FilterPills value={filter} onchange={(v) => (filter = v)} options={[
-			{ value: 'all', label: 'All', count: effects.length, color: 'visualizer' },
-			{ value: 'on', label: 'On', count: onCount, color: 'visualizer' },
-			{ value: 'off', label: 'Off', count: effects.length - onCount, color: 'visualizer' },
-		]} />
-		<div class="flex flex-wrap items-center gap-2">
-			<input id="effect-search" type="search" class="{inputClass} !w-48" placeholder="Search effects"
-				aria-label="Search effects" bind:value={query} />
-			<select class="{inputClass} !w-auto" bind:value={sort}>
-				<option value="group">By group</option>
-				<option value="name">By name</option>
-				<option value="shown">Most shown</option>
-				<option value="fps">Slowest first</option>
-			</select>
-			<select class="{inputClass} !w-auto" bind:value={days} onchange={loadStats}>
-				<option value={7}>Last 7 days</option>
-				<option value={30}>Last 30 days</option>
-				<option value={0}>All time</option>
-			</select>
+	<!-- Settings in four sections, each folded behind a summary that names what is inside;
+	     General starts open. -->
+	<div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4 items-start">
+		<!-- Two independent columns: General on its own, the other three stacked beside it. -->
+		{#each [SETTING_GROUPS.slice(0, 1), SETTING_GROUPS.slice(1)] as col, ci (ci)}
+		<div class="flex flex-col gap-4 min-w-0">
+		{#each col as g (g.title)}
+			<Section source="an" icon={g.icon} title={g.title}>
+				<details class="vis-group" open={g.title === 'General'}>
+					<summary class="zrow cursor-pointer select-none">
+						<span class="vis-closed flex-1 min-w-0 text-[13px] text-[var(--muted)] truncate">{[...g.switches, ...g.selects].map((s) => s.label).join(', ')}</span>
+						<span class="vis-open flex-1 text-[13px] text-[var(--muted)]">Hide {(g.switches.length + g.selects.length)} settings</span>
+						<ChevronDown class="vis-chev w-4 h-4 text-[var(--muted)] flex-shrink-0" />
+					</summary>
+					<div class="pt-2">
+						<div class="flex flex-wrap gap-x-6 gap-y-2 mb-4">
+							{#each g.switches as s}
+								<Toggle label={s.label} checked={cfg.config[s.key]} color={COLOR}
+									onchange={(v) => save({ [s.key]: v })} />
+							{/each}
+						</div>
+						<div class="grid grid-cols-2 gap-3">
+							{#each g.selects as s}
+								<label class="text-xs text-[var(--muted)]">
+									{s.label}
+									<select class="{inputClass} mt-1" value={cfg.config[s.key]}
+										onchange={(e) => {
+											const raw = e.currentTarget.value;
+											save({ [s.key]: typeof cfg.defaults[s.key] === 'number' ? Number(raw) : raw });
+										}}>
+										{#each cfg.options[s.key] as [value, label]}
+											<option {value}>{label}{value === cfg.defaults[s.key] ? ' (default)' : ''}</option>
+										{/each}
+									</select>
+								</label>
+							{/each}
+						</div>
+					</div>
+				</details>
+			</Section>
+		{/each}
 		</div>
+		{/each}
 	</div>
 
-	{#if engineError}
-		<p class="text-xs text-[var(--color-warning)] mb-3">Previews unavailable: {engineError}</p>
-	{/if}
-	{#if stats && !stats.devices.length}
-		<p class="text-xs text-[var(--text-muted)] mb-3">No stats yet: TVs report them once they run app 1.48 or later.</p>
-	{:else if stats}
-		<p class="text-xs text-[var(--text-muted)] mb-3">
-			{fmtDuration(stats.total_seconds)} on screen from {stats.devices.map((d) => d.name || 'a TV').join(', ')}.
-			Frame rates are measured on the TV; red is below {LOW_FPS} fps.
-		</p>
-	{/if}
-
-	{#if query.trim() && !visible.length}
-		<p class="text-sm text-[var(--text-muted)] mt-4">No effects match “{query.trim()}”.</p>
-	{/if}
-	{#each sections as section (section.title)}
-		{#if section.title}
-			<div class="flex items-center justify-between mt-6 mb-2.5">
-				<div class="flex items-center gap-2">
-					<h2 class="text-sm font-semibold text-[var(--text-primary)]">{section.title}</h2>
-					<span class="text-xs font-mono px-1.5 py-0.5 rounded-full bg-[var(--surface-container-high)] text-[var(--text-muted)]">{section.items.length}</span>
-				</div>
-				<div class="flex gap-1.5">
-					<button onclick={() => setGroup(section.items, true)}
-						class="px-2.5 py-1 rounded-md text-xs font-medium bg-[var(--surface-container-high)] text-[var(--text-secondary)] hover:text-white hover:bg-[var(--surface-container-highest)] transition-colors">
-						All on
-					</button>
-					<button onclick={() => setGroup(section.items, false)}
-						class="px-2.5 py-1 rounded-md text-xs font-medium bg-[var(--surface-container)] text-[var(--text-muted)] hover:text-white hover:bg-[var(--surface-container-high)] transition-colors">
-						All off
-					</button>
-				</div>
+	<Section source="an" icon={Tv} title="Effects" aside="{onCount} of {effects.length} on">
+		<div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+			<FilterPills value={filter} onchange={(v) => (filter = v)} options={[
+				{ value: 'all', label: 'All', count: effects.length, color: 'visualizer' },
+				{ value: 'on', label: 'On', count: onCount, color: 'visualizer' },
+				{ value: 'off', label: 'Off', count: effects.length - onCount, color: 'visualizer' },
+			]} />
+			<div class="flex flex-wrap items-center gap-2">
+				<input id="effect-search" type="search" class="{inputClass} !w-48" placeholder="Search effects"
+					aria-label="Search effects" bind:value={query} />
+				<select class="{inputClass} !w-auto" bind:value={sort} aria-label="Sort effects">
+					<option value="group">By group</option>
+					<option value="name">By name</option>
+					<option value="shown">Most shown</option>
+					<option value="fps">Slowest first</option>
+				</select>
+				<select class="{inputClass} !w-auto" bind:value={days} onchange={loadStats} aria-label="Stats period">
+					<option value={7}>Last 7 days</option>
+					<option value={30}>Last 30 days</option>
+					<option value={0}>All time</option>
+				</select>
 			</div>
+		</div>
+
+		{#if engineError}
+			<p class="text-xs text-[var(--warn-ink)] mb-3">Previews unavailable: {engineError}</p>
 		{/if}
-		<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6 gap-3">
-			{#each section.items as e (e.id)}
-				{@const st = stats?.effects[e.id]}
-				{@const isOn = !off.has(e.id)}
-				<div class="bg-[var(--surface-container)] rounded-xl overflow-hidden ghost-border transition-colors {isOn ? 'hover:bg-[var(--surface-container-high)]' : 'opacity-45'}">
-					<button class="block w-full aspect-video bg-black relative group" onclick={() => (enlarged = e)} title="Show larger" aria-label="Show {e.label} larger">
-						<canvas width="320" height="180" class="w-full h-full block" use:preview={e.id}></canvas>
-						{#if st?.fps != null}
-							<span class="absolute top-1.5 right-1.5 text-[11px] font-mono font-semibold px-1.5 py-0.5 rounded bg-black/70 backdrop-blur-sm {st.fps < LOW_FPS ? 'text-red-400' : 'text-emerald-400'}">
-								{st.fps} fps
-							</span>
-						{/if}
-					</button>
-					<div class="p-2.5">
-						<div class="flex items-center justify-between gap-2">
-							<span class="text-sm font-medium text-[var(--text-primary)] truncate">{e.label}</span>
-							<Toggle size="sm" checked={isOn} color={COLOR} ariaLabel={`Show ${e.label}`} onchange={(v) => setEffect(e.id, v)} />
-						</div>
-						<p class="text-[11px] text-[var(--text-muted)] mt-0.5 truncate font-mono">
-							{#if st}
-								{fmtDuration(st.seconds)}, shown {st.shows}×{#if st.kicks_per_min != null}, {Math.round(st.kicks_per_min)} bpm{/if}
-							{:else}
-								<span class="font-sans">Not shown yet</span>
-							{/if}
-						</p>
+		{#if stats && !stats.devices.length}
+			<p class="text-xs text-[var(--muted)] mb-3">No stats yet: TVs report them once they run app 1.48 or later.</p>
+		{:else if stats}
+			<p class="text-xs text-[var(--muted)] mb-3">
+				{fmtDuration(stats.total_seconds)} on screen from {stats.devices.map((d) => d.name || 'a TV').join(', ')}.
+				Frame rates are measured on the TV; red is below {LOW_FPS} fps.
+			</p>
+		{/if}
+
+		{#if query.trim() && !visible.length}
+			<p class="text-sm text-[var(--muted)] mt-4">No effects match “{query.trim()}”.</p>
+		{/if}
+		{#each sections as section (section.title)}
+			{#if section.title}
+				<div class="flex items-center justify-between mt-5 mb-2.5 gap-2">
+					<div class="flex items-baseline gap-2 min-w-0">
+						<h3 class="text-[15px] font-semibold text-[var(--ink)] truncate">{section.title}</h3>
+						<span class="text-xs tabular-nums text-[var(--muted)]">{section.items.length}</span>
+					</div>
+					<div class="flex gap-1.5 flex-shrink-0">
+						<button onclick={() => setGroup(section.items, true)}
+							class="px-2.5 min-h-[44px] md:min-h-[28px] rounded-md text-xs font-medium bg-[var(--surface-2)] text-[var(--ink-2)] hover:text-[var(--ink)] transition-colors">
+							All on
+						</button>
+						<button onclick={() => setGroup(section.items, false)}
+							class="px-2.5 min-h-[44px] md:min-h-[28px] rounded-md text-xs font-medium text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-2)] transition-colors">
+							All off
+						</button>
 					</div>
 				</div>
-			{/each}
-		</div>
-	{/each}
+			{/if}
+			<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6 gap-3">
+				{#each section.items as e (e.id)}
+					{@const st = stats?.effects[e.id]}
+					{@const isOn = !off.has(e.id)}
+					<!-- An effect that is off greys its text and desaturates its preview (rule 11: no opacity). -->
+					<div class="bg-[var(--surface-2)] rounded-xl overflow-hidden border border-[var(--grid)] transition-colors {isOn ? 'hover:border-[var(--muted)]' : 'is-off'}">
+						<button class="block w-full aspect-video bg-black relative group" onclick={() => (enlarged = e)} title="Show larger" aria-label="Show {e.label} larger">
+							<canvas width="320" height="180" class="vis-thumb w-full h-full block" use:preview={e.id}></canvas>
+							{#if st?.fps != null}
+								<span class="absolute top-1.5 right-1.5 text-[11px] tabular-nums font-semibold px-1.5 py-0.5 rounded bg-black/70 {st.fps < LOW_FPS ? 'text-[var(--crit-ink)]' : 'text-[var(--good)]'}">
+									{st.fps} fps
+								</span>
+							{/if}
+						</button>
+						<div class="p-2.5">
+							<div class="flex items-center justify-between gap-2">
+								<span class="text-sm font-medium truncate {isOn ? 'text-[var(--ink)]' : 'text-[var(--muted)]'}">{e.label}</span>
+								<Toggle size="sm" checked={isOn} color={COLOR} ariaLabel={`Show ${e.label}`} onchange={(v) => setEffect(e.id, v)} />
+							</div>
+							<p class="text-[11px] text-[var(--muted)] mt-0.5 truncate tabular-nums">
+								{#if st}
+									{fmtDuration(st.seconds)}, shown {st.shows}×{#if st.kicks_per_min != null}, {Math.round(st.kicks_per_min)} bpm{/if}
+								{:else}
+									Not shown yet
+								{/if}
+							</p>
+						</div>
+					</div>
+				{/each}
+			</div>
+		{/each}
+	</Section>
 {/if}
+</div>
 
 {#if enlarged}
 	<Modal title={enlarged.label} maxWidth="max-w-5xl" onclose={() => (enlarged = null)}>
 		<canvas width="960" height="540" class="w-full aspect-video block bg-black rounded" use:preview={enlarged.id}></canvas>
-		<p class="text-xs text-[var(--text-muted)] mt-2">
+		<p class="text-xs text-[var(--muted)] mt-2">
 			{enlarged.group}{enlarged.floats ? ', floats around the screen' : ''}{enlarged.framesCover ? ', frames the album cover' : ''}{enlarged.feedback ? ', draws on its previous frame' : ''}.
 			Simulated 120 bpm beat and a stand-in cover; on the TV it follows the music and the album art.
 		</p>
 	</Modal>
 {/if}
+
+<style>
+	.vis .is-off .vis-thumb { filter: grayscale(1) brightness(0.6); }
+	.vis-group > summary { list-style: none; }
+	.vis-group > summary::-webkit-details-marker { display: none; }
+	.vis-group[open] > summary :global(.vis-chev) { transform: rotate(180deg); }
+	.vis-group > summary > .vis-open { display: none; }
+	.vis-group[open] > summary > .vis-open { display: block; }
+	.vis-group[open] > summary > .vis-closed { display: none; }
+</style>
