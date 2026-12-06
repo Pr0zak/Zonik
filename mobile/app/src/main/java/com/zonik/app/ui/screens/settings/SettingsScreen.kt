@@ -95,7 +95,7 @@ fun SettingsScreen(
             SettingsGroup("Playback") {
                 PlaybackSection(viewModel, uiState)
             }
-            SettingsGroup("Shuffle Mix") {
+            SettingsGroup("Shuffle mix") {
                 ShuffleSection(viewModel)
             }
             SettingsGroup("Equalizer") {

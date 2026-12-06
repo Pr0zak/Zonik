@@ -92,7 +92,7 @@ private fun EnterUrl(state: PairingState.EnterUrl, viewModel: PairingViewModel) 
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            text = "Phone: Settings, Wear OS, Send",
+            text = "Open Zonik on the phone → Settings → Wear OS → Send",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
