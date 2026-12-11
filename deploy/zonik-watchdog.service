@@ -1,0 +1,7 @@
+[Unit]
+Description=Zonik watchdog (restart when the database stops answering)
+After=zonik-web.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/zonik/deploy/zonik-watchdog.sh

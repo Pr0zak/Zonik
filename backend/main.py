@@ -14,7 +14,7 @@ from sqlalchemy import inspect as sa_inspect, select
 from backend.api.config_api import _get_version
 from backend.auth.resolve import SubsonicAuthRequired, api_gate
 from backend.config import get_settings
-from backend.database import async_session, engine, init_db
+from backend.database import _is_postgres, async_session, engine, init_db
 from backend.models.user import User
 from backend.models.job import Job
 from backend.api import tracks, library, favorites, playlists, jobs, download, discovery, analysis, schedule, websocket, config_api, users, map as map_api, recommendations, upgrades, ai_search, playlist_import, app_logs, pair, live, assistant, ai_usage, attention, catalog as catalog_api, tv_visualizer, tidy as tidy_api, download_attempts, download_batches, auth as auth_api, lyrics as lyrics_api
@@ -81,6 +81,23 @@ async def _collect_soulseek_stats_loop():
             await asyncio.sleep(STATS_INTERVAL)
         except asyncio.CancelledError:
             return
+
+
+async def _db_watch_loop():
+    """Every 5 minutes, log connections open longer than db_watch.LONG_OPEN_S and any
+    descriptor of a deleted WAL file (see backend/services/db_watch.py)."""
+    from backend.services import db_watch
+    while True:
+        await asyncio.sleep(300)
+        try:
+            db_watch.report_long_open()
+            deleted = db_watch.deleted_wal_fds()
+            if deleted:
+                logging.getLogger(__name__).error(
+                    f"[db] this process holds {deleted} descriptor(s) of a deleted WAL file; "
+                    "database queries fail until the service restarts")
+        except Exception as e:
+            logging.getLogger(__name__).debug(f"[db] watch failed: {e!r}")
 
 
 async def _warm_new_releases_loop():
@@ -254,6 +271,8 @@ async def lifespan(app: FastAPI):
     keepalive_task = asyncio.create_task(_native_keepalive_loop())
     # Pre-warm Discover -> New Releases so no request pays the cold Deezer walk.
     warm_task = asyncio.create_task(_warm_new_releases_loop())
+    # Log database connections that stay open, with the code that opened them.
+    db_watch_task = asyncio.create_task(_db_watch_loop())
     # LAN discovery (mDNS + UDP probe) — zonik-web only; failures just log a warning.
     from backend.services.discovery import start_discovery, stop_discovery
     discovery_svc = await start_discovery()
@@ -265,7 +284,8 @@ async def lifespan(app: FastAPI):
     stats_task.cancel()
     keepalive_task.cancel()
     warm_task.cancel()
-    for _t in (stats_task, keepalive_task, warm_task):
+    db_watch_task.cancel()
+    for _t in (stats_task, keepalive_task, warm_task, db_watch_task):
         try:
             await _t
         except asyncio.CancelledError:
@@ -402,6 +422,19 @@ async def app_download():
 
 
 # Serve frontend build in production
+@app.get("/api/health", dependencies=[Depends(api_gate)])  # public in auth/policy.py
+async def health():
+    """Public. 200 when the database answers a query on a fresh connection and this process
+    holds no deleted WAL file; 503 otherwise. Used by deploy/zonik-watchdog.sh."""
+    from fastapi.responses import JSONResponse
+
+    from backend.services import db_watch
+    if _is_postgres():
+        return {"ok": True}
+    result = await db_watch.check()
+    return JSONResponse(result, status_code=200 if result["ok"] else 503)
+
+
 frontend_build = Path(__file__).parent.parent / "frontend" / "build"
 if frontend_build.exists():
     from fastapi.responses import FileResponse

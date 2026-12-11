@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+import multiprocessing
 import os
 import subprocess
 from concurrent.futures import ProcessPoolExecutor
@@ -52,7 +53,11 @@ def _nice():
 def _get_pool() -> ProcessPoolExecutor:
     global _pool
     if _pool is None:
-        _pool = ProcessPoolExecutor(max_workers=1, initializer=_nice)
+        # "spawn", not fork: a forked child would inherit the web process's open SQLite
+        # descriptors (see backend/services/db_watch.py).
+        _pool = ProcessPoolExecutor(
+            max_workers=1, initializer=_nice, mp_context=multiprocessing.get_context("spawn"),
+        )
     return _pool
 
 

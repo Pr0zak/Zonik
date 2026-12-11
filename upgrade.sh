@@ -53,6 +53,18 @@ asyncio.run(init_db())
 print('  Database up to date.')
 "
 
+# Watchdog: restarts the services when the database stops answering (deploy/zonik-watchdog.sh).
+for unit in zonik-watchdog.service zonik-watchdog.timer; do
+    if ! cmp -s "$ZONIK_DIR/deploy/$unit" "/etc/systemd/system/$unit"; then
+        cp "$ZONIK_DIR/deploy/$unit" "/etc/systemd/system/$unit"
+        WATCHDOG_CHANGED=1
+    fi
+done
+if [ "${WATCHDOG_CHANGED:-0}" = "1" ]; then
+    systemctl daemon-reload
+fi
+systemctl enable --now zonik-watchdog.timer >/dev/null 2>&1 || echo "  (could not enable zonik-watchdog.timer)"
+
 if [ "${SKIP_RESTART:-0}" = "1" ]; then
     echo "Skipping service restart (managed by web UI)."
 else

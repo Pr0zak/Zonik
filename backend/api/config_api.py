@@ -805,10 +805,17 @@ async def health_check():
     return {"status": overall, "services": checks}
 
 
+def _sqlite_copy(src: Path, dst: Path) -> None:
+    import sqlite3
+    with sqlite3.connect(src) as s_conn, sqlite3.connect(dst) as d_conn:
+        s_conn.backup(d_conn)
+    s_conn.close()
+    d_conn.close()
+
+
 @router.post("/backup")
 async def create_backup():
     """Create a backup of the SQLite database."""
-    import shutil
     settings = get_settings()
     db_path = Path(settings.database.path)
     if not db_path.exists():
@@ -820,7 +827,10 @@ async def create_backup():
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     backup_path = backup_dir / f"zonik_{timestamp}.db"
 
-    shutil.copy2(str(db_path), str(backup_path))
+    # SQLite's online backup, not a file copy: opening and closing zonik.db as a plain file
+    # drops this process's SQLite locks (see backend/services/db_watch.py), and a copy taken
+    # mid-write can miss what is still in the WAL.
+    await asyncio.to_thread(_sqlite_copy, db_path, backup_path)
 
     # Keep only last 10 backups
     backups = sorted(backup_dir.glob("zonik_*.db"), key=lambda p: p.stat().st_mtime, reverse=True)
@@ -854,7 +864,6 @@ async def list_backups():
 @router.post("/restore/{filename}")
 async def restore_backup(filename: str):
     """Restore database from a backup. Requires service restart."""
-    import shutil
     settings = get_settings()
     db_path = Path(settings.database.path)
     backup_dir = db_path.parent / "backups"
@@ -869,9 +878,10 @@ async def restore_backup(filename: str):
 
     # Create a pre-restore backup first
     pre_restore = backup_dir / f"zonik_pre_restore.db"
-    shutil.copy2(str(db_path), str(pre_restore))
+    await asyncio.to_thread(_sqlite_copy, db_path, pre_restore)
 
-    # Restore
-    shutil.copy2(str(backup_path), str(db_path))
+    # Restore through SQLite (backup API into the live database) instead of copying the file
+    # over it, which corrupts a database that open connections are using.
+    await asyncio.to_thread(_sqlite_copy, backup_path, db_path)
 
     return {"ok": True, "message": "Database restored. Restart services to apply."}

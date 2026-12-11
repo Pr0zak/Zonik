@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import multiprocessing
 import os
 import signal
 from concurrent.futures import ProcessPoolExecutor
@@ -30,11 +31,20 @@ def _lower_priority():
     os.nice(15)
 
 
+def _noop():
+    return None
+
+
 def get_analysis_pool() -> ProcessPoolExecutor:
     global _analysis_pool
     if _analysis_pool is None:
         workers = max(1, (os.cpu_count() or 2) - 1)
-        _analysis_pool = ProcessPoolExecutor(max_workers=workers, initializer=_lower_priority)
+        # "spawn", not the default fork: a forked child inherits this process's open SQLite
+        # descriptors, which SQLite does not support (see backend/services/db_watch.py).
+        _analysis_pool = ProcessPoolExecutor(
+            max_workers=workers, initializer=_lower_priority,
+            mp_context=multiprocessing.get_context("spawn"),
+        )
         log.info(f"Analysis pool: {workers} worker(s), nice 15")
     return _analysis_pool
 
@@ -226,7 +236,7 @@ async def analyze_track_async(file_path: str) -> dict | None:
         log.warning(f"Analysis async error for {file_path}: {e}")
         # Check if pool is still usable
         try:
-            get_analysis_pool().submit(lambda: None)
+            get_analysis_pool().submit(_noop)
         except BrokenProcessPool:
             _reset_analysis_pool()
         return None

@@ -53,6 +53,10 @@ def get_engine():
         cursor.execute("PRAGMA mmap_size=268435456")
         cursor.close()
 
+    # Track open connections so one that is never closed is logged with where it was opened.
+    from backend.services import db_watch
+    db_watch.install(eng)
+
     return eng
 
 
