@@ -441,13 +441,15 @@ async def scan_library(db: AsyncSession, progress_callback=None) -> dict:
         # Accumulate FTS updates for batching
         fts_batch.append((track_id, parsed["title"], parsed["artist_name"], parsed["album_title"]))
 
-        # Flush DB + FTS batch every 50 tracks
+        # Commit DB + FTS batch every 50 tracks. A commit, not a flush: SQLite has one write
+        # lock, and a scan that only commits at the end holds it for its whole 15-25 minutes,
+        # so every other write (plays, logins, downloads) waits 30 s and fails meanwhile.
         if stats["scanned"] % 50 == 0:
             from backend.database import update_fts_index
             for fts_tid, fts_title, fts_artist, fts_album in fts_batch:
                 await update_fts_index(db, fts_tid, fts_title, fts_artist, fts_album)
             fts_batch.clear()
-            await db.flush()
+            await db.commit()
             if progress_callback:
                 await progress_callback(stats, total_files)
 

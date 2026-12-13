@@ -9,6 +9,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.auth.tokens import hash_token, new_token
+from backend.auth.touch import touch_later
 from backend.config import get_settings
 from backend.models.auth import AuthSession
 from backend.models.user import User
@@ -74,9 +75,7 @@ async def lookup_session(db: AsyncSession, token: str) -> AuthSession | None:
         await db.commit()
         return None
     if row.last_seen_at is None or now - row.last_seen_at > TOUCH_INTERVAL:
-        row.last_seen_at = now
-        row.expires_at = now + session_lifetime()
-        await db.commit()
+        touch_later(AuthSession, row.id, {"last_seen_at": now, "expires_at": now + session_lifetime()})
     return row
 
 

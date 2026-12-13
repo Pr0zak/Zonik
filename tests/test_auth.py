@@ -418,6 +418,8 @@ async def test_device_token_bearer_and_apikey(env, monkeypatch):
     assert user.username == "admin"
     user = await authenticate_subsonic(_bare_request({"apiKey": API_KEY}))  # legacy key still works
     assert user.username == "admin"
+    from backend.auth import touch
+    await touch.drain()
     async with async_session() as db:
         row = (await db.execute(select(DeviceToken))).scalar_one()
         assert row.token_hash != token and row.last_seen_at is not None
