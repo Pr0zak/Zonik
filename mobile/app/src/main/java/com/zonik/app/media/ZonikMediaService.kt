@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import com.zonik.app.ui.util.isTvDevice
 import okhttp3.OkHttpClient
 import javax.inject.Inject
 
@@ -493,6 +494,38 @@ class ZonikMediaService : MediaLibraryService() {
                 putInt("audio_session_id", player.audioSessionId)
             })
             .build()
+
+        loadSavedQueue()
+    }
+
+    /**
+     * Put the last saved queue into the player, paused, as soon as the service starts.
+     *
+     * Android Auto asks for playback resumption only when it sends play to an empty player,
+     * and it does not always do that: the phone log from 2026-12-14 shows the car reconnecting
+     * at 18:02, two minutes after a Shuffle mix was saved, with no resumption request, so the
+     * car showed nothing and the mix had to be started again. With the queue already loaded,
+     * the car shows the last track and its play button continues from where it stopped.
+     * Skipped on TV, where the phone-side restore is skipped too (the user just shuffles).
+     */
+    private fun loadSavedQueue() {
+        if (isTvDevice()) return
+        browseScope.launch {
+            val saved = try {
+                resumptionItems(shuffleFallback = false)
+            } catch (e: Exception) {
+                com.zonik.app.data.DebugLog.w("MediaService", "Loading saved queue failed: ${e.message}")
+                null
+            } ?: return@launch
+            withContext(Dispatchers.Main) {
+                val player = mediaLibrarySession?.player ?: return@withContext
+                // Something else (the car, the phone app) may have started a queue meanwhile.
+                if (player.mediaItemCount > 0) return@withContext
+                player.setMediaItems(saved.mediaItems, saved.startIndex, saved.startPositionMs)
+                player.prepare()
+                com.zonik.app.data.DebugLog.d("MediaService", "Loaded saved queue, paused: ${saved.mediaItems.size} tracks, index=${saved.startIndex}")
+            }
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
@@ -624,8 +657,9 @@ class ZonikMediaService : MediaLibraryService() {
             val index = (current - ids.take(current.coerceAtLeast(0)).count { isPreviewId(it) })
                 .coerceIn(0, trackIds.lastIndex)
             val position = player.currentPosition.coerceAtLeast(0L)
+            val endlessMix = isEndlessMix(player.currentMediaItem)
             runBlocking {
-                settingsRepository.savePlaybackState(trackIds, index, position)
+                settingsRepository.savePlaybackState(trackIds, index, position, endlessMix)
             }
             com.zonik.app.data.DebugLog.d("MediaService", "Saved playback state: ${trackIds.size} tracks, index=$index, pos=${position}ms")
         } catch (e: Exception) {
@@ -1049,6 +1083,38 @@ class ZonikMediaService : MediaLibraryService() {
         }
     }
 
+    /** The saved queue (or a fresh Shuffle mix when none) for [BrowseTreeCallback.onPlaybackResumption]. */
+    private suspend fun resumptionItems(shuffleFallback: Boolean = true): MediaSession.MediaItemsWithStartPosition? {
+        val savedTrackIds = settingsRepository.lastQueueTrackIds.first()
+        val savedIndex = settingsRepository.lastQueueIndex.first()
+        val savedPosition = settingsRepository.lastQueuePositionMs.first()
+        val savedEndlessMix = settingsRepository.lastQueueEndlessMix.first()
+
+        if (savedTrackIds.isNotEmpty()) {
+            // Padded so the resumed timeline keeps one slot per saved id — the saved
+            // index was recorded against that list, and dropping a track the DB no
+            // longer has would resume on the wrong song.
+            val resolved = libraryRepository.getTracksByIdsPadded(savedTrackIds)
+            if (resolved.any { it != null }) {
+                val startIndex = savedIndex.coerceIn(0, resolved.size - 1)
+                com.zonik.app.data.DebugLog.d("MediaService", "Resuming: ${resolved.size} tracks, index=$startIndex, position=${savedPosition}ms, mix=$savedEndlessMix")
+                val items = resolved.mapIndexed { i, track ->
+                    track?.let { buildFullMediaItem(it) } ?: buildFallbackMediaItem(savedTrackIds[i])
+                }
+                return MediaSession.MediaItemsWithStartPosition(
+                    if (savedEndlessMix) asEndlessMix(items) else items, startIndex, savedPosition
+                )
+            }
+        }
+
+        if (!shuffleFallback) return null
+        com.zonik.app.data.DebugLog.d("MediaService", "No saved queue — falling back to shuffle")
+        val tracks = libraryRepository.getRandomSongs(count = 100)
+        return MediaSession.MediaItemsWithStartPosition(
+            asEndlessMix(tracks.map { buildFullMediaItem(it) }), 0, 0L
+        )
+    }
+
     // -- Callback --
 
     private inner class BrowseTreeCallback : MediaLibrarySession.Callback {
@@ -1056,54 +1122,30 @@ class ZonikMediaService : MediaLibraryService() {
         /**
          * Playback resumption: when Android Auto starts and wants to resume music.
          * Restores the last queue, track, and position. Falls back to shuffle if no saved state.
+         *
+         * Runs off the main thread and answers through the future. It used to do all of this
+         * inside runBlocking on the main thread, including the network call for the shuffle
+         * fallback, so a slow or unreachable server as the car connected froze the session
+         * and Android Auto showed nothing playing. A resumed Shuffle mix keeps its mark, so it
+         * goes on topping itself up instead of stopping at the end of the saved tracks.
          */
         override fun onPlaybackResumption(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
-            com.zonik.app.data.DebugLog.d("MediaService", "Playback resumption requested")
-            return try {
-                // Try to restore saved queue
-                val savedTrackIds = runBlocking { settingsRepository.lastQueueTrackIds.first() }
-                val savedIndex = runBlocking { settingsRepository.lastQueueIndex.first() }
-                val savedPosition = runBlocking { settingsRepository.lastQueuePositionMs.first() }
-
-                if (savedTrackIds.isNotEmpty()) {
-                    // Padded so the resumed timeline keeps one slot per saved id — the saved
-                    // index was recorded against that list, and dropping a track the DB no
-                    // longer has would resume on the wrong song.
-                    val resolved = runBlocking { libraryRepository.getTracksByIdsPadded(savedTrackIds) }
-                    if (resolved.any { it != null }) {
-                        val startIndex = savedIndex.coerceIn(0, resolved.size - 1)
-                        com.zonik.app.data.DebugLog.d("MediaService", "Resuming: ${resolved.size} tracks, index=$startIndex, position=${savedPosition}ms")
-                        val mediaItems = resolved.mapIndexed { i, track ->
-                            track?.let { buildFullMediaItem(it) } ?: buildFallbackMediaItem(savedTrackIds[i])
-                        }
-                        return Futures.immediateFuture(
-                            MediaSession.MediaItemsWithStartPosition(mediaItems, startIndex, savedPosition)
-                        )
-                    }
-                }
-
-                // Fallback: shuffle mix
-                com.zonik.app.data.DebugLog.d("MediaService", "No saved queue — falling back to shuffle")
-                val tracks = runBlocking { libraryRepository.getRandomSongs(count = 100) }
-                if (tracks.isNotEmpty()) {
-                    val mediaItems = asEndlessMix(tracks.map { buildFullMediaItem(it) })
-                    Futures.immediateFuture(
-                        MediaSession.MediaItemsWithStartPosition(mediaItems, 0, 0L)
-                    )
-                } else {
-                    Futures.immediateFuture(
+            com.zonik.app.data.DebugLog.d("MediaService", "Playback resumption requested by ${controller.packageName}")
+            val future = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
+            browseScope.launch {
+                future.set(
+                    try {
+                        resumptionItems() ?: MediaSession.MediaItemsWithStartPosition(emptyList(), 0, 0L)
+                    } catch (e: Exception) {
+                        com.zonik.app.data.DebugLog.w("MediaService", "Playback resumption failed: ${e.message}")
                         MediaSession.MediaItemsWithStartPosition(emptyList(), 0, 0L)
-                    )
-                }
-            } catch (e: Exception) {
-                com.zonik.app.data.DebugLog.w("MediaService", "Playback resumption failed: ${e.message}")
-                Futures.immediateFuture(
-                    MediaSession.MediaItemsWithStartPosition(emptyList(), 0, 0L)
+                    }
                 )
             }
+            return future
         }
 
         /**

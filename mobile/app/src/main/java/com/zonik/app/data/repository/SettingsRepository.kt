@@ -357,6 +357,7 @@ class SettingsRepository @Inject constructor(
         private val LAST_QUEUE_TRACK_IDS = stringPreferencesKey("last_queue_track_ids")
         private val LAST_QUEUE_INDEX = intPreferencesKey("last_queue_index")
         private val LAST_QUEUE_POSITION_MS = longPreferencesKey("last_queue_position_ms")
+        private val LAST_QUEUE_ENDLESS_MIX = booleanPreferencesKey("last_queue_endless_mix")
     }
 
     // -- Playback resume state --
@@ -374,11 +375,17 @@ class SettingsRepository @Inject constructor(
         prefs[LAST_QUEUE_POSITION_MS] ?: 0L
     }
 
-    suspend fun savePlaybackState(trackIds: List<String>, index: Int, positionMs: Long) {
+    /** True when the saved queue was Shuffle mix, so a resumed queue keeps topping itself up. */
+    val lastQueueEndlessMix: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[LAST_QUEUE_ENDLESS_MIX] ?: false
+    }
+
+    suspend fun savePlaybackState(trackIds: List<String>, index: Int, positionMs: Long, endlessMix: Boolean) {
         dataStore.edit { prefs ->
             prefs[LAST_QUEUE_TRACK_IDS] = trackIds.joinToString(",")
             prefs[LAST_QUEUE_INDEX] = index
             prefs[LAST_QUEUE_POSITION_MS] = positionMs
+            prefs[LAST_QUEUE_ENDLESS_MIX] = endlessMix
         }
     }
 

@@ -266,6 +266,7 @@ class PlaybackManager @Inject constructor(
                     val savedTrackIds = settingsRepository.lastQueueTrackIds.first()
                     val savedIndex = settingsRepository.lastQueueIndex.first()
                     val savedPosition = settingsRepository.lastQueuePositionMs.first()
+                    val savedEndlessMix = settingsRepository.lastQueueEndlessMix.first()
                     if (savedTrackIds.isNotEmpty()) {
                         // Padded: savedIndex was recorded against the full saved list, so
                         // dropping a track the DB no longer has would resume on the wrong song.
@@ -277,13 +278,24 @@ class PlaybackManager @Inject constructor(
                             }
                             val startIndex = savedIndex.coerceIn(0, tracks.size - 1)
                             DebugLog.d("Playback", "Restoring saved queue: ${tracks.size} tracks, index=$startIndex, pos=${savedPosition}ms")
-                            withContext(Dispatchers.Main) {
-                                playTracks(tracks, startIndex, startPaused = true)
+                            // The service loads the same saved queue into the player when it
+                            // starts (ZonikMediaService.loadSavedQueue); if it got there first,
+                            // mirror the player instead of loading the queue a second time.
+                            val loaded = withContext(Dispatchers.Main) {
+                                if ((controller?.mediaItemCount ?: 0) > 0) {
+                                    syncQueueFromPlayer()
+                                    true
+                                } else {
+                                    playTracks(tracks, startIndex, startPaused = true, endlessMix = savedEndlessMix)
+                                    false
+                                }
                             }
-                            // Seek to saved position after player loads
-                            delay(1000)
-                            withContext(Dispatchers.Main) {
-                                controller?.seekTo(savedPosition)
+                            if (!loaded) {
+                                // Seek to saved position after player loads
+                                delay(1000)
+                                withContext(Dispatchers.Main) {
+                                    controller?.seekTo(savedPosition)
+                                }
                             }
                         }
                     }
@@ -812,13 +824,14 @@ class PlaybackManager @Inject constructor(
     private fun savePositionNow() {
         val queue = _queue.value
         if (queue.isEmpty()) return
+        val endlessMix = _queueSource.value == SHUFFLE_MIX
         val track = _currentTrack.value ?: return
         val index = queue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
         // controller.currentPosition must be on main thread — if we're already there, read directly
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
             val position = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
             scope.launch {
-                settingsRepository.savePlaybackState(queue.map { it.id }, index, position)
+                settingsRepository.savePlaybackState(queue.map { it.id }, index, position, endlessMix)
             }
         } else {
             // Post to main to read position, then save
@@ -826,7 +839,7 @@ class PlaybackManager @Inject constructor(
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 val position = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
                 scope.launch {
-                    settingsRepository.savePlaybackState(trackIds, index, position)
+                    settingsRepository.savePlaybackState(trackIds, index, position, endlessMix)
                 }
             }
         }
@@ -918,6 +931,7 @@ class PlaybackManager @Inject constructor(
         // Read queue/track from StateFlows (thread-safe) and position on main thread
         val queue = _queue.value
         if (queue.isEmpty()) return
+        val endlessMix = _queueSource.value == SHUFFLE_MIX
         val trackIds = queue.map { it.id }
         val index = queue.indexOfFirst { it.id == _currentTrack.value?.id }.coerceAtLeast(0)
         // During Cast, use castManager position (avoids main-thread requirement for controller)
@@ -927,7 +941,7 @@ class PlaybackManager @Inject constructor(
             controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
         }
         scope.launch {
-            settingsRepository.savePlaybackState(trackIds, index, position)
+            settingsRepository.savePlaybackState(trackIds, index, position, endlessMix)
         }
     }
 
@@ -973,6 +987,12 @@ class PlaybackManager @Inject constructor(
         }
         if (slots.isEmpty()) return
         val currentIndex = ctrl.currentMediaItemIndex
+        // A queue started from Android Auto (or resumed by the service) carries the Shuffle
+        // mix mark only on its items. Mirror it, or the next save here would record the queue
+        // as a plain list and a later resume would stop at its end instead of topping it up.
+        val endless = ctrl.currentMediaItem?.mediaMetadata?.extras?.getBoolean("endless_mix") == true
+        if (endless) _queueSource.value = SHUFFLE_MIX
+        else if (_queueSource.value == SHUFFLE_MIX) _queueSource.value = null
         scope.launch {
             // `scope` has no SupervisorJob, so an uncaught throw here would cancel every other
             // collector this manager owns (bitrate, server config, adaptive settings) for the
