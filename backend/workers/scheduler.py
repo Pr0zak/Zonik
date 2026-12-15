@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from backend.database import async_session
+from backend.services.batch_write import save_rows
 from backend.models.job import Job
 from backend.models.schedule import ScheduleTask
 from backend.models.track import Track
@@ -125,11 +126,14 @@ async def run_task(task_name: str, db: AsyncSession, job_id: str | None = None):
             failed_count = 0
             consecutive_fails = 0
             failed_files = []
+            # Release the read transaction from the query above before the long loop.
+            await db.commit()
+            pending: list = []
             for i, (track_id, file_path) in enumerate(tracks):
                 try:
                     emb_bytes = await generate_embedding_async(file_path)
                     if emb_bytes:
-                        await db.merge(TrackEmbedding(track_id=track_id, embedding=emb_bytes))
+                        pending.append(TrackEmbedding(track_id=track_id, embedding=emb_bytes))
                         embedded_count += 1
                         consecutive_fails = 0
                     else:
@@ -141,16 +145,20 @@ async def run_task(task_name: str, db: AsyncSession, job_id: str | None = None):
                     short = (file_path or "").rsplit("/", 1)[-1]
                     failed_files.append(f"{short}: {e}")
                     log.warning(f"[scheduler] Embedding failed for {file_path}: {e}")
-                # Commit in batches so a timeout cannot throw away the whole run — which is
+                # Save in batches so a timeout cannot throw away the whole run — which is
                 # exactly how the manual path lost five months of progress when a deploy
-                # restarted the web process mid-flight.
-                if (i + 1) % 10 == 0:
-                    await db.commit()
+                # restarted the web process mid-flight. Each batch is one short write in its
+                # own session (see batch_write); a locked database keeps the rows for the
+                # next batch instead of failing the rest of the run.
+                if len(pending) >= 10 and await save_rows(pending, "embeddings"):
+                    pending = []
                 # The CLAP model failing to load looks like every track failing in a row.
                 if consecutive_fails >= 20:
                     log.error("[scheduler] Vibe embeddings aborting: %d consecutive failures", consecutive_fails)
                     break
-            await db.commit()
+            if not await save_rows(pending, "embeddings"):
+                embedded_count -= len(pending)
+                failed_files.append(f"{len(pending)} embeddings not saved: database busy")
             remaining = (await db.execute(
                 select(func.count(Track.id)).where(Track.id.notin_(select(TrackEmbedding.track_id)))
             )).scalar() or 0
@@ -174,33 +182,37 @@ async def run_task(task_name: str, db: AsyncSession, job_id: str | None = None):
             skipped_count = 0
             consecutive_fails = 0
             failed_files = []
+            await db.commit()
+            pending: list = []
             for i, (track_id, file_path) in enumerate(tracks):
                 try:
                     analysis = await analyze_track_async(file_path)
                     if analysis:
-                        await db.merge(TrackAnalysis(track_id=track_id, **analysis))
+                        pending.append(TrackAnalysis(track_id=track_id, **analysis))
                         analyzed_count += 1
                         consecutive_fails = 0
                     else:
                         # Insert stub row so this track is excluded from future batches
-                        await db.merge(TrackAnalysis(track_id=track_id))
+                        pending.append(TrackAnalysis(track_id=track_id))
                         skipped_count += 1
                         consecutive_fails += 1
                 except Exception as e:
-                    await db.merge(TrackAnalysis(track_id=track_id))
+                    pending.append(TrackAnalysis(track_id=track_id))
                     skipped_count += 1
                     consecutive_fails += 1
                     short = (file_path or "").rsplit("/", 1)[-1]
                     failed_files.append(f"{short}: {e}")
                     log.warning(f"[scheduler] Analysis failed for {file_path}: {e}")
-                # Commit every 10 tracks to avoid losing progress on timeout
-                if (i + 1) % 10 == 0:
-                    await db.commit()
+                # Save every 10 tracks in one short write (see batch_write); if the
+                # database is locked the rows wait for the next batch.
+                if len(pending) >= 10 and await save_rows(pending, "analyses"):
+                    pending = []
                 # Abort if pool is persistently broken
                 if consecutive_fails >= 20:
                     log.error("[scheduler] Audio analysis aborting: %d consecutive failures", consecutive_fails)
                     break
-            await db.commit()
+            if not await save_rows(pending, "analyses"):
+                failed_files.append(f"{len(pending)} analyses not saved: database busy")
             job.result = json.dumps({
                 "analyzed": analyzed_count,
                 "skipped": skipped_count,

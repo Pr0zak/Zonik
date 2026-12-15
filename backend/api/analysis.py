@@ -20,6 +20,7 @@ from backend.models.analysis import TrackAnalysis
 from backend.models.embedding import TrackEmbedding
 from backend.models.job import Job
 from backend.api.websocket import broadcast_job_update
+from backend.services.batch_write import save_rows
 
 router = APIRouter()
 
@@ -107,6 +108,9 @@ async def start_analysis(background_tasks: BackgroundTasks, force: bool = False)
                 consecutive_fails = 0
                 last_broadcast = 0
                 MAX_CONSECUTIVE_FAILS = 20
+                # Results wait here and are saved in short batches (see batch_write), so
+                # the write lock is not held while the next tracks are analysed.
+                pending: list = []
 
                 for i, (track_id, file_path) in enumerate(tracks):
                     try:
@@ -121,17 +125,17 @@ async def start_analysis(background_tasks: BackgroundTasks, force: bool = False)
                                 danceability=analysis.get("danceability"),
                                 loudness=analysis.get("loudness"),
                             )
-                            await db.merge(ta)
+                            pending.append(ta)
                             analyzed_count += 1
                             consecutive_fails = 0
                         else:
                             # Stub row excludes track from future batches
-                            await db.merge(TrackAnalysis(track_id=track_id))
+                            pending.append(TrackAnalysis(track_id=track_id))
                             failed_count += 1
                             consecutive_fails += 1
                     except Exception as e:
                         log.warning("Analysis failed for track %s: %s", track_id, e)
-                        await db.merge(TrackAnalysis(track_id=track_id))
+                        pending.append(TrackAnalysis(track_id=track_id))
                         failed_count += 1
                         consecutive_fails += 1
 
@@ -144,6 +148,8 @@ async def start_analysis(background_tasks: BackgroundTasks, force: bool = False)
 
                     # DB commit every 10 tracks, WS broadcast every 10 tracks
                     if completed % 10 == 0 or completed == total:
+                        if await save_rows(pending, "analyses"):
+                            pending = []
                         job.progress = completed
                         await db.merge(job)
                         await db.commit()
@@ -151,6 +157,8 @@ async def start_analysis(background_tasks: BackgroundTasks, force: bool = False)
                         last_broadcast = completed
                         await broadcast_job_update({"id": job_id, "type": "audio_analysis", "status": "running", "progress": completed, "total": total})
 
+                if pending and not await save_rows(pending, "analyses"):
+                    log.warning("Audio analysis: %d results not saved, database busy", len(pending))
                 if consecutive_fails >= MAX_CONSECUTIVE_FAILS:
                     job.status = "failed"
                     job.result = json.dumps({"error": f"Aborted after {consecutive_fails} consecutive failures", "analyzed": analyzed_count, "failed": failed_count})
@@ -199,6 +207,7 @@ async def start_embeddings(background_tasks: BackgroundTasks, force: bool = Fals
 
             try:
                 import asyncio as _aio
+                pending: list = []  # saved in short batches, see batch_write
                 for i, (track_id, file_path) in enumerate(tracks):
                     try:
                         emb_bytes = await generate_embedding_async(file_path)
@@ -207,12 +216,14 @@ async def start_embeddings(background_tasks: BackgroundTasks, force: bool = Fals
                                 track_id=track_id,
                                 embedding=emb_bytes,
                             )
-                            await db.merge(te)
+                            pending.append(te)
                     except Exception as e:
                         log.warning("Embedding failed for track %s: %s", track_id, e)
 
                     progress = i + 1
                     if progress % 10 == 0 or progress == total:
+                        if await save_rows(pending, "embeddings"):
+                            pending = []
                         job.progress = progress
                         await db.merge(job)
                         await db.commit()
@@ -220,6 +231,8 @@ async def start_embeddings(background_tasks: BackgroundTasks, force: bool = Fals
                         await broadcast_job_update({"id": job_id, "type": "vibe_embeddings", "status": "running", "progress": progress, "total": total})
                     await _aio.sleep(0.2)
 
+                if pending and not await save_rows(pending, "embeddings"):
+                    log.warning("Vibe embeddings: %d results not saved, database busy", len(pending))
                 job.status = "completed"
             except Exception as e:
                 log.error("Vibe embeddings job crashed: %s", e)
