@@ -129,11 +129,11 @@ async def attention(db: AsyncSession = Depends(get_db)) -> dict:
 
     # --- Duplicates worth reclaiming ---
     try:
-        from backend.services.cleanup import find_duplicates_enriched
-        dup = await find_duplicates_enriched(db)
+        from backend.services.cleanup import duplicate_summary
+        dup = await duplicate_summary(db)
         reclaim = dup.get("reclaimable_bytes") or 0
         if dup.get("total_groups") and reclaim >= 1024 ** 3:
-            mism = sum(1 for g in dup["groups"] if g.get("best_format") != g.get("worst_format"))
+            mism = dup["mixed_formats"]
             items.append(_item(
                 "duplicates", "warning",
                 f"{reclaim / 1024 ** 3:.1f} GB reclaimable in duplicates",

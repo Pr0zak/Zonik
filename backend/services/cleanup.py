@@ -1,10 +1,13 @@
 """Library cleanup services: orphan removal, deduplication, file organization."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import re
 import shutil
+from collections import defaultdict
+from functools import lru_cache
 from pathlib import Path
 
 from sqlalchemy import select, func, delete, text
@@ -19,6 +22,7 @@ from backend.models.album import Album
 log = logging.getLogger(__name__)
 
 
+@lru_cache(maxsize=65536)
 def _normalize_for_dedup(s: str) -> str:
     """Normalize a string for dedup matching — strips feat, parentheticals, punctuation."""
     if not s:
@@ -36,6 +40,7 @@ def _normalize_for_dedup(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
+@lru_cache(maxsize=65536)
 def _normalize_artist_for_dedup(name: str) -> str:
     """Normalize artist name — strips feat, separators, sorts multi-artist."""
     if not name:
@@ -309,6 +314,53 @@ async def find_duplicates_enriched(db: AsyncSession) -> dict:
         "total_duplicates": total_dupes,
         "reclaimable_bytes": reclaimable,
     }
+
+
+# The last summary and the state of the track table it was made from.
+_dup_summary: tuple[tuple, dict] | None = None
+_dup_lock = asyncio.Lock()
+
+
+async def duplicate_summary(db: AsyncSession) -> dict:
+    """The totals of find_duplicates_enriched without the groups themselves, for pages that
+    only show the numbers. Kept until a track is added, changed or removed, and worked out
+    in a thread, so the dashboard neither waits for it each time nor holds up the server."""
+    global _dup_summary
+
+    async def state() -> tuple:
+        return tuple((await db.execute(
+            select(func.count(Track.id), func.max(Track.updated_at), func.sum(Track.file_size)))).one())
+
+    async with _dup_lock:
+        now = await state()
+        if _dup_summary is None or _dup_summary[0] != now:
+            rows = (await db.execute(
+                select(Track.title, Artist.name, Track.format, Track.bitrate, Track.bit_depth, Track.genre,
+                       Track.year, Track.cover_art_path, Track.musicbrainz_id, Track.file_size)
+                .outerjoin(Artist, Artist.id == Track.artist_id)
+                .order_by(Track.bitrate.desc().nullslast())
+            )).all()
+            _dup_summary = (now, await asyncio.to_thread(_summarize_duplicates, rows))
+        return dict(_dup_summary[1])
+
+
+def _summarize_duplicates(rows) -> dict:
+    grouped: dict[tuple, list] = defaultdict(list)
+    for r in rows:
+        key = (_normalize_for_dedup(r.title or ""), _normalize_artist_for_dedup(r.name or ""))
+        if all(key):
+            grouped[key].append(r)
+    groups = extra = reclaimable = mixed = 0
+    for tracks in grouped.values():
+        if len(tracks) < 2:
+            continue
+        best, *others = sorted(tracks, key=_track_quality_score, reverse=True)
+        groups += 1
+        extra += len(others)
+        reclaimable += sum(t.file_size or 0 for t in others)
+        mixed += best.format != others[-1].format
+    return {"total_groups": groups, "total_duplicates": extra,
+            "reclaimable_bytes": reclaimable, "mixed_formats": mixed}
 
 
 async def remove_duplicates(db: AsyncSession, remove_ids: list[str], delete_files: bool = False) -> dict:

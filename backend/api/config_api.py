@@ -375,6 +375,23 @@ async def _listenbrainz_check(token: str, timeout: float = 10) -> dict:
         return {"status": "error", "message": str(e) or type(e).__name__}
 
 
+# (token, when, result) of the last check made for the health page.
+_lb_health: tuple[str, float, dict] | None = None
+
+
+async def _listenbrainz_health(token: str) -> dict:
+    """_listenbrainz_check for pages that poll: a good answer is kept for ten minutes and a
+    bad one for one, so opening the dashboard doesn't wait on listenbrainz.org each time."""
+    global _lb_health
+    if _lb_health and _lb_health[0] == token:
+        age = time.monotonic() - _lb_health[1]
+        if age < (600 if _lb_health[2]["status"] == "ok" else 60):
+            return _lb_health[2]
+    result = await _listenbrainz_check(token, timeout=5)
+    _lb_health = (token, time.monotonic(), result)
+    return result
+
+
 @router.post("/test/{service}")
 async def test_service(service: str):
     """Test connectivity to a configured service."""
@@ -782,7 +799,7 @@ async def health_check():
         checks["soulseek"] = {"status": "warning", "message": "Not configured"}
 
     # ListenBrainz
-    checks["listenbrainz"] = await _listenbrainz_check(settings.listenbrainz.token, timeout=5)
+    checks["listenbrainz"] = await _listenbrainz_health(settings.listenbrainz.token)
 
     # Lidarr
     if settings.lidarr.enabled and settings.lidarr.url:

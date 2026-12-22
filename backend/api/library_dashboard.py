@@ -137,8 +137,8 @@ async def _library_dashboard(db: AsyncSession) -> dict:
     # Duplicates: the same detector as the Duplicates page and "Needs you", so the
     # dashboard never shows two different counts (it used a title+artist guess before).
     try:
-        from backend.services.cleanup import find_duplicates_enriched
-        dup = await find_duplicates_enriched(db)
+        from backend.services.cleanup import duplicate_summary
+        dup = await duplicate_summary(db)
         dup_groups = dup.get("total_groups") or 0
         dup_reclaimable = dup.get("reclaimable_bytes") or 0
     except Exception:

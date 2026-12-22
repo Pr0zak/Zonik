@@ -19,7 +19,7 @@
 	let stats = $state(null);
 	let health = $state(null);
 	let version = $state(null);
-	let lastScan = $state(null);
+	let lastScan = $state(undefined); // undefined while loading, null when there is none
 	let slsk = $state(null);
 	let dashboard = $state(null);
 	let jobs = $state(null);
@@ -99,17 +99,16 @@
 	async function load() {
 		loading = true;
 		loadFailed = false;
+		// Each block fills in as its own data arrives, so one slow answer doesn't hold up the page.
+		// Some of these are admin-only: a 403 body must read as "no data", not as data.
+		getJson('/api/config/health').then(d => { health = d; });
+		getJson('/api/config/version').then(d => { version = d; });
+		getJson('/api/jobs?type=library_scan&status=completed&limit=1').then(d => { lastScan = (d?.items || d)?.[0] ?? null; });
+		getJson('/api/download/soulseek-stats').then(d => { slsk = d; });
+		getJson('/api/library/stats/dashboard').then(d => { dashboard = d; });
+		getJson('/api/jobs/dashboard').then(d => { jobs = d; });
 		try {
-			[stats, health, version, lastScan, slsk, dashboard, jobs] = await Promise.all([
-				api.getStats(),
-				// Some of these are admin-only: a 403 body must read as "no data", not as data.
-				getJson('/api/config/health'),
-				getJson('/api/config/version'),
-				getJson('/api/jobs?limit=50').then(data => data && (data.items || data).find(j => j.type === 'library_scan' && j.status === 'completed')),
-				getJson('/api/download/soulseek-stats'),
-				getJson('/api/library/stats/dashboard'),
-				getJson('/api/jobs/dashboard'),
-			]);
+			stats = await api.getStats();
 		} catch (e) {
 			console.error('Failed to load dashboard:', e);
 			loadFailed = true;
@@ -235,7 +234,7 @@
 					<div class="zrow">
 						<span class="ic mute"><Clock class="w-5 h-5" /></span>
 						<span class="tx">
-							<b>{lastScan ? `Scanned ${formatRelativeTime(lastScan.finished_at)}` : 'No finished scan in the recent jobs'}</b>
+							<b>{lastScan ? `Scanned ${formatRelativeTime(lastScan.finished_at)}` : lastScan === undefined ? 'Checking the last scan' : 'No finished scan yet'}</b>
 							<span>{lastScan ? formatWhen(lastScan.finished_at) : 'Scan library reads new files from the music folder'}{realVersion(version?.version) ? `; server ${version.version}` : ''}</span>
 						</span>
 					</div>
