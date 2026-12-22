@@ -31,7 +31,7 @@ val DEMO_TRANSITIONS = listOf(
     "Block dissolve", "Iris", "Clock sweep", "Ragged wipe", "Checkerboard",
     "Diamond", "Spiral", "Venetian blinds", "Split doors", "Radiating dissolve",
     "Melt", "Hexagons", "Shatter", "Star iris", "Wavy iris",
-    "Pinwheel", "Rings", "Interlace", "Block cascade", "Burn",
+    "Pinwheel", "Rings", "Interlace", "Block cascade", "Burn", "Liquid melt",
 )
 
 /** Effects built on the cover image itself; the rest only take its colours. */
@@ -41,7 +41,7 @@ val COVER_EFFECTS = setOf(
     DemoEffect.DROSTE, DemoEffect.MOSAIC, DemoEffect.SQUARETUNNEL, DemoEffect.BENTTUBE,
     DemoEffect.FLYINGCOVERS, DemoEffect.PLANET, DemoEffect.BUMP, DemoEffect.HALFTONE, DemoEffect.ASCII,
     DemoEffect.WARPTUNNEL, DemoEffect.KALEIDOZOOM, DemoEffect.DROSTESPIRAL, DemoEffect.TRITUNNEL,
-    DemoEffect.OCTOTUNNEL, DemoEffect.COVERBOUNCE,
+    DemoEffect.OCTOTUNNEL, DemoEffect.COVERBOUNCE, DemoEffect.COVERTUNNEL,
 )
 
 /**
@@ -83,6 +83,51 @@ fun rememberAmbientArt(coverArt: String?): AmbientArt {
     }
     return art
 }
+
+/** Album covers for the Cover tunnel's walls: four to a row in one 512x512 picture. */
+data class CoverWall(val bitmap: Bitmap, val count: Int)
+
+/**
+ * Loads up to sixteen of the listener's own albums into a [CoverWall], a fresh handful each time
+ * the visualizer opens. Null until enough have arrived, or when [on] is false.
+ */
+@Composable
+fun rememberCoverWall(viewModel: TvViewModel, on: Boolean): CoverWall? {
+    val context = LocalContext.current
+    var wall by remember { mutableStateOf<CoverWall?>(null) }
+    LaunchedEffect(on) {
+        if (!on || wall != null) return@LaunchedEffect
+        wall = withContext(Dispatchers.IO) {
+            val ids = viewModel.coverWallArt()
+            val out = Bitmap.createBitmap(WALL_TILE * 4, WALL_TILE * 4, Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(out)
+            val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+            var n = 0
+            for (id in ids) {
+                if (n == 16) break
+                val cover = try {
+                    val request = ImageRequest.Builder(context)
+                        .data("http://localhost/rest/getCoverArt.view?id=$id&size=128")
+                        .allowHardware(false)
+                        .build()
+                    ((context.imageLoader.execute(request) as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                } ?: continue
+                val x = (n % 4) * WALL_TILE
+                val y = (n / 4) * WALL_TILE
+                canvas.drawBitmap(cover, null, android.graphics.Rect(x, y, x + WALL_TILE, y + WALL_TILE), paint)
+                n++
+            }
+            if (n >= 4) CoverWall(out, n) else null
+        }
+    }
+    return if (on) wall else null
+}
+
+private const val WALL_TILE = 128
 
 /**
  * Taps the audio output for as long as the caller is on screen. Beat reactivity needs

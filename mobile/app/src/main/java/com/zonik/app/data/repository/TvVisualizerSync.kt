@@ -183,6 +183,14 @@ class TvVisualizerSync @Inject constructor(
         lyricsRate = journeyNow().lyricRate,
         lyricsStyle = journeyNow().lyricStyle,
         lyricsClean = journeyNow().lyricClean,
+        glow = journeyNow().glow,
+        intensity = journeyNow().intensity,
+        noFlash = journeyNow().noFlash,
+        lightTrails = journeyNow().lightTrails,
+        lensFlares = journeyNow().flares,
+        dropShatter = journeyNow().shatter,
+        journeyPortal = journeyNow().portal,
+        effectVotes = settings.tvEffectVotes.first().sorted(),
     )
 
     private suspend fun journeyNow() = JourneyOptions.decode(settings.tvJourneyOptions.first())
@@ -207,6 +215,7 @@ class TvVisualizerSync @Inject constructor(
         set(c.transitionMs, now.transitionMs) { settings.setTvAmbientTransitionMs(it) }
         set(c.colors, now.colors) { settings.setTvAmbientColors(it) }
         set(c.trails, now.trails) { settings.setTvAmbientTrails(it) }
+        set(c.effectVotes?.sorted(), now.effectVotes) { settings.setTvEffectVotes(it) }
         // The Journey's options are stored as one value: merge the server's into it.
         val j = journeyNow()
         val remote = j.copy(
@@ -233,6 +242,13 @@ class TvVisualizerSync @Inject constructor(
             lyricRate = c.lyricsRate ?: j.lyricRate,
             lyricStyle = c.lyricsStyle ?: j.lyricStyle,
             lyricClean = c.lyricsClean ?: j.lyricClean,
+            glow = c.glow ?: j.glow,
+            intensity = c.intensity ?: j.intensity,
+            noFlash = c.noFlash ?: j.noFlash,
+            lightTrails = c.lightTrails ?: j.lightTrails,
+            flares = c.lensFlares ?: j.flares,
+            shatter = c.dropShatter ?: j.shatter,
+            portal = c.journeyPortal ?: j.portal,
         )
         set(remote, j) { settings.setTvJourneyOptions(it.encode()) }
         if (changed > 0) DebugLog.d("TvSync", "Applied $changed visualizer settings from the server")
@@ -278,5 +294,13 @@ class TvVisualizerSync @Inject constructor(
         lyricsRate = b.lyricsRate ?: a.lyricsRate,
         lyricsStyle = b.lyricsStyle ?: a.lyricsStyle,
         lyricsClean = b.lyricsClean ?: a.lyricsClean,
+        glow = b.glow ?: a.glow,
+        intensity = b.intensity ?: a.intensity,
+        noFlash = b.noFlash ?: a.noFlash,
+        lightTrails = b.lightTrails ?: a.lightTrails,
+        lensFlares = b.lensFlares ?: a.lensFlares,
+        dropShatter = b.dropShatter ?: a.dropShatter,
+        journeyPortal = b.journeyPortal ?: a.journeyPortal,
+        effectVotes = b.effectVotes ?: a.effectVotes,
     )
 }

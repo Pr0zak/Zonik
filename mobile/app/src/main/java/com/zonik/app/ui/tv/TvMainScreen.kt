@@ -90,6 +90,7 @@ import com.zonik.app.ui.util.tvFocusLift
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -367,6 +368,46 @@ class TvViewModel @Inject constructor(
         visualizerSync.push(com.zonik.app.data.api.TvVisualizerConfig.journey(options))
     }
 
+    /** More and less of an effect or world, from UP and DOWN while the visualizer is up. */
+    val effectVotes: StateFlow<Map<String, Int>> = settingsRepository.tvEffectVotes
+        .map { EffectVotes.parse(it) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    /** What is on screen now, as the visualizer last reported it. */
+    @Volatile var effectShown: DemoEffect? = null
+
+    /** The last vote's message and when it was made, for the overlay. */
+    private val _voteMessage = MutableStateFlow<Pair<String, Long>?>(null)
+    val voteMessage: StateFlow<Pair<String, Long>?> = _voteMessage.asStateFlow()
+
+    /** Counts the "less" votes, each of which also leaves what is on screen. */
+    private val _moveOn = MutableStateFlow(0)
+    val moveOn: StateFlow<Int> = _moveOn.asStateFlow()
+
+    fun voteEffect(by: Int) {
+        val e = effectShown ?: return
+        val next = EffectVotes.vote(effectVotes.value, e, by)
+        saveVotes(next)
+        _voteMessage.value = EffectVotes.message(e, next[e.name] ?: 0) to System.currentTimeMillis()
+        if (by < 0) _moveOn.value++
+    }
+
+    fun clearVotes() = saveVotes(emptyMap())
+
+    private fun saveVotes(votes: Map<String, Int>) {
+        val list = EffectVotes.encode(votes)
+        viewModelScope.launch { settingsRepository.setTvEffectVotes(list) }
+        visualizerSync.push(com.zonik.app.data.api.TvVisualizerConfig(effectVotes = list))
+    }
+
+    /** Cover ids for the Cover tunnel: albums played most and lately, else the newest, shuffled. */
+    suspend fun coverWallArt(): List<String> {
+        val played = libraryRepository.getMostPlayedAlbums(40) + libraryRepository.getRecentlyPlayedAlbums(20)
+        val own = played.mapNotNull { it.coverArt }.distinct()
+        val more = if (own.size >= 16) emptyList() else libraryRepository.getRecentAlbums(40).first().mapNotNull { it.coverArt }
+        return (own.shuffled() + more).distinct().take(24)
+    }
+
     private val _pulse = MutableStateFlow(AmbientPulse())
     val pulse: StateFlow<AmbientPulse> = _pulse.asStateFlow()
 
@@ -641,6 +682,9 @@ private val TvCardBackground = Color(0xFF1E1C2A)
 /** How long the cover and title stay over the visuals in "Show, then fade" mode. */
 private const val INFO_VISIBLE_MS = 10_000L
 
+/** How long a more or less vote stays on screen. */
+private const val VOTE_VISIBLE_MS = 2_500L
+
 /** How often the TV uploads visualizer effect stats. */
 private const val VISUALIZER_STATS_MS = 5 * 60_000L
 
@@ -778,7 +822,17 @@ fun TvMainScreen(
                         android.view.KeyEvent.KEYCODE_VOLUME_MUTE ->
                             return@onPreviewKeyEvent false
 
-                        // Anything else means "get me out of here" — UP, DOWN, BACK and the
+                        // More or less of what is on screen. A held key counts once.
+                        android.view.KeyEvent.KEYCODE_DPAD_UP,
+                        android.view.KeyEvent.KEYCODE_DPAD_DOWN -> {
+                            if (keyEvent.nativeKeyEvent.repeatCount == 0) {
+                                val up = keyEvent.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP
+                                viewModel.voteEffect(if (up) 1 else -1)
+                            }
+                            return@onPreviewKeyEvent true
+                        }
+
+                        // Anything else means "get me out of here" — BACK and the
                         // rest. The key is consumed so waking the screen does not also fire
                         // whatever button sat behind it.
                         else -> {
@@ -884,20 +938,32 @@ private fun TvAmbientOverlay(
     val colors by viewModel.ambientColors.collectAsState()
     val trails by viewModel.ambientTrails.collectAsState()
     val journeyOptions by viewModel.journeyOptions.collectAsState()
-    var deck by remember(enabled) { mutableStateOf(enabled.shuffled()) }
-    var deckIndex by remember(enabled) { mutableIntStateOf(0) }
+    val votes by viewModel.effectVotes.collectAsState()
+    val moveOn by viewModel.moveOn.collectAsState()
+    // With no flashing, the effects that strobe sit out (unless nothing else is switched on).
+    val inDeck = remember(enabled, journeyOptions.noFlash) {
+        if (journeyOptions.noFlash) (enabled - FLASHING_EFFECTS).ifEmpty { enabled } else enabled
+    }
+    fun shuffledDeck() = EffectVotes.route(inDeck.shuffled(), votes, kotlin.random.Random.nextInt())
+    var deck by remember(inDeck) { mutableStateOf(shuffledDeck()) }
+    var deckIndex by remember(inDeck) { mutableIntStateOf(0) }
     fun advanceDeck() {
         if (deckIndex + 1 < deck.size) {
             deckIndex++
         } else {
             val last = deck[deckIndex]
-            var next = enabled.shuffled()
+            var next = shuffledDeck()
             if (next.size > 1 && next.first() == last) next = next.drop(1) + next.first()
             deck = next
             deckIndex = 0
         }
     }
     LaunchedEffect(track.id) { advanceDeck() }
+    // "Less of this" also leaves it: the Journey for its next world, anything else for the next effect.
+    val firstMoveOn = remember { moveOn }
+    LaunchedEffect(moveOn) {
+        if (moveOn != firstMoveOn && deck.getOrNull(deckIndex) != DemoEffect.JOURNEY) advanceDeck()
+    }
     LaunchedEffect(track.id, rotateSec) {
         if (rotateSec <= 0) return@LaunchedEffect
         while (true) {
@@ -907,7 +973,7 @@ private fun TvAmbientOverlay(
         }
     }
     // Journey only: the Journey all the time, flying through the worlds that are switched on.
-    val effect = if (journeyOptions.only) DemoEffect.JOURNEY else deck.getOrElse(deckIndex) { enabled.first() }
+    val effect = if (journeyOptions.only) DemoEffect.JOURNEY else deck.getOrElse(deckIndex) { inDeck.first() }
     // The Journey flies through the worlds that are switched on, or all of them if none are.
     val journeyWorlds = remember(enabled) {
         enabled.filter { it.world }.ifEmpty { JOURNEY_WORLDS }
@@ -950,6 +1016,8 @@ private fun TvAmbientOverlay(
     }
     val art = rememberAmbientArt(track.coverArt)
     val lyricsNow by viewModel.trackLyrics.collectAsState()
+    val coverWall = rememberCoverWall(viewModel, on = DemoEffect.COVERTUNNEL in journeyWorlds)
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { viewModel.effectShown = null } }
 
     // No background on this Box: the GL surface sits behind the window and shows through a
     // hole in it, so anything opaque drawn here would cover the effect.
@@ -971,6 +1039,10 @@ private fun TvAmbientOverlay(
             journeyOptions = journeyOptions,
             lyrics = lyricsNow?.takeIf { it.trackId == track.id },
             playback = { viewModel.getCurrentPosition() to isPlaying },
+            votes = votes,
+            coverWall = coverWall,
+            moveOn = moveOn,
+            onShown = { viewModel.effectShown = it },
             modifier = Modifier.fillMaxSize()
         )
         // Keeps the type legible without burying the effect: darkness where the words are.
@@ -986,6 +1058,30 @@ private fun TvAmbientOverlay(
                         listOf(Color(0x66000000), Color(0x00000000), Color(0xCC0A0810))
                     )
                 )
+        )
+
+        // The remote's vote, for a couple of seconds at the top.
+        val vote by viewModel.voteMessage.collectAsState()
+        var voteShown by remember { mutableStateOf(false) }
+        LaunchedEffect(vote) {
+            val made = vote?.second ?: return@LaunchedEffect
+            val left = VOTE_VISIBLE_MS - (System.currentTimeMillis() - made)
+            if (left <= 0) return@LaunchedEffect
+            voteShown = true
+            delay(left)
+            voteShown = false
+        }
+        val voteAlpha by animateFloatAsState(if (voteShown) 1f else 0f, tween(300), label = "vote")
+        Text(
+            vote?.first.orEmpty(),
+            style = MaterialTheme.typography.titleMedium,
+            color = Color.White,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 36.dp)
+                .graphicsLayer { alpha = voteAlpha }
+                .background(Color(0xB3141220), RoundedCornerShape(50))
+                .padding(horizontal = 20.dp, vertical = 8.dp)
         )
 
         if (infoInCorner) {

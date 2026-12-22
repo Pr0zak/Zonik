@@ -71,6 +71,7 @@ class Moments(seed: Int = 61) {
     fun update(
         dt: Float, beats: BeatClock?, nowMs: Long, low: Float, kick: Float, world: Boolean,
         mode: Int, rate: Int, glimpses: Boolean, busy: Boolean, length: Int = 1,
+        noFlash: Boolean = false,
     ) {
         lengthScale = when (length) { 0 -> 0.5f; 2 -> 2f; else -> 1f }
         clock += dt
@@ -116,7 +117,7 @@ class Moments(seed: Int = 61) {
         if (mode == 0) return
         val scale = when (rate) { 0 -> 2f; 2 -> 0.5f; else -> 1f }
         val canStrike = mode >= 2 && sinceStriking > 12f * scale
-        fun ok(k: Int) = (world || k !in WORLD_ONLY) && (glimpses || (k != GLIMPSE && k != GHOST)) && !(busy && k in WORLD_ONLY)
+        fun ok(k: Int) = (world || k !in WORLD_ONLY) && (glimpses || (k != GLIMPSE && k != GHOST)) && !(busy && k in WORLD_ONLY) && !(noFlash && k in FLASHING)
 
         // Music first: a drop, a breakdown or a run of kicks.
         if (sinceEnd > 1.5f) {
@@ -304,6 +305,8 @@ class Moments(seed: Int = 61) {
         )
         /** Only in a Journey world: they need another world, the path or the open sky. */
         val WORLD_ONLY = setOf(DAYNIGHT, GLIMPSE, GHOST, REWIND, UPSIDE, STUTTER)
+        /** Snap the whole picture bright, inverted or in and out: left out with no flashing. */
+        val FLASHING = setOf(BLUEPRINT, THERMAL, XRAY, GHOST, STUTTER, GLITCH, CRUNCH, COMIC, HALFTONE, HYPER)
         /** Timed to a hit: their length never stretches. */
         private val TIMED = setOf(STUTTER, HYPER, GHOST, GLITCH, SLOWMO)
         val LENGTH_LABELS = listOf("Short", "Normal", "Long")

@@ -84,7 +84,7 @@ class JourneyFlock(seed: Int = 11) {
             ax *= inv; ay *= inv; az *= inv
             val along = camZ + (anchorZ[s] - travel)
             val gx = path.xAt(along) + anchorX[s]
-            val gy = JourneyPath.baseY(along).toFloat() + anchorY[s]
+            val gy = path.yAt(along) + anchorY[s]
             for (i in o until o + PER_SCHOOL) {
                 val rz = (pz[i] - cz).toFloat()
                 // Toward the middle, with the school's heading, toward the anchor.
@@ -156,7 +156,7 @@ class JourneyFlock(seed: Int = 11) {
         val o = s * PER_SCHOOL
         val along = camZ + ahead
         val bx = path.xAt(along) + anchorX[s]
-        val by = JourneyPath.baseY(along).toFloat() + anchorY[s]
+        val by = path.yAt(along) + anchorY[s]
         // A school starts tight; jellyfish start scattered through a wide stretch of water.
         val sx = if (jelly) 3.0f else 1.6f
         val sy = if (jelly) 1.8f else 0.9f

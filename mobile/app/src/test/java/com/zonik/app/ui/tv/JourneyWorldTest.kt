@@ -29,6 +29,6 @@ class JourneyWorldTest {
             assertEquals(e.name, e in open, w.large.isNotEmpty())
             assertTrue(e.name, w.spawn >= 6.0)
         }
-        assertEquals(32, JOURNEY_WORLDS.size)
+        assertEquals(38, JOURNEY_WORLDS.size)
     }
 }

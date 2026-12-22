@@ -284,6 +284,15 @@ class SettingsRepository @Inject constructor(
         dataStore.edit { prefs -> prefs[TV_JOURNEY_OPTIONS] = encoded }
     }
 
+    /** More and less of an effect, from the remote: "NAME:2" each (EffectVotes). */
+    val tvEffectVotes: Flow<List<String>> = dataStore.data.map { prefs ->
+        prefs[TV_EFFECT_VOTES]?.split(",")?.filter { it.isNotBlank() } ?: emptyList()
+    }
+
+    suspend fun setTvEffectVotes(votes: List<String>) {
+        dataStore.edit { prefs -> prefs[TV_EFFECT_VOTES] = votes.joinToString(",") }
+    }
+
     /** Motion trails on every visualizer effect. */
     val tvAmbientTrails: Flow<Boolean> = dataStore.data.map { prefs ->
         prefs[TV_AMBIENT_TRAILS] ?: false
@@ -347,6 +356,7 @@ class SettingsRepository @Inject constructor(
         private val TV_AMBIENT_COLORS = stringPreferencesKey("tv_ambient_colors")
         private val TV_AMBIENT_TRAILS = booleanPreferencesKey("tv_ambient_trails")
         private val TV_JOURNEY_OPTIONS = stringPreferencesKey("tv_journey_options")
+        private val TV_EFFECT_VOTES = stringPreferencesKey("tv_effect_votes")
         private val PHONE_AI_MIXES = booleanPreferencesKey("phone_ai_mixes")
         private val EQ_ENABLED = booleanPreferencesKey("eq_enabled")
         private val EQ_PRESET = intPreferencesKey("eq_preset")

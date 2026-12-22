@@ -202,6 +202,12 @@ enum class DemoEffect(
     PINBALL("Pinball arena", JOURNEY_BODY, halfRes = true, variant = 29, world = true),
     RIBBONSKY("Ribbon sky", JOURNEY_BODY, halfRes = true, variant = 30, world = true),
     HEXWORLD("Hex flip world", JOURNEY_BODY, halfRes = true, variant = 31, world = true),
+    COVERTUNNEL("Cover tunnel", JOURNEY_BODY, halfRes = true, variant = 32, world = true),
+    SOUNDTUNNEL("Sound tunnel", JOURNEY_BODY, halfRes = true, variant = 33, world = true),
+    BLACKHOLE("Black hole", JOURNEY_BODY, halfRes = true, variant = 34, world = true),
+    COASTER("Rollercoaster", JOURNEY_BODY, halfRes = true, variant = 35, world = true),
+    VINYL("Vinyl canyon", JOURNEY_BODY, halfRes = true, variant = 36, world = true),
+    MIRRORTUNNEL("Mirror tunnel", JOURNEY_BODY, halfRes = true, variant = 37, world = true),
     JOURNEY("Journey", JOURNEY_BODY, halfRes = true);
 
     val fragmentShader: String = HEADER + "#define VARIANT $variant\n" + body + FOOTER
@@ -231,8 +237,10 @@ float bEdge(vec2 uv) {
     return smoothstep(0.03, 0.18, length(vec2(gx, gy)));
 }
 
-vec3 shade(vec2 p) {
+vec3 look(vec2 p) {
     vec2 uv = vPos * 0.5 + 0.5;
+    // Liquid melt: the picture bends like glass along the melting edge.
+    if (uWipe >= 0.0 && uWipeKind > 19.5) uv += vec2(sin(p.y * 9.0), 1.0) * gSeam * 0.035;
     float e = uMoment.y;
     vec2 c = uv - 0.5;
     // Moments that move the picture: a kaleidoscope burst (six-way, snapped on), big pixels.
@@ -375,7 +383,98 @@ vec3 shade(vec2 p) {
     }
     return col;
 }
+
+// The glow (GLOW_FRAGMENT): light spilling from the bright parts, and with flares on, ghosts of
+// them thrown across the lens through the middle of the picture.
+vec3 shade(vec2 p) {
+    vec3 col = look(p);
+    if (uGlow.x <= 0.0) return col;
+    vec2 uv = vPos * 0.5 + 0.5;
+    col += prevAt(uv) * uGlow.x * (1.0 + 0.5 * uKick);
+    if (uGlow.y > 0.0) {
+        vec2 c = uv - 0.5;
+        vec3 g1 = prevAt(0.5 - c * 0.55);
+        vec3 g2 = prevAt(0.5 - c * 1.7) * smoothstep(0.29, 0.17, max(abs(c.x), abs(c.y)));
+        // A streak along the line of anything very bright.
+        vec3 st = (prevAt(uv + vec2(0.07, 0.0)) + prevAt(uv - vec2(0.07, 0.0)) + prevAt(uv + vec2(0.16, 0.0)) + prevAt(uv - vec2(0.16, 0.0))) * 0.25;
+        vec3 f = g1 * g1 * vec3(0.5, 0.8, 1.0) + g2 * g2 * vec3(1.0, 0.6, 0.35) + st * st * vec3(0.35, 0.55, 1.0) * 0.6;
+        col += f * uGlow.y * (1.0 - 0.6 * dot(c, c));
+    }
+    return col;
+}
 """ + FOOTER
+
+/**
+ * The glow, in three small passes (DemoRenderer.makeGlow), all at [GLOW_W] across. uGlowStep 0
+ * keeps only the bright parts of the frame in uBlit, over a faded and slightly grown copy of the
+ * last ones (uPrev) when light trails are on; 1 blurs across and 2 blurs down.
+ */
+internal val GLOW_FRAGMENT: String = HEADER + """
+uniform sampler2D uBlit;
+uniform float uBlitScale;
+uniform vec4 uGlowStep;   // step, light trails, one texel across, one texel down
+vec3 src(vec2 uv) { return texture2D(uBlit, uv).rgb; }
+void main() {
+    vec2 uv = vPos * 0.5 + 0.5;
+    if (uGlowStep.x < 0.5) {
+        vec2 d = uGlowStep.zw * 0.3;
+        vec2 lo = d;
+        vec2 hi = 1.0 - d;
+        vec3 c = (src(clamp(uv + d, lo, hi) * uBlitScale) + src(clamp(uv - d, lo, hi) * uBlitScale)
+                + src(clamp(uv + vec2(d.x, -d.y), lo, hi) * uBlitScale) + src(clamp(uv + vec2(-d.x, d.y), lo, hi) * uBlitScale)) * 0.25;
+        float l = max(c.r, max(c.g, c.b));
+        c *= smoothstep(0.38, 0.95, l);
+        if (uGlowStep.y > 0.0) c = max(c, prevAt((uv - 0.5) * 0.978 + 0.5) * uGlowStep.y - 0.006);
+        gl_FragColor = vec4(c, 1.0);
+        return;
+    }
+    vec2 d = uGlowStep.x < 1.5 ? vec2(uGlowStep.z, 0.0) : vec2(0.0, uGlowStep.w);
+    vec3 c = src(uv) * 0.204;
+    c += (src(uv + d * 1.41) + src(uv - d * 1.41)) * 0.304;
+    c += (src(uv + d * 3.4) + src(uv - d * 3.4)) * 0.094;
+    gl_FragColor = vec4(c, 1.0);
+}
+"""
+
+/**
+ * A drop's shatter (DropShatter): the frozen frame in uPrev over the live one, whole while it is
+ * held, then broken into triangles that turn, shrink and fly at the viewer. Premultiplied alpha.
+ */
+internal val SHATTER_FRAGMENT: String = HEADER + """
+uniform vec2 uShatter;   // 0..1 through the break (0 while held), a value per break
+void main() {
+    vec2 p = vec2(vPos.x * uAspect, vPos.y);
+    float t = uShatter.x;
+    if (t <= 0.0) { gl_FragColor = vec4(prevAt(vPos * 0.5 + 0.5), 1.0); return; }
+    vec2 q = p / (1.0 + 1.6 * t * t);
+    const float S = 0.3;
+    // A grid of triangles, leaning a different way each time.
+    vec2 g = q / S + uShatter.y * 7.0;
+    vec2 sk = vec2(g.x - g.y * 0.57735, g.y * 1.1547);
+    vec2 cell = floor(sk);
+    vec2 f = fract(sk);
+    float up = f.x + f.y > 1.0 ? 1.0 : 0.0;
+    float h = hash(cell * 2.0 + up);
+    // The triangle's middle, back in the picture.
+    vec2 m = cell + (up > 0.5 ? vec2(0.6667) : vec2(0.3333));
+    vec2 mid = vec2(m.x + m.y * 0.5, m.y * 0.8660254);
+    float k = clamp((t - h * 0.3) / 0.7, 0.0, 1.0);
+    float a = (h - 0.5) * 5.0 * k;
+    vec2 l = g - mid;
+    l = vec2(l.x * cos(a) - l.y * sin(a), l.x * sin(a) + l.y * cos(a)) / max(1.0 - k, 0.02);
+    vec2 w = mid + l;
+    vec2 s2 = vec2(w.x - w.y * 0.57735, w.y * 1.1547);
+    vec2 f2 = s2 - cell;
+    float up2 = f2.x + f2.y > 1.0 ? 1.0 : 0.0;
+    float inside = step(0.0, f2.x) * step(0.0, f2.y) * step(f2.x, 1.0) * step(f2.y, 1.0) * (1.0 - abs(up2 - up));
+    vec2 at = (w - uShatter.y * 7.0) * S / vec2(uAspect, 1.0) * 0.5 + 0.5;
+    // A bright rim on each piece, as on broken glass.
+    float rim = min(min(f2.x, f2.y), min(min(1.0 - f2.x, 1.0 - f2.y), abs(f2.x + f2.y - 1.0)));
+    vec3 col = prevAt(clamp(at, 0.0, 1.0)) * (1.0 - 0.3 * k) + vivid(uC0) * exp(-rim * 30.0) * 0.5 * smoothstep(0.0, 0.1, t);
+    float al = inside * (1.0 - smoothstep(0.75, 1.0, k));
+    gl_FragColor = vec4(col * al, al);
+}
+"""
 
 /**
  * The lyrics overlay (LyricsShow): a word or line, drawn white-hot over the effect in one of
@@ -671,6 +770,15 @@ uniform float uFlip;
 uniform float uKickFx;
 // 1 while a Journey world draws into the offscreen buffer: alpha carries its depth (J_DEPTH).
 uniform float uDepthOut;
+// Cover tunnel: how many covers the atlas in uPrev holds, 4 to a row (0: none, use uTex).
+uniform float uCovers;
+// Rollercoaster: its next roll (CoasterTrack.pack): middle from the camera, half length, turns, kind.
+uniform vec4 uTrack;
+// The glow over the finished frame (the blit, from the small blurred copy in uPrev): how much,
+// and the lens flares.
+uniform vec2 uGlow;
+// How close this pixel is to a transition's edge, 0..1, set by main() before shade().
+float gSeam;
 
 const float PI = 3.14159265;
 
@@ -783,6 +891,7 @@ mat2 rot(float a) { float c = cos(a); float s = sin(a); return mat2(c, s, -s, c)
  * one effect per pixel. A glowing seam in the cover's colour marks the edge, as the old demos did.
  */
 private const val FOOTER = """
+float wrapT(float a) { return a - 6.2831853 * floor(a / 6.2831853 + 0.5); }
 float wipeMask(vec2 frag, vec2 p) {
     float a = fract(atan(p.y, p.x + 1e-4) / (2.0 * PI) + 0.25);
     if (uWipeKind < 0.5) return hash(floor(frag / 12.0));                    // block dissolve
@@ -833,6 +942,13 @@ float wipeMask(vec2 frag, vec2 p) {
         vec2 cell = floor(frag / 48.0);
         return clamp((cell.x + cell.y) / 31.0, 0.0, 1.0) * 0.8 + hash(cell) * 0.2;
     }
+    if (uWipeKind > 19.5) {                                                  // liquid melt
+        // Slow blobs running down the screen: smooth, so a small pass can cut along it too.
+        float t = wrapT(uTime * PI * 8.0);
+        float n = 0.5 + 0.22 * sin(p.x * 3.3 + 1.7 * sin(p.y * 2.1 + t)) + 0.16 * sin(p.x * 6.1 - p.y * 2.7 + 1.3 * sin(p.x * 2.3 - t))
+                + 0.12 * sin(p.x * 11.0 + sin(p.y * 4.0));
+        return clamp((0.5 - vPos.y * 0.5) * 0.55 + n * 0.45, 0.0, 1.0);
+    }
     // burn: smooth value noise, so the incoming effect spreads in from scattered holes
     vec2 q = p * 2.5;
     vec2 i = floor(q);
@@ -850,8 +966,9 @@ void main() {
         float m = wipeMask(gl_FragCoord.xy, p);
         bool isIncoming = m < uWipe;
         if (isIncoming != (uWipeSide > 0.5)) discard;
-        seam = 1.0 - smoothstep(0.0, 0.035, abs(m - uWipe));
+        seam = 1.0 - smoothstep(0.0, uWipeKind > 19.5 ? 0.06 : 0.035, abs(m - uWipe));
     }
+    gSeam = seam;
     vec3 col = shade(p - uCenter - uFloat);
     col += vivid(uC0) * seam * 0.9;
 #ifdef J_DEPTH

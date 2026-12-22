@@ -67,12 +67,12 @@ class JourneyDirector(seed: Int = 41) {
 
     /**
      * [room]: the world has space off the path (an open world); [crane]: it has a floor and
-     * sky to rise into. [busy]: a portal is coming or under way, so only the chase camera.
+     * sky to rise into; [back]: there is something to see behind. [busy]: a portal is coming or under way, so only the chase camera.
      */
     fun update(
         dt: Float, clock: BeatClock?, nowMs: Long, room: Boolean, crane: Boolean,
         shots: Boolean, drops: Boolean, mirrors: Boolean, busy: Boolean,
-        low: Float, kick: Float, energy: Float,
+        low: Float, kick: Float, energy: Float, back: Boolean = true,
     ) {
         val tempo = clock?.takeIf { it.hasTempo }
         if (tempo != null) beatSec = tempo.beatMs / 1000f
@@ -99,8 +99,8 @@ class JourneyDirector(seed: Int = 41) {
                     room && crane -> intArrayOf(BACK, CRANE, SIDE, SIDE)
                     room -> intArrayOf(BACK, SIDE)
                     else -> intArrayOf(BACK)
-                }
-                cut(choices[random.nextInt(choices.size)], tempo)
+                }.filter { back || it != BACK }
+                if (choices.isNotEmpty()) cut(choices[random.nextInt(choices.size)], tempo)
             } else if (due && tempo == null) {
                 chaseSec = 0f
             }
@@ -194,7 +194,7 @@ class JourneyDirector(seed: Int = 41) {
 
     private fun lookAt(out: JourneyCamera, path: JourneyPath, camZ: Double, ahead: Double) {
         val tx = path.xAt(camZ + ahead) - out.pos[0]
-        val ty = JourneyPath.baseY(camZ + ahead).toFloat() - out.pos[1]
+        val ty = path.yAt(camZ + ahead) - out.pos[1]
         val tz = ahead.toFloat() - out.pos[2]
         val l = sqrt(tx * tx + ty * ty + tz * tz)
         out.fw[0] = tx / l; out.fw[1] = ty / l; out.fw[2] = tz / l
@@ -212,7 +212,11 @@ class JourneyDirector(seed: Int = 41) {
         const val FOG = 3
 
         /** Whether [e] has room off its path for the side shot (an open world, not the caves). */
-        fun roomIn(e: DemoEffect): Boolean = JourneyWorld.of(e).large.isNotEmpty() && e != DemoEffect.CAVES
+        fun roomIn(e: DemoEffect): Boolean = 
+            (JourneyWorld.of(e).large.isNotEmpty() && e != DemoEffect.CAVES) || e == DemoEffect.COASTER
+
+        /** Whether looking back down the path shows anything: the black hole is only ever ahead. */
+        fun backIn(e: DemoEffect): Boolean = e != DemoEffect.BLACKHOLE
 
         /** Whether [e] has a floor and open sky above it for the crane. */
         fun craneIn(e: DemoEffect): Boolean = roomIn(e) && JourneyWorld.of(e).bankOnly && e != DemoEffect.ABYSS
@@ -279,7 +283,7 @@ class JourneyBoard(seed: Int = 53) {
         if (ahead < 0.05) return
         out[0] = ahead.toFloat()
         out[1] = path.xAt(camZ + ahead) + offX
-        out[2] = JourneyPath.baseY(camZ + ahead).toFloat() + offY
+        out[2] = path.yAt(camZ + ahead) + offY
         out[3] = size
         out[4] = kind.toFloat()
     }

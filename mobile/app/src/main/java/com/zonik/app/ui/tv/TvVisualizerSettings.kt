@@ -78,6 +78,7 @@ fun TvVisualizerSettings(viewModel: TvViewModel, onBack: () -> Unit) {
     val trails by viewModel.ambientTrails.collectAsState()
     val enabled by viewModel.ambientEffects.collectAsState()
     val journeyOptions by viewModel.journeyOptions.collectAsState()
+    val votes by viewModel.effectVotes.collectAsState()
 
     val track by viewModel.currentTrack.collectAsState()
     val isPlaying by viewModel.isPlaying.collectAsState()
@@ -91,7 +92,7 @@ fun TvVisualizerSettings(viewModel: TvViewModel, onBack: () -> Unit) {
             ambientOn = ambientOn, delaySec = delaySec, beatOn = beatOn, rotateSec = rotateSec,
             infoMode = infoMode, transition = transition, transitionMs = transitionMs, colors = colors,
             trails = trails, enabled = enabled,
-            isPlaying = isPlaying, journey = journeyOptions,
+            isPlaying = isPlaying, journey = journeyOptions, votes = votes,
         ),
         actions = VisualizerSettingsActions(
             setAmbientEnabled = viewModel::setAmbientEnabled,
@@ -106,6 +107,7 @@ fun TvVisualizerSettings(viewModel: TvViewModel, onBack: () -> Unit) {
             setEffects = viewModel::setAmbientEffects,
             toggleEffect = viewModel::toggleAmbientEffect,
             setJourney = viewModel::setJourneyOptions,
+            clearVotes = viewModel::clearVotes,
         ),
     ) { effect ->
         DemoVisualizer(
@@ -139,6 +141,7 @@ internal data class VisualizerSettingsState(
     val enabled: List<DemoEffect>,
     val isPlaying: Boolean,
     val journey: JourneyOptions = JourneyOptions(),
+    val votes: Map<String, Int> = emptyMap(),
 )
 
 internal class VisualizerSettingsActions(
@@ -154,6 +157,7 @@ internal class VisualizerSettingsActions(
     val setEffects: (Set<DemoEffect>) -> Unit,
     val toggleEffect: (DemoEffect) -> Unit,
     val setJourney: (JourneyOptions) -> Unit = {},
+    val clearVotes: () -> Unit = {},
 )
 
 /** The page itself; [preview] draws the live effect into the preview box. */
@@ -274,12 +278,35 @@ internal fun TvVisualizerSettingsContent(
                 // The Journey effect's own options.
                 val j = state.journey
                 Spacer(Modifier.height(4.dp))
-                // Twenty-three rows: they scroll in a box as tall as the column beside them, and the
+                // Thirty-odd rows: they scroll in a box as tall as the column beside them, and the
                 // focused one is brought into view.
                 Column(
                     modifier = Modifier.heightIn(max = 150.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
+                    val mood = VisualizerMood.of(j)
+                    SettingRow("Mood", mood?.label ?: "Custom") {
+                        val moods = VisualizerMood.entries
+                        actions.setJourney(moods[((mood?.ordinal ?: -1) + 1) % moods.size].applyTo(j))
+                    }
+                    SettingRow("Intensity", JourneyOptions.INTENSITY_LABELS[j.intensity]) {
+                        actions.setJourney(j.copy(intensity = (j.intensity + 1) % JourneyOptions.INTENSITY_LABELS.size))
+                    }
+                    SettingRow("Glow", JourneyOptions.GLOW_LABELS[j.glow]) {
+                        actions.setJourney(j.copy(glow = (j.glow + 1) % JourneyOptions.GLOW_LABELS.size))
+                    }
+                    SettingRow("Light trails (needs glow)", if (j.lightTrails) "On" else "Off") {
+                        actions.setJourney(j.copy(lightTrails = !j.lightTrails))
+                    }
+                    SettingRow("Lens flares (needs glow)", if (j.flares) "On" else "Off") {
+                        actions.setJourney(j.copy(flares = !j.flares))
+                    }
+                    SettingRow("No flashing", if (j.noFlash) "On" else "Off") {
+                        actions.setJourney(j.copy(noFlash = !j.noFlash))
+                    }
+                    SettingRow("Shatter on the drop", if (j.shatter) "On" else "Off") {
+                        actions.setJourney(j.copy(shatter = !j.shatter))
+                    }
                     SettingRow("Journey only", if (j.only) "On" else "Off") {
                         actions.setJourney(j.copy(only = !j.only))
                     }
@@ -288,6 +315,9 @@ internal fun TvVisualizerSettingsContent(
                     }
                     SettingRow("Journey: speed", JourneyOptions.SPEED_LABELS[j.speed]) {
                         actions.setJourney(j.copy(speed = (j.speed + 1) % 3))
+                    }
+                    SettingRow("Journey: between worlds", JourneyOptions.PORTAL_LABELS[j.portal]) {
+                        actions.setJourney(j.copy(portal = (j.portal + 1) % JourneyOptions.PORTAL_LABELS.size))
                     }
                     SettingRow("Journey: rings", if (j.rings) "On" else "Off") {
                         actions.setJourney(j.copy(rings = !j.rings))
@@ -348,6 +378,9 @@ internal fun TvVisualizerSettingsContent(
                     }
                     SettingRow("Moments: world glimpses", if (j.glimpses) "On" else "Off") {
                         actions.setJourney(j.copy(glimpses = !j.glimpses))
+                    }
+                    SettingRow("Clear more and less votes", if (state.votes.isEmpty()) "None" else "${state.votes.size}") {
+                        actions.clearVotes()
                     }
                 }
             }

@@ -53,6 +53,14 @@ fun DemoVisualizer(
     lyrics: TrackLyrics? = null,
     /** The playback position (ms) and whether it is playing, asked twice a second. */
     playback: (() -> Pair<Long, Boolean>)? = null,
+    /** More and less votes for effects and worlds (EffectVotes). */
+    votes: Map<String, Int> = emptyMap(),
+    /** Covers for the Cover tunnel's walls. */
+    coverWall: CoverWall? = null,
+    /** Counts up to make the Journey leave its current world on the next beat. */
+    moveOn: Int = 0,
+    /** Told which effect or world is on screen, asked twice a second. */
+    onShown: ((DemoEffect) -> Unit)? = null,
 ) {
     // One renderer for the life of the screen: changing [effect] fades between effects on the
     // same surface instead of tearing the GL context down.
@@ -68,6 +76,17 @@ fun DemoVisualizer(
     LaunchedEffect(renderer, journeyLook) { renderer.journeyLook = journeyLook }
     LaunchedEffect(renderer, journeyOptions) { renderer.journeyOptions = journeyOptions }
     LaunchedEffect(renderer, lyrics) { renderer.lyrics = lyrics }
+    LaunchedEffect(renderer, votes) { renderer.votes = votes }
+    LaunchedEffect(renderer, coverWall) { renderer.setCoverWall(coverWall?.bitmap, coverWall?.count ?: 0) }
+    val firstMoveOn = remember { moveOn }
+    LaunchedEffect(renderer, moveOn) { if (moveOn != firstMoveOn) renderer.moveOn() }
+    val currentOnShown = androidx.compose.runtime.rememberUpdatedState(onShown)
+    LaunchedEffect(renderer) {
+        while (true) {
+            currentOnShown.value?.invoke(renderer.shown)
+            kotlinx.coroutines.delay(250L)
+        }
+    }
     // The latest lambda, without restarting the loop each time the caller recomposes.
     val currentPlayback = androidx.compose.runtime.rememberUpdatedState(playback)
     LaunchedEffect(renderer) {
@@ -108,6 +127,7 @@ fun DemoVisualizer(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+    DisposableEffect(renderer) { onDispose { renderer.release() } }
 
     AndroidView(
         modifier = modifier,

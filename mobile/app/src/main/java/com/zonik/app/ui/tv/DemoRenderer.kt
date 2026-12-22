@@ -19,9 +19,9 @@ import kotlin.math.sin
 /**
  * Draws the [DemoEffect]s on the GL thread.
  *
- * Every effect is compiled when the surface is created, so switching is instant: setting
- * [effect] fades the current one to black, swaps, and fades the new one in — the hard cut of a
- * demo changing parts, not a blend, because blending two effects would double the GPU's work.
+ * The effects are compiled in the background ([ShaderCompiler]), the one asked for first; a
+ * switch to one that is not ready yet waits for it. Setting [effect] wipes from the current one
+ * to it, each pixel one effect's, because blending two would double the GPU's work.
  *
  * Everything the UI hands over — the latest audio pulse, the beat clock, the cover and its
  * colours — goes through volatile fields and is picked up at the start of the next frame, so
@@ -69,6 +69,29 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
 
     /** The viewer's Journey options (time per world, speed, rings, fish, world order). */
     @Volatile var journeyOptions: JourneyOptions = JourneyOptions()
+    /** The viewer's more and less votes, and the track's own number for who sits a track out. */
+    @Volatile var votes: Map<String, Int> = emptyMap()
+    @Volatile private var moveOnDue = false
+    /** The effect or world on screen (the one arriving, during a switch). */
+    @Volatile var shown: DemoEffect = initial
+        private set
+
+    /** Leaves the Journey's current world on the next beat. */
+    fun moveOn() { moveOnDue = true }
+
+    /** Album covers four to a row for the Cover tunnel, and how many of the sixteen are filled. */
+    fun setCoverWall(bitmap: Bitmap?, count: Int) {
+        wall = bitmap
+        wallCount = if (bitmap == null) 0 else count
+        wallDue = true
+    }
+    @Volatile private var wall: Bitmap? = null
+    @Volatile private var wallCount = 0
+    @Volatile private var wallDue = false
+    private var wallTexture = 0
+    /** How many covers the uploaded texture holds; 0 until there is one. */
+    private var wallShown = 0
+
     /** Motion trails on every effect: each frame is laid over a faded copy of the last. */
     @Volatile var trails: Boolean = false
     @Volatile private var pendingTitle: android.graphics.Bitmap? = null
@@ -171,6 +194,28 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         fun swap() { val t = prev; prev = next; next = t }
     }
 
+    /**
+     * The glow of one effect on screen: its bright parts now and a frame ago (light trails grow
+     * out of the last ones), and two buffers to blur them in. Two sets, as for [Slot].
+     */
+    private class Glow(var prev: Target, var next: Target, val across: Target, val down: Target) {
+        fun swap() { val t = prev; prev = next; next = t }
+        fun all() = listOf(prev, next, across, down)
+    }
+    private var glowProgram: Program? = null
+    private var glowCurrent: Glow? = null
+    private var glowNext: Glow? = null
+    /** Set for the glow's own passes: which step, and this effect's glow is ready for the blit. */
+    private var glowStep = 0f
+    private var glowReady = false
+
+    /** A drop's freeze and shatter, and the frame it holds. */
+    private val shatter = DropShatter()
+    private var shatterProgram: Program? = null
+    private var frozen: Target? = null
+    /** The kick as drawn: scaled by the intensity, and with no flashing eased into a swell. */
+    private var kickSwell = 0f
+
     private var blit: Program? = null
     private var trailsProgram: Program? = null
     private var scratch: Target? = null
@@ -186,9 +231,46 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
     private var titleTexture = 0
     private var titleAspect = 4f
 
-    private val programs = HashMap<DemoEffect, Program>()
+    /**
+     * The effects compiled so far; filled by [compiler]'s thread. A new map for each surface, so
+     * one still compiling for the last surface cannot leave its dead program in this one's.
+     */
+    @Volatile private var programs = java.util.concurrent.ConcurrentHashMap<DemoEffect, Program>()
+    private var compiler: ShaderCompiler? = null
+    /** No second GL context to compile in: compile here, as each effect is needed. */
+    private var compileHere = false
+    /** An effect something is waiting for, compiled before the rest. */
+    @Volatile private var wanted: DemoEffect? = null
 
-    private var current = if (initial == DemoEffect.JOURNEY) JOURNEY_WORLDS.first() else initial
+    /** Whether [e] can be drawn now; asks for it if not. */
+    private fun ready(e: DemoEffect): Boolean {
+        if (programs.containsKey(e)) return true
+        wanted = e
+        if (compileHere) compileEffect(e, programs)
+        return programs.containsKey(e)
+    }
+
+    private fun compileEffect(e: DemoEffect, into: MutableMap<DemoEffect, Program>) {
+        val id = buildProgram(DEMO_VERTEX, e.fragmentShader, e)
+        // A uniform an effect does not use is compiled out and reports -1; skipped when drawing.
+        val locations = UNIFORM_NAMES.associateWith { GLES20.glGetUniformLocation(id, it) }
+        val attribute = GLES20.glGetAttribLocation(id, "aPos")
+        // Made in one context and used in another: it must be complete before it is handed over.
+        GLES20.glFinish()
+        into[e] = Program(id, locations, attribute)
+    }
+
+    /** What the compiler should do next: what is waited for, the Journey's worlds, the rest. */
+    private fun nextToCompile(done: Map<DemoEffect, Program>): DemoEffect? {
+        wanted?.let { if (!done.containsKey(it)) return it }
+        return (sequenceOf(current) + journeyWorlds + journeyInterludes + DemoEffect.entries)
+            .firstOrNull { it != DemoEffect.JOURNEY && !done.containsKey(it) }
+    }
+
+    /** The screen is going away: stop compiling. */
+    fun release() { compiler?.stop() }
+
+    @Volatile private var current = if (initial == DemoEffect.JOURNEY) JOURNEY_WORLDS.first() else initial
 
     /** The Journey: which world it is flying to, when the next portal opens, the gate. */
     private val journey = JourneySequencer()
@@ -227,6 +309,11 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
     private val markScreen = FloatArray(JourneyLandmarks.SLOTS * 4)
     /** The camera's occasional rolls and barrel rolls. */
     private val roll = JourneyRoll()
+    /** The Rollercoaster's rolls. */
+    private val coaster = CoasterTrack()
+    private val trackData = FloatArray(4)
+    /** The Rollercoaster's climb to a drop and its launch. */
+    private val coasterDrop = CoasterDrop()
     /** Runs of rings to fly through, on the beat, in every world. */
     private val hoops = JourneyHoops()
     private val hoopData = FloatArray(JourneyHoops.SLOTS * 8)
@@ -342,16 +429,17 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
     private var fpsFrames = 0
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        programs.clear()
-        for (e in DemoEffect.entries) {
-            val id = buildProgram(DEMO_VERTEX, e.fragmentShader, e)
-            // A uniform an effect does not use is compiled out and reports -1; skipped below.
-            val locations = UNIFORM_NAMES.associateWith { GLES20.glGetUniformLocation(id, it) }
-            programs[e] = Program(id, locations, GLES20.glGetAttribLocation(id, "aPos"))
-        }
+        compiler?.stop()
+        val mine = java.util.concurrent.ConcurrentHashMap<DemoEffect, Program>()
+        programs = mine
+        val c = ShaderCompiler({ nextToCompile(mine) }, { compileEffect(it, mine) })
+        compileHere = !c.start()
+        compiler = c.takeIf { !compileHere }
         blit = buildPass(BLIT_FRAGMENT)
         trailsProgram = buildPass(TRAILS_FRAGMENT)
         lyricProgram = buildPass(LYRIC_FRAGMENT)
+        glowProgram = buildPass(GLOW_FRAGMENT)
+        shatterProgram = buildPass(SHATTER_FRAGMENT)
         flockProgram = buildPass(FLOCK_FRAGMENT, FLOCK_VERTEX).also {
             flockShape = GLES20.glGetAttribLocation(it.id, "aShape")
             flockFish = GLES20.glGetAttribLocation(it.id, "aFish")
@@ -360,6 +448,12 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         scratch = null
         slotCurrent = null
         slotNext = null
+        glowCurrent = null
+        glowNext = null
+        frozen = null
+        wallTexture = 0
+        wallShown = 0
+        wallDue = wall != null
 
         fade = 0f
         next = null
@@ -409,7 +503,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, historyTexture)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_REPEAT)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_NEAREST)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
         GLES20.glTexImage2D(
             GLES20.GL_TEXTURE_2D, 0, GLES20.GL_LUMINANCE, SPECTRUM_BANDS, HISTORY_ROWS, 0,
@@ -432,10 +526,14 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         surfaceHeight = height.coerceAtLeast(1)
         listOfNotNull(scratch, slotCurrent?.prev, slotCurrent?.next, slotNext?.prev, slotNext?.next)
             .forEach { deleteTarget(it) }
+        (glowCurrent?.all().orEmpty() + glowNext?.all().orEmpty() + listOfNotNull(frozen)).forEach { deleteTarget(it) }
         // RGBA: a Journey world leaves its depth in alpha there for the fish (FLOCK_FRAGMENT).
         scratch = makeTarget(alpha = true)
         slotCurrent = Slot(makeTarget(), makeTarget())
         slotNext = Slot(makeTarget(), makeTarget())
+        glowCurrent = makeGlowSet()
+        glowNext = makeGlowSet()
+        frozen = makeTarget()
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
     }
 
@@ -451,13 +549,16 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         return ids[0]
     }
 
-    /** A surface-sized offscreen buffer, cleared to black. */
-    private fun makeTarget(alpha: Boolean = false): Target {
+    private fun glowTarget() = makeTarget(width = GLOW_W, height = GLOW_H)
+    private fun makeGlowSet() = Glow(glowTarget(), glowTarget(), glowTarget(), glowTarget())
+
+    /** An offscreen buffer, the surface's size unless told, cleared to black. */
+    private fun makeTarget(alpha: Boolean = false, width: Int = surfaceWidth, height: Int = surfaceHeight): Target {
         GLES20.glActiveTexture(GLES20.GL_TEXTURE7)
         val tex = makeTexture(GLES20.GL_LINEAR)
         val format = if (alpha) GLES20.GL_RGBA else GLES20.GL_RGB
         GLES20.glTexImage2D(
-            GLES20.GL_TEXTURE_2D, 0, format, surfaceWidth, surfaceHeight, 0,
+            GLES20.GL_TEXTURE_2D, 0, format, width, height, 0,
             format, GLES20.GL_UNSIGNED_BYTE, null
         )
         val ids = IntArray(1)
@@ -489,7 +590,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         val id = buildProgram(vertex, fragment, DemoEffect.TUNNEL)
         return Program(
             id,
-            (UNIFORM_NAMES + listOf("uBlit", "uCur")).associateWith { GLES20.glGetUniformLocation(id, it) },
+            (UNIFORM_NAMES + listOf("uBlit", "uCur", "uGlow", "uGlowStep", "uShatter")).associateWith { GLES20.glGetUniformLocation(id, it) },
             GLES20.glGetAttribLocation(id, "aPos")
         )
     }
@@ -500,12 +601,19 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         lastFrameNs = now
         logFps(now)
 
+        if (!ready(current)) {
+            // The very first effect is still compiling: black, and no time passes.
+            GLES20.glClearColor(0f, 0f, 0f, 1f)
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+            return
+        }
         pendingCover?.let { uploadCover(it) }
         advance(dt)
         uploadSpectrum()
         uploadHistory()
         uploadWave()
         pendingTitle?.let { uploadTitle(it) }
+        if (wallDue) uploadWall()
 
         // Only fades in from black when the surface first appears; switching effects uses a
         // transition instead.
@@ -513,6 +621,8 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         if (current.world || next?.world == true) {
             val now = System.currentTimeMillis()
             val camZ = phase * 3.0 * Math.PI
+            path.easeHills((next ?: current) == DemoEffect.COASTER, dt)
+            coaster.update(travel)
             motion.update(beatClock, now, dt, camZ, cruiseUnits, path)
             camera.update(dt, camZ, path)
             landmarks.update(JourneyWorld.of(next ?: current), travel, camZ, cruiseUnits, beatClock, now, dt, path)
@@ -523,7 +633,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
                 dt, beatClock, now, JourneyDirector.roomIn(shownNow), JourneyDirector.craneIn(shownNow),
                 shots = o.camera, drops = o.drops, mirrors = o.mirror,
                 busy = journey.gate > 0f || next != null || sincePortal < 1.5f,
-                low = low, kick = kick, energy = motion.energy,
+                low = low, kick = kick, energy = motion.energy, back = JourneyDirector.backIn(shownNow),
             )
             director.apply(camera, shotCam, path, camZ)
             board.update(dt, travel, JourneyWorld.of(shownNow).spawn, JourneyDirector.roomIn(shownNow), o.boards, titleText)
@@ -548,11 +658,18 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         advanceJourney()
         updateTransition(dt)
         val o = journeyOptions
+        shown = next ?: current
+        val caught = shatter.update(
+            dt, beatClock, System.currentTimeMillis(), o.shatter && o.drops && fade >= 1f,
+            dropNow = shown.world && director.dropAge == 0f,
+        )
+        // The frame already on screen is gone by now, so the one caught is this one, drawn below.
         advanceLyrics(dt)
         advanceHexFlip(dt)
         moments.update(
             dt, beatClock, System.currentTimeMillis(), low, kick, world = current.world && next == null,
             mode = o.moments, rate = o.momentRate, glimpses = o.glimpses, length = o.momentLength,
+            noFlash = o.noFlash,
             busy = next != null || journey.gate > 0f || sincePortal < 1.5f,
         )
         if (moments.kind != momentKind) {
@@ -570,7 +687,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         }
         val other = glimpseWorld
         val reveal = moments.reveal
-        if (incoming == null && other != null && current.world && reveal > 0.01f) {
+        if (incoming == null && other != null && current.world && reveal > 0.01f && ready(other)) {
             // A glimpse of another world through an iris that opens and closes again, or a
             // ghost of it dissolved in: drawn the way a transition is, each pixel one world's.
             // The resolution is left alone meanwhile; the second world can cost more.
@@ -591,6 +708,8 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
             draw(current, wipe = transition, incomingSide = false)
             draw(incoming, wipe = transition, incomingSide = true)
         }
+        if (caught) catchFrame()
+        if (shatter.active) drawShatter()
         // The flying words over everything.
         drawLyrics()
     }
@@ -603,7 +722,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
     private fun updateTransition(dt: Float) {
         val incoming = next
         if (incoming != null) {
-            transition += dt / (if (portal) PORTAL_SEC else transitionSec.coerceAtLeast(0.1f))
+            transition += dt / (if (portal && wipeKind == WIPE_LIQUID) LIQUID_SEC else if (portal) PORTAL_SEC else transitionSec.coerceAtLeast(0.1f))
             if (transition >= 1f) {
                 current = incoming
                 lookCurrent = lookNext
@@ -612,6 +731,9 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
                 val done = slotNext
                 slotNext = slotCurrent
                 slotCurrent = done
+                val glowDone = glowNext
+                glowNext = glowCurrent
+                glowCurrent = glowDone
                 DebugLog.d("DemoRenderer", "Effect -> ${current.name}")
             }
             return
@@ -621,6 +743,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
             waitedForBeat = 0f
             return
         }
+        if (!ready(requested)) return
         waitedForBeat += dt
         // World to world is a portal: the Journey times its own (on the beat, or a drop), and
         // a rotation between two worlds flies through one too rather than wiping.
@@ -634,11 +757,16 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
             waitedForBeat = 0f
             // A feedback effect coming in starts from black, not from the last one's leftovers.
             slotNext?.let { clearTarget(it.prev); clearTarget(it.next) }
+            glowNext?.let { clearTarget(it.prev) }
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
             val style = transitionStyle
             // "Mixed" picks at random, never the same wipe twice running.
             wipeKind = when {
-                portal -> WIPE_IRIS
+                portal -> when (journeyOptions.portal) {
+                    1 -> WIPE_IRIS
+                    2 -> WIPE_LIQUID
+                    else -> if (kotlin.random.Random.nextBoolean()) WIPE_IRIS else WIPE_LIQUID
+                }
                 style in 0 until WIPE_KINDS -> style
                 else -> (wipeKind + 1 + kotlin.random.Random.nextInt(WIPE_KINDS - 1)) % WIPE_KINDS
             }
@@ -663,20 +791,24 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
             // pass can skip the pixels the other side of the wipe owns, drawn a little past the
             // edge so the upscale never reaches stale ones. The other wipes use the pixel grid,
             // so their small pass draws everything.
+            // Melting is placed the same way, with more room for the bent edge (BLIT_FRAGMENT).
+            val margin = if (wipeKind == WIPE_LIQUID) LIQUID_MARGIN else IRIS_MARGIN
             val passWipe = when {
-                wipe < 0f || wipeKind != WIPE_IRIS -> -1f
-                incomingSide -> wipe + IRIS_MARGIN
-                else -> wipe - IRIS_MARGIN
+                wipe < 0f || (wipeKind != WIPE_IRIS && wipeKind != WIPE_LIQUID) -> -1f
+                incomingSide -> wipe + margin
+                else -> wipe - margin
             }
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, pass.fbo)
             GLES20.glViewport(0, 0, w, h)
             depthOut = e.world && JourneyWorld.of(e).flock
             drawWith(prog, e, passWipe, incomingSide, 1f, prevTex = 0, srcTex = 0)
             depthOut = false
+            blitScale = w / surfaceWidth.toFloat()
+            val glow = makeGlow(e, incomingSide, pass.tex)
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
             GLES20.glViewport(0, 0, surfaceWidth, surfaceHeight)
-            blitScale = w / surfaceWidth.toFloat()
-            drawWith(scaler, e, wipe, incomingSide, fade, prevTex = 0, srcTex = pass.tex)
+            drawWith(scaler, e, wipe, incomingSide, fade, prevTex = glow, srcTex = pass.tex)
+            glowReady = false
             // The fish over the world, before the other side of a transition reuses the buffer.
             if (e.world && e == flockWorld) drawFlock(e, wipe, incomingSide, pass.tex)
             blitScale = 1f
@@ -690,6 +822,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
                 drawWith(prog, e, -1f, false, 1f, prevTex = 0, srcTex = 0)
                 GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
                 blitScale = 1f
+                // No glow: these have none without the moment either.
                 drawWith(scaler, e, wipe, incomingSide, fade, prevTex = 0, srcTex = pass.tex)
                 return
             }
@@ -719,9 +852,69 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
             drawWith(trailsPass, e, -1f, false, 1f, prevTex = slot.prev.tex, srcTex = pass.tex)
             blitScale = 1f
         }
+        val glow = makeGlow(e, incomingSide, slot.next.tex)
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
-        drawWith(scaler, e, wipe, incomingSide, fade, prevTex = 0, srcTex = slot.next.tex)
+        GLES20.glViewport(0, 0, surfaceWidth, surfaceHeight)
+        drawWith(scaler, e, wipe, incomingSide, fade, prevTex = glow, srcTex = slot.next.tex)
+        glowReady = false
         slot.swap()
+    }
+
+    /**
+     * Makes the glow of the frame in [sceneTex] (drawn at [blitScale]): its bright parts at
+     * [GLOW_W] across, blurred both ways. Returns the texture for the blit, or 0 with the glow off.
+     */
+    private fun makeGlow(e: DemoEffect, incomingSide: Boolean, sceneTex: Int): Int {
+        glowReady = false
+        val o = journeyOptions
+        val prog = glowProgram ?: return 0
+        val g = (if (incomingSide) glowNext else glowCurrent) ?: return 0
+        if (o.glow == 0) return 0
+        GLES20.glViewport(0, 0, GLOW_W, GLOW_H)
+        glowStep = 0f
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, g.next.fbo)
+        drawWith(prog, e, -1f, false, 1f, prevTex = g.prev.tex, srcTex = sceneTex)
+        glowStep = 1f
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, g.across.fbo)
+        drawWith(prog, e, -1f, false, 1f, prevTex = 0, srcTex = g.next.tex)
+        glowStep = 2f
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, g.down.fbo)
+        drawWith(prog, e, -1f, false, 1f, prevTex = 0, srcTex = g.across.tex)
+        g.swap()
+        glowReady = true
+        return g.down.tex
+    }
+
+    /** Copies the finished frame, for the shatter to hold and break. */
+    private fun catchFrame() {
+        val t = frozen ?: return
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE5)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, t.tex)
+        GLES20.glCopyTexSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, 0, 0, surfaceWidth, surfaceHeight)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+    }
+
+    /** The caught frame over the live one: whole, then in flying pieces. */
+    private fun drawShatter() {
+        val prog = shatterProgram ?: return
+        val t = frozen ?: return
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        drawWith(prog, current, -1f, false, 1f, prevTex = t.tex, srcTex = 0)
+        GLES20.glDisable(GLES20.GL_BLEND)
+    }
+
+    /** The Cover tunnel's covers, on their own texture; without them it uses the playing cover. */
+    private fun uploadWall() {
+        wallDue = false
+        val b = wall
+        if (b == null) { wallShown = 0; return }
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE5)
+        if (wallTexture == 0) wallTexture = makeTexture(GLES20.GL_LINEAR)
+        else GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, wallTexture)
+        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, b, 0)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        wallShown = wallCount
     }
 
     /**
@@ -775,7 +968,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         val now = System.currentTimeMillis()
         val pos = if (playAt == 0L) null else playPos + (if (playing) now - playAt else 0L)
         val o = journeyOptions
-        if (lyricsShow.update(dt, pos, playing, beatClock, now, o.lyrics, o.lyricRate, o.lyricStyle, o.lyricClean)) {
+        if (lyricsShow.update(dt, pos, playing, beatClock, now, o.lyrics, o.lyricRate, o.lyricStyle, o.lyricClean, o.noFlash)) {
             val text = lyricsShow.text ?: return
             val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                 color = android.graphics.Color.WHITE
@@ -829,6 +1022,8 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
     /** The worlds' camera roll: halls and open worlds with a floor bank gently, lattices roll right round. */
     private fun journeyRoll(e: DemoEffect): Float {
         val rollDrift = 0.08f * sin(time * Math.PI * 2.0).toFloat()
+        // The Rollercoaster rolls with its rails, and only with them.
+        if (e == DemoEffect.COASTER) return coaster.rollAt(travel) + motion.bank
         return if (JourneyWorld.of(e).bankOnly) {
             0.25f * sin(spin * Math.PI).toFloat() + rollDrift + motion.bank + roll.value
         } else {
@@ -890,7 +1085,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
             val angle = zoomTurn + spin * Math.PI
             u2("uZoomRot", kotlin.math.cos(angle).toFloat(), kotlin.math.sin(angle).toFloat())
             u1("uZoomScale", zoomScale.toFloat())
-            u1("uZoomFlash", zoomFlash)
+            u1("uZoomFlash", if (journeyOptions.noFlash) zoomFlash * 0.25f else zoomFlash)
             u1("uPre", t.preperiod.toFloat())
             u1("uPer", t.period.toFloat())
             val c = t.cycle
@@ -952,10 +1147,17 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
                     director.mirror.toFloat(),
                 )
             }
+            uniforms["uTrack"]?.let {
+                if (it >= 0) {
+                    coaster.pack(trackData, travel)
+                    GLES20.glUniform4fv(it, 1, trackData, 0)
+                }
+            }
             u2("uFall", rainFall.toFloat(), snowFall.toFloat())
             uniforms["uDrop"]?.let {
                 if (it >= 0) {
-                    if (journeyOptions.drops) GLES20.glUniform4f(it, director.flash, director.shock, director.invert, 0f)
+                    if (journeyOptions.drops && journeyOptions.noFlash) GLES20.glUniform4f(it, 0f, director.shock, 0f, 0f)
+                    else if (journeyOptions.drops) GLES20.glUniform4f(it, director.flash, director.shock, director.invert, 0f)
                     else GLES20.glUniform4f(it, 0f, 1f, 0f, 0f)
                 }
             }
@@ -971,10 +1173,18 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         uniforms["uBalls"]?.let { if (it >= 0) GLES20.glUniform3fv(it, 5, balls, 0) }
         uniforms["uTunnel"]?.let { if (it >= 0) GLES20.glUniform3fv(it, 9, tunnelRings, 0) }
         u1("uTwist", (sin(drift * 1.3) * 0.06).toFloat() + mid * 0.05f)
-        u1("uLow", low)
-        u1("uMid", mid)
-        u1("uHigh", high)
-        u1("uKick", kick)
+        val gain = journeyOptions.gain
+        u1("uLow", (low * gain).coerceAtMost(1f))
+        u1("uMid", (mid * gain).coerceAtMost(1f))
+        u1("uHigh", (high * gain).coerceAtMost(1f))
+        u1("uKick", ((if (journeyOptions.noFlash) kickSwell else kick) * gain).coerceAtMost(1f))
+        uniforms["uGlow"]?.let {
+            if (it >= 0) GLES20.glUniform2f(it, if (glowReady) journeyOptions.glowAmount else 0f, if (journeyOptions.flares) FLARES else 0f)
+        }
+        uniforms["uGlowStep"]?.let {
+            if (it >= 0) GLES20.glUniform4f(it, glowStep, if (journeyOptions.lightTrails) LIGHT_TRAILS else 0f, 1f / GLOW_W, 1f / GLOW_H)
+        }
+        uniforms["uShatter"]?.let { if (it >= 0) GLES20.glUniform2f(it, shatter.progress, shatter.param) }
         u1("uBeat", beatClock?.anticipation(System.currentTimeMillis()) ?: 0f)
         val c = when (look.mode) {
             "RANDOM" -> look.random
@@ -1003,9 +1213,11 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         }
         uniforms["uTitle"]?.let { if (it >= 0) GLES20.glUniform1i(it, 4) }
-        if (prevTex != 0) {
+        val covers = if (prevTex == 0 && uniforms["uCovers"]?.let { it >= 0 } == true) wallTexture.takeIf { wallShown > 0 } ?: 0 else 0
+        u1("uCovers", if (covers != 0) wallShown.toFloat() else 0f)
+        if (prevTex != 0 || covers != 0) {
             GLES20.glActiveTexture(GLES20.GL_TEXTURE5)
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, prevTex)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, if (prevTex != 0) prevTex else covers)
             uniforms["uPrev"]?.let { if (it >= 0) GLES20.glUniform1i(it, 5) }
         }
         if (srcTex != 0) {
@@ -1072,6 +1284,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         }
         lastOnset = target.onset
         kick *= exp(-dt * KICK_DECAY)
+        kickSwell += (kick * 0.6f - kickSwell) * (1f - exp(-dt * SWELL_RATE))
 
         // Bass is the throttle; the kick is a shove.
         // The open sky flies faster: there is room, and the structures are far apart.
@@ -1090,8 +1303,21 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         // A portal is a rush: the camera surges through the gate and settles again.
         sincePortal += dt
         if (sincePortal < PORTAL_BURST_SEC) speed += PORTAL_BURST * sin(Math.PI * sincePortal / PORTAL_BURST_SEC).toFloat()
+        // Slower up the Rollercoaster's hills and faster down them.
+        if (current == DemoEffect.COASTER) {
+            val camZ = phase * 3.0 * Math.PI
+            speed *= 1f - 0.4f * path.slopeAt(camZ).coerceIn(-1.2f, 1.2f)
+            speed = coasterDrop.update(
+                dt, travel, camZ, speed * GATE_UNITS_PER_PHASE,
+                beatClock?.takeIf { journeyOptions.drops }?.msToDrop(System.currentTimeMillis(), 0f, CoasterDrop.WINDOW_MS),
+                // The director hears drops the grid does not know of; it runs after this, so last frame's.
+                dropNow = director.dropAge == 0f,
+            ) / GATE_UNITS_PER_PHASE
+        } else {
+            coasterDrop.reset()
+        }
         // Moments: slow motion, a stutter, or a rewind back along the path.
-        speed *= moments.speedScale
+        if (!coasterDrop.climbing) speed *= moments.speedScale
         phase = ((phase + speed * dt) % WRAP + WRAP) % WRAP
         travel += speed * dt * GATE_UNITS_PER_PHASE
         spin = (spin + (0.012f + mid * 0.03f) * dt) % WRAP
@@ -1321,7 +1547,15 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
             return
         }
         journey.lengthScale = journeyOptions.lengthScale
-        journey.interludes = if (journeyOptions.interludes) journeyInterludes else emptyList()
+        journey.votes = votes
+        journey.voteSeed = journeyLook.order
+        if (moveOnDue) journey.moveOn()
+        moveOnDue = false
+        journey.interludes = when {
+            !journeyOptions.interludes -> emptyList()
+            journeyOptions.noFlash -> journeyInterludes - FLASHING_EFFECTS
+            else -> journeyInterludes
+        }
         journey.update(
             current, journeyWorlds, if (journeyOptions.shuffle) journeyLook.order else JourneySequencer.FIXED_ORDER,
             beatClock, System.currentTimeMillis(),
@@ -1675,6 +1909,18 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         /** How far past the wipe edge a small iris pass draws, in wipe units. */
         const val IRIS_MARGIN = 0.03f
         const val PORTAL_SEC = 0.9f
+        /** Liquid melt, in [DEMO_TRANSITIONS]: the other portal, slower, and its small pass's margin. */
+        const val WIPE_LIQUID = 20
+        const val LIQUID_SEC = 1.4f
+        const val LIQUID_MARGIN = 0.1f
+        /** The glow's buffers: small is what makes the blur wide and cheap. */
+        const val GLOW_W = 160
+        const val GLOW_H = 90
+        const val FLARES = 0.55f
+        /** How much of last frame's light a light trail keeps. */
+        const val LIGHT_TRAILS = 0.93f
+        /** No flashing: how quickly the kick's swell follows it, per second. */
+        const val SWELL_RATE = 5f
         /** The portal's surge: extra uPhase per second at its peak, and how long it lasts. */
         const val PORTAL_BURST = 0.45f
         const val PORTAL_BURST_SEC = 1.4f
@@ -1704,7 +1950,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
             "uPre", "uPer", "uCyc0", "uCyc1", "uCyc2", "uSkip", "uA", "uZ0",
             "uSpectrum", "uRings", "uWave", "uTitle", "uTitleAspect", "uPrev", "uPx", "uHeight", "uTunnel", "uBlitScale", "uRainbow", "uDrops", "uKicks",
             "uPath", "uPathOn", "uGate", "uSeed", "uCam", "uCell", "uMood", "uMarks",
-            "uMarkScr", "uCamRo", "uCamFw", "uCamRt", "uCamUp", "uLens", "uHistory", "uSky", "uFall", "uDrop", "uBoard", "uBoard2", "uKickFx", "uMoment", "uLyric", "uLyric2", "uWordAspect", "uFlip", "uDepthOut", "uHoops", "uFlockStyle", "uStyle",
+            "uMarkScr", "uCamRo", "uCamFw", "uCamRt", "uCamUp", "uLens", "uHistory", "uSky", "uFall", "uDrop", "uBoard", "uBoard2", "uKickFx", "uMoment", "uLyric", "uLyric2", "uWordAspect", "uFlip", "uDepthOut", "uHoops", "uFlockStyle", "uStyle", "uCovers", "uTrack",
             "uC0", "uC1", "uC2", "uTex",
         )
 

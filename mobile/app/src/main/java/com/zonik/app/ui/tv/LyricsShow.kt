@@ -40,6 +40,8 @@ class LyricsShow(seed: Int = 71) {
         private set
     private var age = 0f
     private var life = 2f
+    /** No flashing: the styles that flicker or slam in white give way to the hurled word. */
+    private var calm = false
 
     val active: Boolean get() = text != null
 
@@ -58,8 +60,9 @@ class LyricsShow(seed: Int = 71) {
      */
     fun update(
         dt: Float, positionMs: Long?, playing: Boolean, clock: BeatClock?, nowMs: Long,
-        mode: Int, rate: Int, styleOption: Int, clean: Boolean,
+        mode: Int, rate: Int, styleOption: Int, clean: Boolean, noFlash: Boolean = false,
     ): Boolean {
+        calm = noFlash
         if (text != null) {
             age += dt
             t = (age / life).coerceIn(0f, 1f)
@@ -114,6 +117,7 @@ class LyricsShow(seed: Int = 71) {
             do { s = 1 + random.nextInt(STYLES) } while (s == lastStyle && STYLES > 1)
             s
         }
+        if (calm && (style == GLITCH || style == NEON || style == SLAM)) style = HURL
         lastStyle = style
         text = chosen
         isLine = mode == 2

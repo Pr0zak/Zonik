@@ -79,13 +79,41 @@ DEFAULTS: dict = {
     "lyrics_clean": False,
     # Whether the server may look lyrics up on LRCLIB (sends artist, title, album, duration).
     "lyrics_online": True,
+    # The whole picture, on every effect: how much glow and how hard it follows the music (0-4).
+    "glow": 2,
+    "intensity": 2,
+    # No flashes, inverts or strobes; kicks swell instead of snapping.
+    "no_flash": False,
+    "light_trails": False,
+    "lens_flares": True,
+    # The picture freezes just before a drop and shatters on it.
+    "drop_shatter": True,
+    # How one Journey world opens into the next: 0 mixed, 1 iris, 2 liquid melt.
+    "journey_portal": 0,
+    # More and less of an effect or world, from the TV remote: "NAME:n", n from -2 to 2.
+    "effect_votes": [],
 }
+
+# One-press moods for the web page: each sets these keys and leaves the rest alone. The app has
+# the same table (VisualizerMood in VisualizerMoods.kt); keep the two in step.
+_MOOD_KEYS = ("journey_speed", "journey_length", "intensity", "glow", "light_trails", "lens_flares", "moments",
+              "moments_rate", "journey_drops", "journey_mirror", "journey_kick_fx", "drop_shatter", "journey_portal")
+MOODS: list[dict] = [
+    {"name": name, "config": dict(zip(_MOOD_KEYS, values, strict=True))}
+    for name, values in (
+        ("Calm", (0, 2, 1, 2, True, False, 1, 0, False, False, False, False, 2)),
+        ("Party", (2, 0, 4, 3, True, True, 3, 2, True, True, True, True, 0)),
+        ("Trippy", (1, 1, 3, 3, True, False, 3, 2, True, True, True, True, 2)),
+        ("Cinema", (0, 2, 2, 2, False, True, 1, 1, True, False, False, False, 1)),
+    )
+]
 
 TRANSITIONS = [
     "Block dissolve", "Iris", "Clock sweep", "Ragged wipe", "Checkerboard",
     "Diamond", "Spiral", "Venetian blinds", "Split doors", "Radiating dissolve",
     "Melt", "Hexagons", "Shatter", "Star iris", "Wavy iris",
     "Pinwheel", "Rings", "Interlace", "Block cascade", "Burn",
+    "Liquid melt",
 ]
 
 # The choices the TV's settings screen cycles through, with its labels, for the web page.
@@ -106,6 +134,9 @@ OPTIONS: dict = {
     "journey_ring_pattern": [[0, "Mixed"], [1, "Straight"], [2, "Corkscrew"], [3, "Narrowing"],
                              [4, "Long runs"], [5, "Sweeping curve"]],
     "journey_style": [[0, "Mixed"], [1, "As made"], [2, "Duotone"], [3, "Night"]],
+    "glow": [[0, "Off"], [1, "Soft"], [2, "Normal"], [3, "Strong"], [4, "Full"]],
+    "intensity": [[0, "Gentle"], [1, "Soft"], [2, "Normal"], [3, "Strong"], [4, "Full"]],
+    "journey_portal": [[0, "Mixed"], [1, "Iris"], [2, "Liquid melt"]],
     "moments": [[0, "Off"], [1, "Subtle"], [2, "Mixed"], [3, "Striking"]],
     "moments_rate": [[0, "Rare"], [1, "Normal"], [2, "Often"]],
     "moments_length": [[0, "Short"], [1, "Normal"], [2, "Long"]],
@@ -159,6 +190,7 @@ def _payload(row: TvVisualizerConfig | None) -> dict:
         "config": {**DEFAULTS, **_clean(stored)},
         "defaults": DEFAULTS,
         "options": OPTIONS,
+        "moods": MOODS,
         "updated_at": _iso(row.updated_at) if row else None,
         "updated_by": row.updated_by if row else None,
     }

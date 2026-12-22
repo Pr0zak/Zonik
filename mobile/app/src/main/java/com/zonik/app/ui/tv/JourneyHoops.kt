@@ -58,7 +58,7 @@ class JourneyHoops(seed: Int = 23) {
             if (z[i].isNaN()) continue
             val along = camZ + (z[i] - travel)
             val tx = path.xAt(along)
-            val ty = JourneyPath.baseY(along).toFloat()
+            val ty = path.yAt(along)
             if (x[i].isNaN()) {
                 x[i] = tx
                 y[i] = ty

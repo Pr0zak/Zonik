@@ -195,6 +195,16 @@ data class TvVisualizerConfig(
     @SerialName("lyrics_rate") val lyricsRate: Int? = null,
     @SerialName("lyrics_style") val lyricsStyle: Int? = null,
     @SerialName("lyrics_clean") val lyricsClean: Boolean? = null,
+    // The whole picture, on every effect.
+    val glow: Int? = null,
+    val intensity: Int? = null,
+    @SerialName("no_flash") val noFlash: Boolean? = null,
+    @SerialName("light_trails") val lightTrails: Boolean? = null,
+    @SerialName("lens_flares") val lensFlares: Boolean? = null,
+    @SerialName("drop_shatter") val dropShatter: Boolean? = null,
+    @SerialName("journey_portal") val journeyPortal: Int? = null,
+    /** More and less of an effect, as "NAME:2" (EffectVotes). */
+    @SerialName("effect_votes") val effectVotes: List<String>? = null,
 ) {
     companion object {
         /** A config carrying just the Journey's options. */
@@ -204,6 +214,7 @@ data class TvVisualizerConfig(
             journeyCamera = o.camera, journeyDrops = o.drops, journeyWeather = o.weather, journeyBoards = o.boards, journeyMirror = o.mirror, journeyKickFx = o.kickFx, journeyInterludes = o.interludes,
             moments = o.moments, momentsRate = o.momentRate, momentsGlimpses = o.glimpses, journeyOnly = o.only, momentsLength = o.momentLength,
             lyrics = o.lyrics, lyricsRate = o.lyricRate, lyricsStyle = o.lyricStyle, lyricsClean = o.lyricClean,
+            glow = o.glow, intensity = o.intensity, noFlash = o.noFlash, lightTrails = o.lightTrails, lensFlares = o.flares, dropShatter = o.shatter, journeyPortal = o.portal,
         )
     }
 }

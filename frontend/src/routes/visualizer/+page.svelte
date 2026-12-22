@@ -15,11 +15,14 @@
 	const COLOR = 'var(--color-visualizer)';
 
 	let shaders = $state(null);
+	// Every card shows a still (scripts/render-tv-stills.mjs); only the one pointed at, and the
+	// large view, run live. The engine is made for the first of those.
+	const stills = Object.fromEntries(
+		Object.entries(import.meta.glob('$lib/tv-stills/*.webp', { eager: true, query: '?url', import: 'default' }))
+			.map(([path, url]) => [path.split('/').pop().replace('.webp', ''), url]));
 	let engine = null;
-	// Cards can mount before the engine exists (they render as soon as the data arrives), so
-	// the preview action waits on this rather than reading `engine` once.
-	let resolveEngine;
-	const engineReady = new Promise((r) => (resolveEngine = r));
+	let live = $state(null); // id of the effect whose card is playing
+	let liveTimer;
 	let engineError = $state('');
 	let cfg = $state(null); // { config, defaults, options, updated_at, updated_by }
 	let stats = $state(null);
@@ -72,16 +75,13 @@
 			loadError = `Couldn't load the visualizer: ${e.message || 'no answer from the server'}`;
 			return;
 		}
-		try {
-			engine = new TvPreviewEngine(shaders);
-			resolveEngine(engine);
-		} catch (e) {
-			engineError = e.message;
-		}
 		loadStats();
 	});
 
-	onDestroy(() => engine?.destroy());
+	onDestroy(() => {
+		clearTimeout(liveTimer);
+		engine?.destroy();
+	});
 
 	async function save(patch) {
 		saving = true;
@@ -94,6 +94,16 @@
 			saving = false;
 		}
 	}
+
+	// The mood whose settings are all in place, or none once something in it was changed.
+	let mood = $derived(cfg?.moods?.find((m) => Object.entries(m.config).every(([k, v]) => cfg.config[k] === v))?.name ?? null);
+
+	// "More" and "less" from the TV's remote: effect id -> -2..2.
+	let votes = $derived(Object.fromEntries((cfg?.config.effect_votes ?? []).map((v) => {
+		const [id, n] = v.split(':');
+		return [id, Number(n)];
+	})));
+	const VOTE_LABELS = { 2: 'Much more', 1: 'More', '-1': 'Less', '-2': 'Much less' };
 
 	function setEffect(id, on) {
 		const next = new Set(off);
@@ -111,22 +121,29 @@
 		save({ effects_off: [...next] });
 	}
 
-	/** Svelte action: render an effect into this canvas while it is on screen. */
+	/** Plays a card's effect after a moment, so sweeping across the grid does not start them all. */
+	function play(id) {
+		clearTimeout(liveTimer);
+		liveTimer = setTimeout(() => (live = id), 120);
+	}
+
+	function stop(id) {
+		clearTimeout(liveTimer);
+		if (live === id) live = null;
+	}
+
+	/** Svelte action: run an effect live in this canvas, which stays clear until its first frame. */
 	function preview(canvas, effectId) {
-		let handle = null;
-		let io = null;
-		let gone = false;
-		let current = effectId;
-		engineReady.then((eng) => {
-			if (gone) return;
-			handle = eng.register(canvas, current, () => (canvas.dataset.failed = '1'));
-			io = new IntersectionObserver(([entry]) => handle.setVisible(entry.isIntersecting), { rootMargin: '100px' });
-			io.observe(canvas);
-		});
-		return {
-			update(id) { current = id; handle?.setEffect(id); },
-			destroy() { gone = true; io?.disconnect(); handle?.remove(); },
-		};
+		if (!engine && !engineError) {
+			try {
+				engine = new TvPreviewEngine(shaders);
+			} catch (e) {
+				engineError = e.message;
+			}
+		}
+		const handle = engine?.register(canvas, effectId);
+		handle?.setVisible(true);
+		return { destroy: () => handle?.remove() };
 	}
 
 	function fmtDuration(sec) {
@@ -155,10 +172,13 @@
 		{ key: 'transition_ms', label: 'Transition speed' },
 		{ key: 'colors', label: 'Colours' },
 		{ key: 'info', label: 'Track info' },
+		{ key: 'intensity', label: 'Intensity', slider: true },
+		{ key: 'glow', label: 'Glow', slider: true },
 		{ key: 'journey_length', label: 'Journey: time per world' },
 		{ key: 'journey_speed', label: 'Journey: speed' },
 		{ key: 'journey_ring_pattern', label: 'Journey: ring patterns' },
 		{ key: 'journey_style', label: 'Journey: style' },
+		{ key: 'journey_portal', label: 'Journey: between worlds' },
 		{ key: 'moments', label: 'Moments' },
 		{ key: 'moments_rate', label: 'Moments: how often' },
 		{ key: 'moments_length', label: 'Moments: length' },
@@ -170,6 +190,10 @@
 		{ key: 'enabled', label: 'Visualizer on' },
 		{ key: 'beat_reactive', label: 'React to music' },
 		{ key: 'trails', label: 'Motion trails' },
+		{ key: 'light_trails', label: 'Light trails (needs glow)' },
+		{ key: 'lens_flares', label: 'Lens flares (needs glow)' },
+		{ key: 'drop_shatter', label: 'Shatter on the drop' },
+		{ key: 'no_flash', label: 'No flashing' },
 		{ key: 'journey_only', label: 'Journey only (no other effects)' },
 		{ key: 'journey_rings', label: 'Journey rings' },
 		{ key: 'journey_fish', label: 'Journey fish' },
@@ -228,6 +252,20 @@
 		{:else}Using the app's defaults{/if}
 	</p>
 
+	{#if cfg.moods?.length}
+		<!-- One press sets a whole mood; the settings below show what it chose. -->
+		<div class="flex flex-wrap items-center gap-2 mb-4" role="group" aria-label="Mood">
+			<span class="text-[13px] text-[var(--muted)] mr-1">Mood</span>
+			{#each cfg.moods as m (m.name)}
+				<button onclick={() => save(m.config)} aria-pressed={mood === m.name}
+					class="px-3 min-h-[44px] md:min-h-[32px] rounded-md text-[13px] font-medium transition-colors {mood === m.name ? 'bg-[var(--ink)] text-[var(--surface)]' : 'bg-[var(--surface-2)] text-[var(--ink-2)] hover:text-[var(--ink)]'}">
+					{m.name}
+				</button>
+			{/each}
+			{#if !mood}<span class="text-[13px] text-[var(--muted)]">Custom</span>{/if}
+		</div>
+	{/if}
+
 	<!-- Settings in four sections, each folded behind a summary that names what is inside;
 	     General starts open. -->
 	<div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4 items-start">
@@ -252,7 +290,11 @@
 						<div class="grid grid-cols-2 gap-3">
 							{#each g.selects as s}
 								<label class="text-xs text-[var(--muted)]">
-									{s.label}
+									{s.label}{#if s.slider}: <span class="text-[var(--ink-2)]">{cfg.options[s.key].find(([v]) => v === cfg.config[s.key])?.[1]}</span>{/if}
+									{#if s.slider}
+									<input type="range" class="block w-full mt-1 min-h-[36px]" style="accent-color: {COLOR}" min="0" max={cfg.options[s.key].length - 1} step="1"
+										value={cfg.config[s.key]} onchange={(e) => save({ [s.key]: Number(e.currentTarget.value) })} />
+									{:else}
 									<select class="{inputClass} mt-1" value={cfg.config[s.key]}
 										onchange={(e) => {
 											const raw = e.currentTarget.value;
@@ -262,6 +304,7 @@
 											<option {value}>{label}{value === cfg.defaults[s.key] ? ' (default)' : ''}</option>
 										{/each}
 									</select>
+									{/if}
 								</label>
 							{/each}
 						</div>
@@ -298,7 +341,7 @@
 		</div>
 
 		{#if engineError}
-			<p class="text-xs text-[var(--warn-ink)] mb-3">Previews unavailable: {engineError}</p>
+			<p class="text-xs text-[var(--warn-ink)] mb-3">Live previews unavailable: {engineError}</p>
 		{/if}
 		{#if stats && !stats.devices.length}
 			<p class="text-xs text-[var(--muted)] mb-3">No stats yet. TVs report them from app 1.48.</p>
@@ -306,6 +349,13 @@
 			<p class="text-xs text-[var(--muted)] mb-3">
 				{fmtDuration(stats.total_seconds)} on screen from {stats.devices.map((d) => d.name || 'a TV').join(', ')}.
 				Frame rates are measured on the TV; red is below {LOW_FPS} fps.
+			</p>
+		{/if}
+
+		{#if Object.keys(votes).length}
+			<p class="text-xs text-[var(--muted)] mb-3">
+				{Object.keys(votes).length} voted up or down with the TV remote (up for more, down for less).
+				<button class="underline hover:text-[var(--ink)]" onclick={() => save({ effect_votes: [] })}>Clear votes</button>
 			</p>
 		{/if}
 
@@ -337,8 +387,13 @@
 					{@const isOn = !off.has(e.id)}
 					<!-- An effect that is off greys its text and desaturates its preview (rule 11: no opacity). -->
 					<div class="bg-[var(--surface-2)] rounded-xl overflow-hidden border border-[var(--grid)] transition-colors {isOn ? 'hover:border-[var(--muted)]' : 'is-off'}">
-						<button class="block w-full aspect-video bg-black relative group" onclick={() => (enlarged = e)} title="Show larger" aria-label="Show {e.label} larger">
-							<canvas width="320" height="180" class="vis-thumb w-full h-full block" use:preview={e.id}></canvas>
+						<button class="block w-full aspect-video bg-black relative group" onclick={() => { stop(e.id); enlarged = e; }} title="Show larger" aria-label="Show {e.label} larger"
+							onpointerenter={(ev) => ev.pointerType === 'mouse' && play(e.id)} onpointerleave={() => stop(e.id)}
+							onfocus={(ev) => ev.currentTarget.matches(':focus-visible') && play(e.id)} onblur={() => stop(e.id)}>
+							<img src={stills[e.id]} alt="" width="400" height="225" loading="lazy" decoding="async" class="vis-thumb w-full h-full block object-cover" />
+							{#if live === e.id}
+								<canvas width="400" height="225" class="vis-thumb absolute inset-0 w-full h-full block" use:preview={e.id}></canvas>
+							{/if}
 							{#if st?.fps != null}
 								<span class="absolute top-1.5 right-1.5 text-[11px] tabular-nums font-semibold px-1.5 py-0.5 rounded bg-black/70 {st.fps < LOW_FPS ? 'text-[var(--crit-ink)]' : 'text-[var(--good)]'}">
 									{st.fps} fps
@@ -351,6 +406,7 @@
 								<Toggle size="sm" checked={isOn} color={COLOR} ariaLabel={`Show ${e.label}`} onchange={(v) => setEffect(e.id, v)} />
 							</div>
 							<p class="text-[11px] text-[var(--muted)] mt-0.5 truncate tabular-nums">
+								{#if votes[e.id]}<span class="text-[var(--ink-2)]">{VOTE_LABELS[votes[e.id]]}</span>, {/if}
 								{#if st}
 									{fmtDuration(st.seconds)}, shown {st.shows}×{#if st.kicks_per_min != null}, {Math.round(st.kicks_per_min)} bpm{/if}
 								{:else}
@@ -368,7 +424,10 @@
 
 {#if enlarged}
 	<Modal title={enlarged.label} maxWidth="max-w-5xl" onclose={() => (enlarged = null)}>
-		<canvas width="960" height="540" class="w-full aspect-video block bg-black rounded" use:preview={enlarged.id}></canvas>
+		<div class="relative w-full aspect-video bg-black rounded overflow-hidden">
+			<img src={stills[enlarged.id]} alt="" class="absolute inset-0 w-full h-full object-cover" />
+			<canvas width="960" height="540" class="absolute inset-0 w-full h-full block" use:preview={enlarged.id}></canvas>
+		</div>
 		<p class="text-xs text-[var(--muted)] mt-2">
 			{enlarged.group}{enlarged.floats ? ', floats around the screen' : ''}{enlarged.framesCover ? ', frames the album cover' : ''}{enlarged.feedback ? ', draws on its previous frame' : ''}.
 			Simulated 120 bpm beat and a stand-in cover; on the TV it follows the music and the album art.

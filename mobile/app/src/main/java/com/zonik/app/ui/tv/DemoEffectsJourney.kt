@@ -114,6 +114,9 @@ const float JCELLS = 8.0;
 #elif VARIANT == 9
 const float JCELL = 2.6927937;  // 6π / 7: asteroid cells
 const float JCELLS = 7.0;
+#elif VARIANT == 32
+const float JCELL = 1.1780972;  // 6π / 16: rows of covers
+const float JCELLS = 16.0;
 #elif VARIANT == 10
 const float JCELL = 3.7699112;  // 6π / 5: side tunnels in the caves
 const float JCELLS = 5.0;
@@ -144,7 +147,12 @@ vec2 jPath(float z) {
         return hi + lo - JRANGE;
     }
     float a = z + jCamZ;
+#if VARIANT == 35
+    // The Rollercoaster's hills (JourneyPath.hillY), for the web preview.
+    return vec2(0.7 * sin(a / 3.0) + 0.2 * sin(a), 0.5 * cos(a / 3.0) + 0.85 * (1.0 - cos(a * 2.0 / 3.0)) + 0.2 * (1.0 - cos(a * 5.0 / 3.0)));
+#else
     return vec2(0.7 * sin(a / 3.0) + 0.2 * sin(a), 0.5 * cos(a / 3.0));
+#endif
 }
 
 // Sines and cosines of the lattice at q (camera-relative), scale 3, wrapped.
@@ -670,7 +678,7 @@ void jCamera(vec2 p, out vec3 ro, out vec3 fw, out vec3 rt, out vec3 up, out vec
     fw = normalize(vec3(jPath(1.2), 1.2) - ro);
     rt = normalize(cross(vec3(0.0, 1.0, 0.0), fw));
     up = cross(fw, rt);
-#if VARIANT == 3 || VARIANT == 5 || VARIANT == 6 || VARIANT == 7 || VARIANT == 11 || VARIANT == 12 || VARIANT == 13 || VARIANT == 15 || VARIANT == 16 || VARIANT == 17 || VARIANT == 26 || VARIANT == 27 || VARIANT == 28 || VARIANT == 29 || VARIANT == 31
+#if VARIANT == 3 || VARIANT == 5 || VARIANT == 6 || VARIANT == 7 || VARIANT == 11 || VARIANT == 12 || VARIANT == 13 || VARIANT == 15 || VARIANT == 16 || VARIANT == 17 || VARIANT == 26 || VARIANT == 27 || VARIANT == 28 || VARIANT == 29 || VARIANT == 31 || VARIANT == 35 || VARIANT == 36
     // A hall, the sky, a canyon, the sea, a city or the sea floor has a floor: bank gently, never roll over.
     sp = rot(0.25 * sin(wrapA(uSpin * PI)) + 0.08 * sin(wrapA(uTime * PI * 2.0)) + uMood.w) * p;
 #else
@@ -822,7 +830,9 @@ internal const val JOURNEY_BODY_B = """
 // landmarks on their own as far as the scene was hit (see the enclosed worlds for why), and
 // fogs everything into the backdrop towards JFAR.
 
-#if VARIANT == 10
+#if VARIANT >= 32
+// JFAR for these is in JOURNEY_BODY_N.
+#elif VARIANT == 10
 const float JFAR = 8.0;
 #elif VARIANT == 11
 const float JFAR = 11.0;
@@ -893,7 +903,9 @@ vec3 jAurora(vec3 rd, float hue) {
 #endif
 
 vec3 jBack(vec3 ro, vec3 rd, float hue) {
-#if VARIANT == 6
+#if VARIANT >= 32
+    return jBackN(ro, rd, hue);
+#elif VARIANT == 6
     // Sunset over the sea: a sun on the horizon that swells with the bass.
     vec3 col = mix(colorAt(hue * 2.0 + 0.05) * 0.35, colorAt(hue * 2.0 + 0.6) * 0.05, smoothstep(-0.05, 0.5, rd.y));
     float sun = 1.0 / (1.0 + dot(rd.xy - vec2(0.0, 0.06), rd.xy - vec2(0.0, 0.06)) * (260.0 - 120.0 * uLow));
@@ -1113,7 +1125,9 @@ float jHexLayer(vec3 q, vec2 off, float y0, out float ang, out float hid) {
 }
 #endif
 float jEnv(vec3 q, vec2 off) {
-#if VARIANT == 5
+#if VARIANT >= 32
+    return jEnvN(q, off);
+#elif VARIANT == 5
     // Canyon: rough walls either side of the path, a floor below, open to the sky above.
     float bump = 0.18 * sin(wrapA(3.0 * q.y + 2.0 * q.x)) * sin(wrapA(3.0 * q.z + jCam.y))
                + 0.1 * sin(wrapA(4.0 * q.z + jCam.z + 2.0 * q.y));
@@ -1272,7 +1286,9 @@ vec3 jEnvShade(vec3 q, vec2 off, vec3 ro, vec3 rd, float hue) {
     vec3 n = normalize(k.xyy * jEnv(q + k.xyy * h, off + k.xy * h) + k.yyx * jEnv(q + k.yyx * h, off + k.yy * h)
                      + k.yxy * jEnv(q + k.yxy * h, off + k.yx * h) + k.xxx * jEnv(q + k.xxx * h, off + k.xx * h));
     float facing = clamp(dot(n, -rd), 0.0, 1.0);
-#if VARIANT == 5
+#if VARIANT >= 32
+    return jShadeN(q, off, n, rd, hue);
+#elif VARIANT == 5
     // Canyon rock in strata, the strata lit by the spectrum; a glowing river on the floor.
     if (off.y < -1.2) {
         float river = exp(-abs(off.x) * 2.5);
@@ -1668,7 +1684,7 @@ vec3 shade(vec2 p) {
 #elif VARIANT == 16 || VARIANT == 17
     float tSea = rd.y < -0.001 ? (-1.4 - ro.y) / rd.y : 99.0;
 #endif
-#if VARIANT != 14 && VARIANT != 16 && VARIANT != 17
+#if VARIANT != 14 && VARIANT != 16 && VARIANT != 17 && VARIANT != 34
     for (int i = 0; i < 22; i++) {
         vec3 q = ro + rd * t;
         float d = jEnv(q, q.xy - jPath(q.z));
@@ -1677,6 +1693,10 @@ vec3 shade(vec2 p) {
         steps += 1.0;
         if (t > tMax) break;
     }
+#endif
+#if VARIANT == 32 || VARIANT == 33 || VARIANT == 36 || VARIANT == 37
+    // A ray skimming down these long walls runs out of steps before it lands: it is on the wall.
+    if (t < JFAR) hit = true;
 #endif
     float tEnv = hit ? t : JFAR;
 #if VARIANT == 6 || VARIANT == 16 || VARIANT == 17
@@ -1700,7 +1720,12 @@ vec3 shade(vec2 p) {
         if (!objHit && to < tEnv && to * rd.z < jFar && d < 0.02 + 0.015 * to) objHit = true;
     }
     float hue = jCam.x + uSeed.x + uMood.x;
+#if VARIANT == 35 || VARIANT == 36
+    // Nothing of the sky shows through something near (the fog below starts at 0.55 of JFAR).
+    vec3 back = hit && t < JFAR * 0.55 ? vec3(0.0) : jBack(ro, rd, hue);
+#else
     vec3 back = jBack(ro, rd, hue);
+#endif
     vec3 col = back;
     float tHit = JFAR;
     if (objHit && to < tEnv) {
@@ -1833,8 +1858,9 @@ vec3 shade(vec2 p) {
 """
 
 /**
- * The Journey's world shader, in two halves: one string literal of it outgrew the 64 KB a JVM
- * class file allows for a constant, so the halves are joined at run time.
+ * The Journey's world shader, in three parts: one string literal of it outgrew the 64 KB a JVM
+ * class file allows for a constant, so they are joined at run time. [JOURNEY_BODY_N] (worlds 32
+ * to 37, DemoEffectsJourneyMore.kt) sits between the two halves here.
  */
-internal val JOURNEY_BODY: String = listOf(JOURNEY_BODY_A, JOURNEY_BODY_B).joinToString("")
+internal val JOURNEY_BODY: String = listOf(JOURNEY_BODY_A, JOURNEY_BODY_N, JOURNEY_BODY_B).joinToString("")
 

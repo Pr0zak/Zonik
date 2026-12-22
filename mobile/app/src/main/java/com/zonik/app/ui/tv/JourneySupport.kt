@@ -122,6 +122,16 @@ class JourneySequencer {
     /** How long each world lasts against normal (JourneyOptions): phrases and minimums scale. */
     var lengthScale = 1f
 
+    /** The viewer's more and less votes (EffectVotes), and what decides which tracks skip a "less". */
+    var votes: Map<String, Int> = emptyMap()
+    var voteSeed = 0
+    /** Where in the route the current world is: one voted up comes round more than once. */
+    private var position = -1
+    private var leaveNow = false
+
+    /** Leaves the current world on the next beat instead of at the planned moment. */
+    fun moveOn() { leaveNow = true }
+
     fun reset() {
         world = null
         afterInterlude = null
@@ -150,7 +160,9 @@ class JourneySequencer {
         val w = world
         val inInterlude = afterInterlude != null && w != null && !w.world
         if (w == null || (w !in ws && !inInterlude)) {
-            world = if (current.world && current in ws) current else ordered(ws, order).first()
+            world = if (current.world && current in ws) current else EffectVotes.route(ordered(ws, order), votes, voteSeed).first()
+            position = -1
+            leaveNow = false
             planned = false
         }
         // The clock is rebuilt when a track's grid arrives and syncs a moment later: plan again
@@ -167,18 +179,37 @@ class JourneySequencer {
             plan(clock, nowMs)
             left = msLeft(nowMs)
         }
+        if (leaveNow) {
+            // On the next beat, with no gate: there is no time for one to close in.
+            if (clock?.hasTempo == true && clock.msToNextBeat(nowMs) > 60f) {
+                gate = 0f
+                return
+            }
+            left = -KICK_WAIT_MS - 1f
+        }
         val gateUp = !inInterlude && !nextIsInterlude
         gate = if (gateUp && left >= 0f && left <= gateLeadMs(clock)) left / 1000f * unitsPerSec else 0f
         if (left > 0f) return
         // Due. On a tempo the moment is the beat itself; without one, wait for a kick.
         val onBeat = clock?.hasTempo == true || kick > 0.9f || left < -KICK_WAIT_MS
         if (!onBeat) return
-        val o = ordered(ws, order)
+        leaveNow = false
+        val o = EffectVotes.route(ordered(ws, order), votes, voteSeed)
         if (inInterlude) {
             world = afterInterlude
             afterInterlude = null
         } else {
-            val nextWorld = o[(o.indexOf(world) + 1) % o.size]
+            // A route that changed under the flight (a new track, a vote) is picked up at this world.
+            if (o.getOrNull(position) != world) position = o.indexOf(world)
+            position = (position + 1) % o.size
+            if (o[position] == world) position = (position + 1) % o.size
+            val nextWorld = o[position]
+            if (nextWorld == world) {
+                // Voted down to this one world: stay.
+                plan(clock, nowMs)
+                gate = 0f
+                return
+            }
             if (nextIsInterlude && interludes.isNotEmpty()) {
                 afterInterlude = nextWorld
                 world = interludes[interludeTurn++ % interludes.size]
@@ -210,6 +241,11 @@ class JourneySequencer {
         val minMs = MIN_WORLD_MS * lengthScale
         val phrase = (PHRASE_BEATS * lengthScale).toInt().coerceAtLeast(8)
         val ms = when {
+            // The Rollercoaster has its own use for a drop (CoasterDrop): stay on for the dive.
+            clock != null && clock.synced && world == DemoEffect.COASTER -> {
+                val drop = clock.msToDrop(nowMs, 0f, minMs + DROP_WINDOW_MS * lengthScale)
+                clock.msToNextMultiple(nowMs, phrase / 2, maxOf(minMs, (drop ?: 0f) + CoasterDrop.RIDE_OUT_MS))
+            }
             clock != null && clock.synced ->
                 clock.msToDrop(nowMs, minMs, minMs + DROP_WINDOW_MS * lengthScale)
                     ?: clock.msToNextMultiple(nowMs, phrase, minMs)
@@ -284,6 +320,27 @@ class JourneyPath(val size: Int = 256) {
 
     fun xAt(z: Double): Float = (baseX(z) + levelAt(z)).toFloat()
 
+    /**
+     * How much of the Rollercoaster's hills the path has, 0..1. Only ever above the plain path, so
+     * a camera still on them as the next world opens is never under that world's floor.
+     */
+    var hills = 0f
+        private set
+
+    /** Eases the hills in or out, over about half a second, while a portal hides the change. */
+    fun easeHills(on: Boolean, dt: Float) {
+        val target = if (on) 1f else 0f
+        if (hills == target) return
+        val step = dt / HILLS_SEC
+        hills = if (hills < target) (hills + step).coerceAtMost(target) else (hills - step).coerceAtLeast(target)
+        version++
+    }
+
+    fun yAt(z: Double): Float = (baseY(z) + hillY(z) * hills).toFloat()
+
+    /** How steeply the hills climb at [z] (negative going down). */
+    fun slopeAt(z: Double): Float = ((yAt(z + 0.15) - yAt(z - 0.15)) / 0.3f)
+
     /** Sideways offset the path holds at the camera now. */
     fun levelNow(camZ: Double): Float = levelAt(camZ)
 
@@ -320,7 +377,7 @@ class JourneyPath(val size: Int = 256) {
         for (i in 0 until size) {
             val z = sampleZ(i)
             val ux = encode(baseX(z) + level[i])
-            val uy = encode(baseY(z))
+            val uy = encode(yAt(z).toDouble())
             out.put((ux shr 8).toByte()).put((uy shr 8).toByte())
                 .put((ux and 0xFF).toByte()).put((uy and 0xFF).toByte())
         }
@@ -345,6 +402,10 @@ class JourneyPath(val size: Int = 256) {
         fun baseX(z: Double) = 0.7 * kotlin.math.sin(z / 3.0) + 0.2 * kotlin.math.sin(z)
         fun baseY(z: Double) = 0.5 * kotlin.math.cos(z / 3.0)
 
+        /** The Rollercoaster's hills: two long climbs and dives a wrap, with a ripple on them (jHills). */
+        fun hillY(z: Double) = 0.85 * (1.0 - kotlin.math.cos(z * 2.0 / 3.0)) + 0.2 * (1.0 - kotlin.math.cos(z * 5.0 / 3.0))
+        const val HILLS_SEC = 0.5f
+
         private fun encode(v: Double): Int =
             kotlin.math.round((v / RANGE + 1.0) / 2.0 * 65535.0).toInt().coerceIn(0, 65535)
 
@@ -354,6 +415,162 @@ class JourneyPath(val size: Int = 256) {
             val t = x.coerceIn(0.0, 1.0)
             return (t * t * (3 - 2 * t)).toFloat()
         }
+    }
+}
+
+/**
+ * The Rollercoaster's rolls: one element of track at a time, placed past the fog as the last goes
+ * by, a different kind (or the other way round) each time, at a varying distance.
+ *
+ * - [TWIST]: a full roll, once or twice round, to the left or the right.
+ * - [HANG]: over on its back, a stretch upside down, and on round to upright.
+ * - [S_ROLL]: tipped hard over one way, then the other.
+ *
+ * The shader rolls the rails by the same curve (jTrackRoll, from [pack]) as the camera ([rollAt]),
+ * so the rails stay under it.
+ */
+class CoasterTrack(seed: Int = 97) {
+    private val random = kotlin.random.Random(seed)
+    var kind = TWIST
+        private set
+    /** Turns, positive to the left; for [S_ROLL] only its sign counts. */
+    var turns = 1f
+        private set
+    /** Half its length along the flight. */
+    var half = 2.2f
+        private set
+    private var middle = Double.NaN
+    private var last = -1
+
+    fun update(travel: Double) {
+        if (!middle.isNaN() && travel < middle + half + 0.2) return
+        val first = middle.isNaN()
+        var pick: Int
+        do { pick = random.nextInt(6) } while (pick == last)
+        last = pick
+        when (pick) {
+            0 -> set(TWIST, 1f, 2.2f)
+            1 -> set(TWIST, -1f, 2.2f)
+            2 -> set(TWIST, 2f, 3.4f)
+            3 -> set(TWIST, -2f, 3.4f)
+            4 -> set(HANG, if (random.nextBoolean()) 1f else -1f, 3.8f)
+            else -> set(S_ROLL, if (random.nextBoolean()) 1f else -1f, 3f)
+        }
+        middle = travel + (if (first) 8.0 else FAR) + half + random.nextFloat() * 5f
+    }
+
+    private fun set(k: Int, t: Float, h: Float) { kind = k; turns = t; half = h }
+
+    /** The track's roll at [travel], in radians. */
+    fun rollAt(travel: Double): Float {
+        if (middle.isNaN()) return 0f
+        val u = ((travel - middle) / half).toFloat().coerceIn(-1f, 1f)
+        val pi = Math.PI.toFloat()
+        return when (kind) {
+            HANG -> turns * pi * (smooth((u + 1f) / 0.6f) + smooth((u - 0.4f) / 0.6f))
+            S_ROLL -> turns * 1.9f * kotlin.math.sin(pi * u) * (1f - u * u)
+            else -> turns * 2f * pi * smooth((u + 1f) / 2f)
+        }
+    }
+
+    /** `uTrack`: the middle from the camera, half length, turns, kind. */
+    fun pack(out: FloatArray, travel: Double) {
+        out[0] = if (middle.isNaN()) 99f else (middle - travel).toFloat()
+        out[1] = half
+        out[2] = turns
+        out[3] = kind.toFloat()
+    }
+
+    private fun smooth(x: Float): Float { val t = x.coerceIn(0f, 1f); return t * t * (3f - 2f * t) }
+
+    companion object {
+        const val TWIST = 0
+        const val HANG = 1
+        const val S_ROLL = 2
+        /** Far enough for the fog to hide the rails changing. */
+        const val FAR = 12.0
+    }
+}
+
+/**
+ * Times the Rollercoaster to a drop in the music. When the beat grid says one is coming, the
+ * train's speed is steered so that it creeps over the top of a hill just as the drop lands, and
+ * then it launches down the other side. A drop only heard as it happens gets the launch alone.
+ *
+ * Closing the distance d in the time t left at 1.5 d/t makes d shrink as t^1.5: brisk at first,
+ * a crawl at the crest, and any disturbance on the way corrects itself.
+ */
+class CoasterDrop {
+    private var crestAt = Double.NaN
+    private var lastMs = 0f
+    private var steering = 0f
+    private var sinceLaunch = 99f
+
+    /** Climbing towards a drop: the speed is this class's alone. */
+    val climbing: Boolean get() = !crestAt.isNaN()
+
+    /**
+     * The train's speed, in units per second, from the [normal] one. [msToDrop] is the time to
+     * the next drop within [WINDOW_MS], or null; [dropNow] is true on the frame of a drop.
+     */
+    fun update(dt: Float, travel: Double, camZ: Double, normal: Float, msToDrop: Float?, dropNow: Boolean): Float {
+        sinceLaunch += dt
+        if (climbing && (msToDrop == null || msToDrop > lastMs + JUMP_MS)) {
+            // Reached (the grid stops reporting a drop once it is here), or a seek took it away.
+            if (msToDrop == null && lastMs < ARRIVED_MS) sinceLaunch = 0f
+            crestAt = Double.NaN
+        } else if (!climbing && msToDrop != null && msToDrop in MIN_PLAN_MS..WINDOW_MS) {
+            val sec = msToDrop / 1000f
+            // The crest that needs the least change of pace.
+            val d = crestsAhead(camZ).minByOrNull { kotlin.math.abs(kotlin.math.ln(it / (normal * sec).toDouble())) }
+            if (d != null && d / sec in normal * 0.4..normal * 2.0) {
+                crestAt = travel + d
+                steering = 0f
+            }
+        }
+        lastMs = msToDrop ?: 0f
+        if (dropNow && sinceLaunch > SAME_DROP_SEC) {
+            sinceLaunch = 0f
+            crestAt = Double.NaN
+        }
+        if (climbing) {
+            steering = (steering + dt).coerceAtMost(1f)
+            val planned = (1.5 * (crestAt - travel) / (lastMs / 1000f).coerceAtLeast(0.03f)).toFloat()
+                .coerceIn(CREEP, normal * 3f)
+            return normal + (planned - normal) * steering
+        }
+        return normal * (1f + LAUNCH * kotlin.math.exp(-sinceLaunch / LAUNCH_SEC))
+    }
+
+    fun reset() {
+        crestAt = Double.NaN
+        sinceLaunch = 99f
+    }
+
+    companion object {
+        const val WINDOW_MS = 9_000f
+        /** A drop nearer than this leaves no room to steer. */
+        const val MIN_PLAN_MS = 2_500f
+        /** How long the ride goes on after a drop before the Journey may move on. */
+        const val RIDE_OUT_MS = 8_000f
+        private const val ARRIVED_MS = 250f
+        private const val JUMP_MS = 500f
+        private const val SAME_DROP_SEC = 2f
+        private const val CREEP = 0.2f
+        private const val LAUNCH = 1.7f
+        private const val LAUNCH_SEC = 1.3f
+
+        /** Where the track is at the top of a hill, along the path's wrap. */
+        val CRESTS: List<Double> = run {
+            val n = 2000
+            fun y(i: Int) = ((i + n) % n / n.toDouble() * JourneyPath.PERIOD).let { JourneyPath.baseY(it) + JourneyPath.hillY(it) }
+            (0 until n).filter { y(it) > 1.4 && y(it) >= y(it - 1) && y(it) > y(it + 1) }.map { it / n.toDouble() * JourneyPath.PERIOD }
+        }
+
+        private fun crestsAhead(camZ: Double): List<Double> = CRESTS.flatMap { c ->
+            val first = ((c - camZ) % JourneyPath.PERIOD + JourneyPath.PERIOD) % JourneyPath.PERIOD
+            (0..3).map { first + it * JourneyPath.PERIOD }
+        }.filter { it > 0.5 }
     }
 }
 
@@ -515,7 +732,7 @@ class JourneyLandmarks(seed: Int = 7) {
             m ?: continue
             val along = camZ + (m.z - travel)
             val tx = path.xAt(along) + m.offX
-            val ty = JourneyPath.baseY(along).toFloat() + m.offY
+            val ty = path.yAt(along) + m.offY
             if (m.x.isNaN()) {
                 m.x = tx
                 m.y = ty
@@ -653,7 +870,7 @@ class JourneyCamera {
 
     fun update(dt: Float, camZ: Double, path: JourneyPath) {
         val px = path.xAt(camZ)
-        val py = JourneyPath.baseY(camZ).toFloat()
+        val py = path.yAt(camZ)
         pos[0] = px
         pos[1] = py
         pos[2] = 0f
@@ -662,7 +879,7 @@ class JourneyCamera {
         var tz = 0f
         for (d in LOOK) {
             tx += path.xAt(camZ + d) - px
-            ty += JourneyPath.baseY(camZ + d).toFloat() - py
+            ty += path.yAt(camZ + d) - py
             tz += d.toFloat()
         }
         val l = kotlin.math.sqrt(tx * tx + ty * ty + tz * tz)
@@ -759,6 +976,13 @@ data class JourneyWorld(
                 DemoEffect.PINBALL -> JourneyWorld(intArrayOf(RING, TUNNEL, RING), 13.0, 1.3f, true, SHEET, 9.0, far = 14f)
                 DemoEffect.RIBBONSKY -> JourneyWorld(intArrayOf(RING, TUNNEL, SPHERE), 16.0, 1.3f, false, SHEET, 9.0)
                 DemoEffect.HEXWORLD -> JourneyWorld(intArrayOf(RING, TUNNEL), 13.0, 1.1f, true, SHEET, 9.0, far = 14f)
+                // The long tunnels: rings appear at the far end of the fog, not half way down it.
+                DemoEffect.COVERTUNNEL -> ENCLOSED.copy(spawn = 12.0, speed = 0.8f, cell = 6.0 * Math.PI / 16.0, cells = 16.0, far = 13f)
+                DemoEffect.SOUNDTUNNEL -> ENCLOSED.copy(spawn = 10.0, speed = 0.9f, far = 11f)
+                DemoEffect.MIRRORTUNNEL -> ENCLOSED.copy(spawn = 12.0, speed = 0.8f, far = 13f)
+                DemoEffect.BLACKHOLE -> ENCLOSED.copy(spawn = 14.0, far = 15f)
+                DemoEffect.VINYL -> ENCLOSED.copy(spawn = 12.0, speed = 1.1f, bankOnly = true, far = 13f)
+                DemoEffect.COASTER -> ENCLOSED.copy(spawn = 14.0, speed = 1.7f, bankOnly = true, far = 15f)
                 else -> ENCLOSED
             }
         }
@@ -819,7 +1043,27 @@ data class JourneyOptions(
     val lyricStyle: Int = 0,
     /** Leave explicit words out. */
     val lyricClean: Boolean = false,
+    // From here on: the picture as a whole, on every effect (LookSettings below).
+    /** The glow round bright things: 0 off to 4. */
+    val glow: Int = 2,
+    /** How hard the picture follows the music: 0 gentle to 4. */
+    val intensity: Int = 2,
+    /** No flashes: kicks swell instead of snapping, and nothing inverts or strobes. */
+    val noFlash: Boolean = false,
+    /** Bright things leave fading streaks of light. */
+    val lightTrails: Boolean = false,
+    /** Ghosts of bright lights across the lens. */
+    val flares: Boolean = true,
+    /** The picture freezes just before a drop and shatters on it. */
+    val shatter: Boolean = true,
+    /** How one Journey world opens into the next: 0 a mix, 1 an iris, 2 melting. */
+    val portal: Int = 0,
 ) {
+    /** What the glow slider means to the blit. */
+    val glowAmount: Float get() = GLOW[glow.coerceIn(0, 4)]
+    /** What the intensity slider multiplies the music by. */
+    val gain: Float get() = GAIN[intensity.coerceIn(0, 4)]
+
     /** Time of day for the next world (JourneyLook.sky): mostly as made. */
     fun pickSky(random: kotlin.random.Random): Int =
         if (!weather) 0 else random.nextFloat().let { if (it < 0.45f) 0 else 1 + random.nextInt(3) }
@@ -845,6 +1089,7 @@ data class JourneyOptions(
         listOf(
             length, speed, b(rings), b(fish), b(shuffle), ringPattern, style,
             b(camera), b(drops), b(weather), b(boards), b(mirror), b(kickFx), b(interludes), moments, momentRate, b(glimpses), b(only), momentLength, lyrics, lyricRate, lyricStyle, b(lyricClean),
+            glow, intensity, b(noFlash), b(lightTrails), b(flares), b(shatter), portal,
         ).joinToString(",")
 
     private fun b(v: Boolean) = if (v) 1 else 0
@@ -852,6 +1097,11 @@ data class JourneyOptions(
     companion object {
         val LENGTH_LABELS = listOf("Short", "Normal", "Long")
         val SPEED_LABELS = listOf("Calm", "Normal", "Fast")
+        val GLOW_LABELS = listOf("Off", "Soft", "Normal", "Strong", "Full")
+        val INTENSITY_LABELS = listOf("Gentle", "Soft", "Normal", "Strong", "Full")
+        val PORTAL_LABELS = listOf("Mixed", "Iris", "Liquid melt")
+        private val GLOW = floatArrayOf(0f, 0.3f, 0.6f, 0.95f, 1.35f)
+        private val GAIN = floatArrayOf(0.35f, 0.7f, 1f, 1.3f, 1.65f)
         val STYLE_LABELS = listOf("Mixed", "As made", "Duotone", "Night")
         val RING_LABELS = listOf("Mixed", "Straight", "Corkscrew", "Narrowing", "Long runs", "Sweeping curve")
 
@@ -882,6 +1132,13 @@ data class JourneyOptions(
                 lyricRate = p.getOrNull(20)?.takeIf { it in 0..2 } ?: d.lyricRate,
                 lyricStyle = p.getOrNull(21)?.takeIf { it in 0..9 } ?: d.lyricStyle,
                 lyricClean = p.getOrNull(22)?.let { it != 0 } ?: d.lyricClean,
+                glow = p.getOrNull(23)?.takeIf { it in 0..4 } ?: d.glow,
+                intensity = p.getOrNull(24)?.takeIf { it in 0..4 } ?: d.intensity,
+                noFlash = p.getOrNull(25)?.let { it != 0 } ?: d.noFlash,
+                lightTrails = p.getOrNull(26)?.let { it != 0 } ?: d.lightTrails,
+                flares = p.getOrNull(27)?.let { it != 0 } ?: d.flares,
+                shatter = p.getOrNull(28)?.let { it != 0 } ?: d.shatter,
+                portal = p.getOrNull(29)?.takeIf { it in 0..2 } ?: d.portal,
             )
         }
     }

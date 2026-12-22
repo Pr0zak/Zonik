@@ -1,12 +1,10 @@
 // Live previews of the Google TV visualizer's effects, rendered from the app's own GLSL.
 //
-// One shared WebGL context does all the drawing: browsers allow only about 16 live contexts,
-// and the page shows 93 effects. Each frame it renders every visible card's effect into the
-// shared canvas and copies the result onto that card's own 2D canvas. Cards off-screen are
-// skipped, so the cost tracks what is on screen, not the size of the catalogue. Shaders are
-// compiled one at a time as cards come into view (in the background where the browser
-// supports KHR_parallel_shader_compile), so opening the page never freezes it while dozens
-// compile at once, and cards take turns to redraw (DRAWS_PER_FRAME).
+// The page's cards show stills (scripts/render-tv-stills.mjs, which draws them with this same
+// engine); the engine runs only the card pointed at and the large view. One shared WebGL
+// context does all the drawing and copies each result onto that target's own 2D canvas.
+// Shaders are compiled one at a time (in the background where the browser supports
+// KHR_parallel_shader_compile), so a heavy one does not freeze the page.
 //
 // The music is simulated: a 120 bpm kick drives the same signals the TV's renderer feeds its
 // shaders (bass, kick, spectrum, ripples), so the previews pulse the way the effects do on
@@ -109,6 +107,18 @@ export class TvPreviewEngine {
 			hm[i] = 128 + 60 * Math.sin(x * 0.05) * Math.cos(y * 0.07);
 		}
 		this.texture(1, 256, 256, gl.LUMINANCE, hm, gl.REPEAT, gl.LINEAR);
+		// The spectrum's recent past (32 rows of 64 bands), for the effects that read uHistory.
+		// Unit 1 swaps between it and the heightmap per effect, as on the TV.
+		this.heightmap = gl.getParameter(gl.TEXTURE_BINDING_2D);
+		const past = new Uint8Array(64 * 32);
+		for (let r = 0; r < 32; r++) {
+			for (let i = 0; i < 64; i++) {
+				const beat = Math.exp(-((r % 5) / 5) * 3);
+				const v = 0.8 * Math.exp(-i / 14) * beat + 0.45 * Math.sin(i * 0.55 + r * 0.6) ** 6 + 0.3 * Math.exp(-i / 40) * Math.sin(i * 1.7 + r * 1.3) ** 2;
+				past[r * 64 + i] = Math.min(1, v) * 255;
+			}
+		}
+		this.history = this.texture(1, 64, 32, gl.LUMINANCE, past, gl.REPEAT, gl.LINEAR);
 		this.spectrum = this.texture(2, 64, 1, gl.LUMINANCE_ALPHA, new Uint8Array(128), gl.CLAMP_TO_EDGE, gl.NEAREST);
 		this.wave = this.texture(3, 512, 1, gl.LUMINANCE, new Uint8Array(512).fill(128), gl.CLAMP_TO_EDGE, gl.NEAREST);
 		this.texture(4, 0, 0, gl.RGBA, makeTitle('Midnight City  ·  M83'), gl.CLAMP_TO_EDGE, gl.LINEAR);
@@ -410,8 +420,10 @@ export class TvPreviewEngine {
 		set('uPre', 1);
 		set('uPer', 1);
 		set('uRings', ...s.rings);
-		// Spectrum ridges read their history from unit 1; here that is the heightmap, scrolled.
+		// Spectrum ridges read their history from unit 1; here a made-up one, scrolled.
 		set('uHistory', (clock * 9) % 32);
+		gl.activeTexture(gl.TEXTURE1);
+		gl.bindTexture(gl.TEXTURE_2D, loc('uHistory') ? this.history : this.heightmap);
 		const balls = loc('uBalls');
 		if (balls) {
 			const b = [];
