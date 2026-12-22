@@ -128,16 +128,19 @@ _BETWEEN_TOOLS_PREFIXES = ("claude-sonnet-5-5",)
 # extraction tasks that ran without thinking on the models they were written for.
 # Haiku 5.5 accepts "disabled" at its default effort (medium).
 _THINKING_OPTIONAL_PREFIXES = ("claude-sonnet-5", "claude-haiku-5", "claude-opus-4-7", "claude-opus-4-8")
-# Thinking stays on for these, kept brief with low effort. Opus 5.5, Fable and Mythos
-# refuse to disable it; Opus 5 accepts "disabled" but then can write a tool call or
-# <thinking> tags into its visible text, so low effort is the safer way to keep it short.
-_LOW_EFFORT_PREFIXES = ("claude-opus-5", "claude-fable", "claude-mythos")
+# Thinking stays on for these, kept brief with low effort. Opus 5.5 and later, Sonnet 5.6,
+# Fable and Mythos refuse to disable it (Sonnet 5.6 rejects "between_tools" too). Opus 5
+# accepts "disabled" but then can write a tool call or <thinking> tags into its visible
+# text, so low effort is the safer way to keep it short. Checked first, because
+# "claude-sonnet-5" in _THINKING_OPTIONAL_PREFIXES also matches Sonnet 5.6.
+_LOW_EFFORT_PREFIXES = ("claude-opus-5", "claude-sonnet-5-6", "claude-fable", "claude-mythos")
 # Models that take the server-side refusal fallback: if a safety classifier declines the
 # request, the API re-runs it on a fallback model inside the same call rather than
 # returning an empty refusal. "default" lets the API pick the fallback by category.
 # Haiku has no server-side fallback.
 _REFUSAL_FALLBACK_MODELS = (
-    "claude-opus-5", "claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-1", "claude-fable-5-2",
+    "claude-opus-5", "claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-5", "claude-sonnet-5-6",
+    "claude-fable-5-1", "claude-fable-5-2",
 )
 _REFUSAL_FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
@@ -284,6 +287,25 @@ async def call_claude(
         output_tok = usage.get("output_tokens", 0) or 0
         cache_write_tok = usage.get("cache_creation_input_tokens", 0) or 0
         cache_read_tok = usage.get("cache_read_input_tokens", 0) or 0
+
+        if data.get("stop_reason") == "schema_enforcement_failed":
+            # Opus 5.6 and Sonnet 5.6: a 200 whose output never matched the schema and may be
+            # cut short. Ask once more without the schema, as for a model that rejects it.
+            log.warning("Claude %s could not match the schema of a %s request", use_model, feature)
+            await _track_usage(input_tokens=input_tok, output_tokens=output_tok, error=True)
+            await _record_usage(
+                feature=feature, model=use_model, started=started,
+                input_tokens=input_tok, output_tokens=output_tok,
+                cache_read_tokens=cache_read_tok,
+                cache_write_tokens=cache_write_tok,
+                success=False, error="schema_enforcement_failed",
+            )
+            if output_schema is None:
+                return {"error": "Claude's answer did not match the requested format"}
+            return await call_claude(
+                prompt, system=system, max_tokens=max_tokens, model=model,
+                temperature=temperature, feature=feature,
+            )
 
         content = data.get("content", [])
         if not content:

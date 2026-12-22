@@ -28,7 +28,7 @@ import re
 log = logging.getLogger(__name__)
 
 #: The date these rates were last verified against Anthropic's published pricing.
-PRICING_AS_OF: str = "2026-11-26"
+PRICING_AS_OF: str = "2026-12-21"
 
 #: model id -> (input $/1M tokens, output $/1M tokens)
 DEFAULT_PRICING: dict[str, tuple[float, float]] = {
@@ -39,12 +39,14 @@ DEFAULT_PRICING: dict[str, tuple[float, float]] = {
     "claude-mythos-5-1": (10.00, 50.00),
     "claude-fable-5": (10.00, 50.00),
     "claude-mythos-5": (10.00, 50.00),
+    "claude-opus-5-6": (4.00, 20.00),
     "claude-opus-5-5": (4.00, 20.00),
     "claude-opus-5": (5.00, 25.00),
     "claude-opus-4-8": (5.00, 25.00),
     "claude-opus-4-7": (5.00, 25.00),
     "claude-opus-4-6": (5.00, 25.00),
     "claude-opus-4-5": (5.00, 25.00),
+    "claude-sonnet-5-6": (2.00, 10.00),
     "claude-sonnet-5-5": (2.00, 10.00),
     "claude-sonnet-5": (2.00, 10.00),
     "claude-sonnet-4-6": (3.00, 15.00),
@@ -74,7 +76,9 @@ CACHE_READ_RATES: dict[str, float] = {
     "claude-fable-5-2": 0.20,
     "claude-mythos-5-2": 0.20,
     "claude-fable-5-1": 0.25,
+    "claude-opus-5-6": 0.20,
     "claude-opus-5-5": 0.20,
+    "claude-sonnet-5-6": 0.10,
     "claude-sonnet-5-5": 0.10,
 }
 
