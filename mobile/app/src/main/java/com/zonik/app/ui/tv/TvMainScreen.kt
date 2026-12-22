@@ -550,14 +550,14 @@ class TvViewModel @Inject constructor(
     fun toggleStar() {
         val track = currentTrack.value ?: return
         viewModelScope.launch {
-            kotlinx.coroutines.withContext(Dispatchers.IO) {
+            val saved = kotlinx.coroutines.withContext(Dispatchers.IO) {
                 if (_isStarred.value) {
                     libraryRepository.unstar(track.id)
                 } else {
                     libraryRepository.star(track.id)
                 }
             }
-            _isStarred.value = !_isStarred.value
+            if (saved) _isStarred.value = !_isStarred.value
         }
     }
 

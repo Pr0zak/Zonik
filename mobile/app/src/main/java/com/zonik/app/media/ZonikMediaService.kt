@@ -89,8 +89,11 @@ class ZonikMediaService : MediaLibraryService() {
     @Volatile private var networkAvailable: Boolean = true
     private var connectivityManager: android.net.ConnectivityManager? = null
     private var networkCallback: android.net.ConnectivityManager.NetworkCallback? = null
-    private val starredTrackIds = mutableSetOf<String>()
-    private val markedForDeletionIds = mutableSetOf<String>()
+    private val starredTrackIds: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    private val markedForDeletionIds: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    // Main thread only.
+    private val retryBackoff = RetryBackoff()
+    private var retryJob: Job? = null
     // Scrobble tracking — fires regardless of UI state so Android Auto plays count.
     @Volatile private var scrobblePlayer: androidx.media3.exoplayer.ExoPlayer? = null
     private val scrobbleMainScope = CoroutineScope(Dispatchers.Main + kotlinx.coroutines.SupervisorJob())
@@ -358,6 +361,7 @@ class ZonikMediaService : MediaLibraryService() {
                     com.zonik.app.data.DebugLog.d("MediaService", "Network available — state=$state error=${player.playerError != null} bufferingFor=${bufferingFor}ms resume=$shouldResume")
                     if (shouldResume) {
                         com.zonik.app.data.DebugLog.d("MediaService", "Auto-resuming after network reconnect")
+                        retryBackoff.reset()
                         player.prepare()
                     }
                 }
@@ -386,8 +390,8 @@ class ZonikMediaService : MediaLibraryService() {
                 if (error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED
                     || error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
                     || error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_UNSPECIFIED) {
-                    com.zonik.app.data.DebugLog.d("MediaService", "Auto-recovering from IO error at index=${player.currentMediaItemIndex} pos=${player.currentPosition}")
-                    player.prepare()
+                    com.zonik.app.data.DebugLog.d("MediaService", "IO error at index=${player.currentMediaItemIndex} pos=${player.currentPosition}")
+                    scheduleRetry(player)
                 }
                 // 416 Range Not Satisfiable — clear stale cache for this track and retry
                 if (error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS) {
@@ -400,8 +404,26 @@ class ZonikMediaService : MediaLibraryService() {
                             com.zonik.app.data.DebugLog.d("MediaService", "416 error — clearing cache for $cacheKey and retrying")
                             simpleCache.removeResource(cacheKey)
                         }
-                        player.prepare()
+                        scheduleRetry(player)
                     }
+                }
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (playWhenReady) retryBackoff.reset() else retryJob?.cancel()
+            }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: androidx.media3.common.Player.PositionInfo,
+                newPosition: androidx.media3.common.Player.PositionInfo,
+                reason: Int
+            ) {
+                // Skipping away from a track that failed: the next one may be on the phone.
+                if (reason == androidx.media3.common.Player.DISCONTINUITY_REASON_SEEK
+                    && oldPosition.mediaItemIndex != newPosition.mediaItemIndex
+                    && player.playerError != null && player.playWhenReady) {
+                    retryBackoff.reset()
+                    player.prepare()
                 }
             }
 
@@ -424,7 +446,12 @@ class ZonikMediaService : MediaLibraryService() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying) startScrobblePoll() else stopScrobblePoll()
+                if (isPlaying) {
+                    retryBackoff.reset()
+                    startScrobblePoll()
+                } else {
+                    stopScrobblePoll()
+                }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -496,6 +523,63 @@ class ZonikMediaService : MediaLibraryService() {
             .build()
 
         loadSavedQueue()
+    }
+
+    /**
+     * Try again after a network error, waiting longer each time. Not while paused (the saved
+     * queue loads paused at startup; pressing play prepares the player again) and not without a
+     * network (its return resumes playback). After about ten minutes it pauses.
+     */
+    private fun scheduleRetry(player: androidx.media3.common.Player) {
+        retryJob?.cancel()
+        if (!player.playWhenReady || !networkAvailable) {
+            com.zonik.app.data.DebugLog.d("MediaService", "Not retrying now: playWhenReady=${player.playWhenReady} network=$networkAvailable")
+            return
+        }
+        val waitMs = retryBackoff.nextDelayMs(android.os.SystemClock.elapsedRealtime())
+        if (waitMs == null) {
+            com.zonik.app.data.DebugLog.w("MediaService", "Giving up on retries; pausing")
+            player.pause()
+            return
+        }
+        com.zonik.app.data.DebugLog.d("MediaService", "Retrying in ${waitMs}ms")
+        retryJob = scrobbleMainScope.launch {
+            kotlinx.coroutines.delay(waitMs)
+            if (player.playerError != null && player.playWhenReady) player.prepare()
+        }
+    }
+
+    /** Runs a star or delete-mark change off the main thread, where a slow or missing server
+     *  froze the app and the car screen, then redraws the buttons if it was saved. */
+    private fun toggleOnServer(
+        session: MediaSession,
+        trackId: String,
+        ids: MutableSet<String>,
+        what: String,
+        change: suspend (wasOn: Boolean) -> Boolean
+    ): ListenableFuture<SessionResult> {
+        val future = SettableFuture.create<SessionResult>()
+        val wasOn = trackId in ids
+        scrobbleMainScope.launch {
+            val saved = try {
+                withContext(Dispatchers.IO) { change(wasOn) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                com.zonik.app.data.DebugLog.e("MediaService", "$what toggle failed", e)
+                false
+            }
+            if (saved) {
+                if (wasOn) ids.remove(trackId) else ids.add(trackId)
+                com.zonik.app.data.DebugLog.d("MediaService", "$what toggled for $trackId: ${!wasOn}")
+                // The track may have changed while the server answered.
+                resolveCurrentTrackId(session)?.let { session.setCustomLayout(buildCustomLayout(it)) }
+            }
+            future.set(SessionResult(if (saved) SessionResult.RESULT_SUCCESS else SessionResult.RESULT_ERROR_IO))
+        }.invokeOnCompletion {
+            if (!future.isDone) future.set(SessionResult(SessionResult.RESULT_INFO_SKIPPED))
+        }
+        return future
     }
 
     /**
@@ -1668,44 +1752,15 @@ class ZonikMediaService : MediaLibraryService() {
             )
 
             if (customCommand.customAction == ACTION_TOGGLE_STAR) {
-                val isStarred = trackId in starredTrackIds
-                try {
-                    runBlocking {
-                        if (isStarred) {
-                            libraryRepository.unstar(trackId)
-                            starredTrackIds.remove(trackId)
-                        } else {
-                            libraryRepository.star(trackId)
-                            starredTrackIds.add(trackId)
-                        }
-                    }
-                    com.zonik.app.data.DebugLog.d("MediaService", "Star toggled for $trackId: ${!isStarred}")
-                    session.setCustomLayout(buildCustomLayout(trackId))
-                } catch (e: Exception) {
-                    com.zonik.app.data.DebugLog.e("MediaService", "Star toggle failed", e)
-                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_IO))
+                return toggleOnServer(session, trackId, starredTrackIds, "Star") { wasOn ->
+                    if (wasOn) libraryRepository.unstar(trackId) else libraryRepository.star(trackId)
                 }
-                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
             }
 
             if (customCommand.customAction == ACTION_TOGGLE_DELETE) {
-                val isMarked = trackId in markedForDeletionIds
-                try {
-                    runBlocking {
-                        if (isMarked) {
-                            libraryRepository.unmarkForDeletion(trackId)
-                        } else {
-                            libraryRepository.markForDeletion(trackId)
-                        }
-                    }
-                    if (isMarked) markedForDeletionIds.remove(trackId) else markedForDeletionIds.add(trackId)
-                    com.zonik.app.data.DebugLog.d("MediaService", "Delete mark toggled for $trackId: ${!isMarked}")
-                    session.setCustomLayout(buildCustomLayout(trackId))
-                } catch (e: Exception) {
-                    com.zonik.app.data.DebugLog.e("MediaService", "Delete mark toggle failed", e)
-                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_IO))
+                return toggleOnServer(session, trackId, markedForDeletionIds, "Delete mark") { wasOn ->
+                    if (wasOn) libraryRepository.unmarkForDeletion(trackId) else libraryRepository.markForDeletion(trackId)
                 }
-                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
             }
 
             return super.onCustomCommand(session, controller, customCommand, args)

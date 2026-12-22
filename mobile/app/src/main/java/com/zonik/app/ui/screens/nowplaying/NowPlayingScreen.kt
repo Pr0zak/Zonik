@@ -203,11 +203,8 @@ class NowPlayingViewModel @Inject constructor(
         val newValue = !_isStarred.value
         _isStarred.value = newValue
         viewModelScope.launch {
-            if (newValue) {
-                libraryRepository.star(track.id)
-            } else {
-                libraryRepository.unstar(track.id)
-            }
+            val saved = if (newValue) libraryRepository.star(track.id) else libraryRepository.unstar(track.id)
+            if (!saved && currentTrack.value?.id == track.id) _isStarred.value = !newValue
         }
     }
 
@@ -216,11 +213,8 @@ class NowPlayingViewModel @Inject constructor(
         val newValue = !_isMarkedForDeletion.value
         _isMarkedForDeletion.value = newValue
         viewModelScope.launch {
-            if (newValue) {
-                libraryRepository.markForDeletion(track.id)
-            } else {
-                libraryRepository.unmarkForDeletion(track.id)
-            }
+            val saved = if (newValue) libraryRepository.markForDeletion(track.id) else libraryRepository.unmarkForDeletion(track.id)
+            if (!saved && currentTrack.value?.id == track.id) _isMarkedForDeletion.value = !newValue
         }
     }
 

@@ -181,12 +181,12 @@ class AlbumDetailViewModel @Inject constructor(
         viewModelScope.launch {
             val currentAlbum = _album.value ?: return@launch
             try {
-                if (currentAlbum.starred) {
-                    libraryRepository.unstar(currentAlbum.id)
+                val saved = if (currentAlbum.starred) {
+                    libraryRepository.unstar(currentAlbum.id, isAlbum = true)
                 } else {
-                    libraryRepository.star(currentAlbum.id)
+                    libraryRepository.star(currentAlbum.id, isAlbum = true)
                 }
-                _album.value = currentAlbum.copy(starred = !currentAlbum.starred)
+                if (saved) _album.value = currentAlbum.copy(starred = !currentAlbum.starred)
             } catch (_: Exception) {
                 // Silently fail
             }

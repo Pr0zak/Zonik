@@ -17,6 +17,7 @@ import com.zonik.app.data.repository.SettingsRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import com.zonik.core.model.ServerConfig
@@ -50,7 +51,8 @@ class PlaybackManager @Inject constructor(
     val castManager: CastManager,
     private val offlineCacheManager: OfflineCacheManager
 ) {
-    private val scope = CoroutineScope(Dispatchers.IO)
+    // SupervisorJob: one failed job must not stop the settings collectors for the rest of the process.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var controller: MediaController? = null
     @Volatile private var cachedServerConfig: ServerConfig? = null
     @Volatile private var cachedWifiBitrate: Int = 0
@@ -185,10 +187,28 @@ class PlaybackManager @Inject constructor(
     fun undoQueueReplace() {
         val snap = replacedQueue ?: return
         replacedQueue = null
-        playTracks(snap.tracks, snap.index.coerceIn(0, snap.tracks.lastIndex), endlessMix = snap.source == SHUFFLE_MIX || snap.source == "Shuffle Mix")
+        val index = snap.index.coerceIn(0, snap.tracks.lastIndex)
+        playTracks(snap.tracks, index, endlessMix = snap.source == SHUFFLE_MIX || snap.source == "Shuffle Mix")
         _queueSource.value = snap.source
-        // The service loads the items asynchronously; seek once they are in.
-        scope.launch { delay(600); seekTo(snap.positionMs) }
+        // The service loads the items asynchronously; seek once they are in. On the main thread:
+        // the controller throws when it is touched from any other.
+        scope.launch(Dispatchers.Main) {
+            if (castManager.isCasting.value) {
+                delay(600)
+                seekTo(snap.positionMs)
+                return@launch
+            }
+            val want = snap.tracks[index].id
+            repeat(50) {
+                delay(100)
+                val ctrl = controller ?: return@launch
+                if (ctrl.mediaItemCount >= snap.tracks.size && ctrl.currentMediaItemIndex == index
+                    && ctrl.currentMediaItem?.mediaId?.removePrefix(TRACK_ID_PREFIX) == want) {
+                    ctrl.seekTo(snap.positionMs)
+                    return@launch
+                }
+            }
+        }
     }
 
     // Throttle position saves to every 10 seconds. Scrobbles + now-playing are
@@ -435,7 +455,17 @@ class PlaybackManager @Inject constructor(
                 val isNetworkError = error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED
                     || error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
                     || error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_UNSPECIFIED
-                _playbackError.value = if (isNetworkError) "Connection lost, retrying…" else "Playback error"
+                _playbackError.value = when {
+                    !isNetworkError -> "Playback error"
+                    // The service only retries while something should be playing.
+                    controller?.playWhenReady == true -> RETRYING
+                    else -> CONNECTION_LOST
+                }
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!playWhenReady && _playbackError.value == RETRYING) _playbackError.value = CONNECTION_LOST
+                if (playWhenReady && _playbackError.value == CONNECTION_LOST) _playbackError.value = RETRYING
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -994,9 +1024,7 @@ class PlaybackManager @Inject constructor(
         if (endless) _queueSource.value = SHUFFLE_MIX
         else if (_queueSource.value == SHUFFLE_MIX) _queueSource.value = null
         scope.launch {
-            // `scope` has no SupervisorJob, so an uncaught throw here would cancel every other
-            // collector this manager owns (bitrate, server config, adaptive settings) for the
-            // rest of the process.
+            // An uncaught throw here would crash the app.
             try {
                 val resolved = libraryRepository.getTracksByIdsPadded(slots.map { it.id })
                 val tracks = resolved.mapIndexed { i, track ->
@@ -1086,5 +1114,7 @@ class PlaybackManager @Inject constructor(
 
     companion object {
         const val SHUFFLE_MIX = "Shuffle mix"
+        private const val RETRYING = "Connection lost, retrying…"
+        private const val CONNECTION_LOST = "Connection lost"
     }
 }

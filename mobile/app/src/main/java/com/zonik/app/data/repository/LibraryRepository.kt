@@ -300,28 +300,36 @@ class LibraryRepository @Inject constructor(
         return response.response.playlist?.entry?.map { it.toDomain() } ?: emptyList()
     }
 
-    suspend fun markForDeletion(id: String) {
+    /** False when the server did not take it; nothing is changed on the phone then. */
+    suspend fun markForDeletion(id: String): Boolean {
         try {
-            api.setRating(id, 1)
+            requireOk(api.setRating(id, 1).response.status, "markForDeletion")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             // Don't mutate local state on a failed server rating — it would silently
             // diverge until the next full sync reverts it.
             com.zonik.app.data.DebugLog.w("Library", "Failed to set rating=1 for $id, skipping local update: ${e.message}")
-            return
+            return false
         }
         database.trackDao().setMarkedForDeletion(id, true)
+        return true
     }
 
-    suspend fun unmarkForDeletion(id: String) {
+    /** False when the server did not take it; nothing is changed on the phone then. */
+    suspend fun unmarkForDeletion(id: String): Boolean {
         try {
-            api.setRating(id, 0)
+            requireOk(api.setRating(id, 0).response.status, "unmarkForDeletion")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             // Don't mutate local state on a failed server rating — it would silently
             // diverge until the next full sync reverts it.
             com.zonik.app.data.DebugLog.w("Library", "Failed to clear rating for $id, skipping local update: ${e.message}")
-            return
+            return false
         }
         database.trackDao().setMarkedForDeletion(id, false)
+        return true
     }
 
     fun getTracksMarkedForDeletion(): Flow<List<Track>> =
@@ -369,14 +377,17 @@ class LibraryRepository @Inject constructor(
         } catch (_: Exception) { emptyList() }
     }
 
-    suspend fun star(id: String) {
+    /** False when the server did not take it; nothing is changed on the phone then. */
+    suspend fun star(id: String, isAlbum: Boolean = false): Boolean {
         try {
-            api.star(id = id)
+            requireOk((if (isAlbum) api.star(albumId = id) else api.star(id = id)).response.status, "star")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             // Don't mutate local state on a failed server star — it would silently
             // diverge until the next full sync reverts it.
             com.zonik.app.data.DebugLog.w("Library", "Star API failed for $id, skipping local update: ${e.message}")
-            return
+            return false
         }
         val track = database.trackDao().getById(id)
         if (track != null) {
@@ -388,16 +399,20 @@ class LibraryRepository @Inject constructor(
         database.albumDao().getById(id)?.let {
             database.albumDao().upsertAll(listOf(it.copy(starred = true)))
         }
+        return true
     }
 
-    suspend fun unstar(id: String) {
+    /** False when the server did not take it; nothing is changed on the phone then. */
+    suspend fun unstar(id: String, isAlbum: Boolean = false): Boolean {
         try {
-            api.unstar(id = id)
+            requireOk((if (isAlbum) api.unstar(albumId = id) else api.unstar(id = id)).response.status, "unstar")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             // Don't mutate local state on a failed server unstar — it would silently
             // diverge until the next full sync reverts it.
             com.zonik.app.data.DebugLog.w("Library", "Unstar API failed for $id, skipping local update: ${e.message}")
-            return
+            return false
         }
         database.trackDao().getById(id)?.let {
             database.trackDao().upsertAll(listOf(it.copy(starred = false)))
@@ -405,6 +420,7 @@ class LibraryRepository @Inject constructor(
         database.albumDao().getById(id)?.let {
             database.albumDao().upsertAll(listOf(it.copy(starred = false)))
         }
+        return true
     }
     suspend fun scrobble(id: String, time: Long? = null) { api.scrobble(id, submission = true, time = time) }
     suspend fun scrobbleNowPlaying(id: String) { api.scrobble(id, submission = false) }
@@ -488,6 +504,17 @@ class LibraryRepository @Inject constructor(
         return result.shuffled()
     }
 
+    /** The server reports errors as status "failed" in an HTTP 200, so a call that did not
+     *  throw may still have failed. Reading one as "no more results" emptied the library. */
+    private fun requireOk(status: String, what: String) {
+        if (status != "ok") throw java.io.IOException("the server refused $what")
+    }
+
+    private fun SearchResponse.requireResult() = response.let {
+        requireOk(it.status, "the library list")
+        it.searchResult3 ?: throw java.io.IOException("the server sent no library list")
+    }
+
     /**
      * Fast sync using search3 with empty query (Symfonium approach).
      * Fetches all artists, albums, and tracks in bulk via paginated search3 calls.
@@ -502,7 +529,7 @@ class LibraryRepository @Inject constructor(
                 albumCount = 0, albumOffset = 0,
                 songCount = 0, songOffset = 0
             )
-            val artists = response.response.searchResult3?.artist ?: break
+            val artists = response.requireResult().artist
             if (artists.isEmpty()) break
             allArtists.addAll(artists)
             offset += artists.size
@@ -532,7 +559,7 @@ class LibraryRepository @Inject constructor(
                 albumCount = 500, albumOffset = offset,
                 songCount = 0, songOffset = 0
             )
-            val albums = response.response.searchResult3?.album ?: break
+            val albums = response.requireResult().album
             if (albums.isEmpty()) break
             allAlbums.addAll(albums)
             offset += albums.size
@@ -562,7 +589,7 @@ class LibraryRepository @Inject constructor(
                 albumCount = 0, albumOffset = 0,
                 songCount = 500, songOffset = offset
             )
-            val tracks = response.response.searchResult3?.song ?: break
+            val tracks = response.requireResult().song
             if (tracks.isEmpty()) break
             allTracks.addAll(tracks)
             offset += tracks.size
@@ -572,14 +599,17 @@ class LibraryRepository @Inject constructor(
         // Fetch server-side starred tracks for authoritative starred status
         val serverStarredIds = try {
             val starred2 = api.getStarred2()
+            requireOk(starred2.response.status, "getStarred2")
             val ids = mutableSetOf<String>()
             starred2.response.starred2?.song?.forEach { ids.add(it.id) }
             com.zonik.app.data.DebugLog.d("Sync", "Server has ${ids.size} starred tracks")
             ids
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             com.zonik.app.data.DebugLog.w("Sync", "Failed to fetch starred2: ${e.message}")
-            emptySet()
-        }
+            null
+        } ?: getStarredTracks().map { it.id }.toSet() // couldn't ask: keep the stars we have
 
         // markedForDeletion is now server-authoritative (userRating == 1); starred via getStarred2
         val serverMarkedCount = allTracks.count { it.userRating == 1 }
