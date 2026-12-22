@@ -390,7 +390,10 @@ vec3 shade(vec2 p) {
     vec3 col = look(p);
     if (uGlow.x <= 0.0) return col;
     vec2 uv = vPos * 0.5 + 0.5;
-    col += prevAt(uv) * uGlow.x * (1.0 + 0.5 * uKick);
+    // Only what a pixel's surroundings have over it, and less the brighter it is already: light
+    // spills into the dark around a bright line, and a picture that is bright all over keeps its colours.
+    vec3 spill = max(prevAt(uv) - col * 0.6, 0.0) * uGlow.x * (1.0 + 0.5 * uKick);
+    col += spill * clamp(1.0 - col * 0.8, 0.0, 1.0);
     if (uGlow.y > 0.0) {
         vec2 c = uv - 0.5;
         vec3 g1 = prevAt(0.5 - c * 0.55);
@@ -398,7 +401,7 @@ vec3 shade(vec2 p) {
         // A streak along the line of anything very bright.
         vec3 st = (prevAt(uv + vec2(0.07, 0.0)) + prevAt(uv - vec2(0.07, 0.0)) + prevAt(uv + vec2(0.16, 0.0)) + prevAt(uv - vec2(0.16, 0.0))) * 0.25;
         vec3 f = g1 * g1 * vec3(0.5, 0.8, 1.0) + g2 * g2 * vec3(1.0, 0.6, 0.35) + st * st * vec3(0.35, 0.55, 1.0) * 0.6;
-        col += f * uGlow.y * (1.0 - 0.6 * dot(c, c));
+        col += f * uGlow.y * (1.0 - 0.6 * dot(c, c)) * clamp(1.0 - col, 0.0, 1.0);
     }
     return col;
 }

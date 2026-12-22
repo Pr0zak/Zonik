@@ -26,8 +26,9 @@ vec3 shade(vec2 p) {
 #endif
     float alpha = atan(lnS / (2.0 * PI)) * spiral;
     vec2 w = vec2(log(max(length(p), 1e-4)), fastAtan2(p.y, p.x));
-    // Complex multiply by e^(i·alpha)·cos(alpha): the identity when alpha is 0.
-    w = vec2(w.x * cos(alpha) + w.y * sin(alpha), w.y * cos(alpha) - w.x * sin(alpha)) * cos(alpha);
+    // Complex multiply by e^(-i·alpha)/cos(alpha), the identity when alpha is 0: once round the
+    // middle comes out as once round and exactly one copy further in, so the coil has no seam.
+    w = vec2(w.x * cos(alpha) + w.y * sin(alpha), w.y * cos(alpha) - w.x * sin(alpha)) / cos(alpha);
     w.x -= fract(uPhase * 0.5) * lnS;
     w.y += uSpin * PI;
     vec2 q = exp(w.x) * vec2(cos(w.y), sin(w.y));
