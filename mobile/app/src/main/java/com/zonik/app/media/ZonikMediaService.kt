@@ -64,6 +64,7 @@ class ZonikMediaService : MediaLibraryService() {
     @Inject lateinit var offlineCacheManager: OfflineCacheManager
     @Inject lateinit var cachingDns: com.zonik.app.data.api.CachingDns
     @Inject lateinit var zonikApi: com.zonik.app.data.api.ZonikApi
+    @Inject lateinit var phoneMixer: com.zonik.app.ai.PhoneMixer
 
     private var mediaLibrarySession: MediaLibrarySession? = null
     private var equalizer: android.media.audiofx.Equalizer? = null
@@ -2156,7 +2157,7 @@ class ZonikMediaService : MediaLibraryService() {
     /**
      * What to play for "play <query>" by voice: a shuffle for no query, favorites, a genre
      * mix, then the artist, album or track the query names. Failing a clear match, the best
-     * library tracks; failing those, the catalog's top song — played if the library has it,
+     * library tracks; for a kind of music ("something calm"), an AI mix; failing those, the catalog's top song — played if the library has it,
      * otherwise downloaded with its preview playing meanwhile.
      */
     private suspend fun voicePlayItems(query: String): List<MediaItem> {
@@ -2207,6 +2208,13 @@ class ZonikMediaService : MediaLibraryService() {
             return tracks.take(50).map { buildFullMediaItem(it) }
         }
 
+        if (com.zonik.app.ai.MixRequest.wantsMix(query)) {
+            aiMix(query).takeIf { it.isNotEmpty() }?.let { mix ->
+                log("'$query' → AI mix of ${mix.size}")
+                return mix.map { buildFullMediaItem(it) }
+            }
+        }
+
         // Nothing in the library: ask the catalog (with AI help for vague requests).
         val catalog = try { zonikApi.searchCatalog(query, limit = 10, ai = true).tracks } catch (e: Exception) {
             com.zonik.app.data.DebugLog.w("MediaService", "Voice catalog search failed: ${e.message}")
@@ -2221,6 +2229,23 @@ class ZonikMediaService : MediaLibraryService() {
         }
         log("'$query' → getting '${top.artist} - ${top.title}'")
         return listOfNotNull(startCatalogGet(top))
+    }
+
+    /**
+     * A mix for a vague request. Android may refuse the phone's own AI while the app isn't on
+     * the phone's screen, which is usual in the car; the server makes the mix then.
+     */
+    private suspend fun aiMix(query: String): List<Track> {
+        phoneMixer.mix(query, size = 50, timeoutMs = 8_000L)?.let { return it.tracks }
+        return try {
+            val ids = zonikApi.voicePlaylist(com.zonik.app.data.api.VoicePlaylistRequest(prompt = query)).trackIds
+            libraryRepository.getTracksByIds(ids)
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            com.zonik.app.data.DebugLog.w("MediaService", "Voice mix failed: ${e.message}")
+            emptyList()
+        }
     }
 
     // --- "Get" from Android Auto: catalog songs you don't have ---

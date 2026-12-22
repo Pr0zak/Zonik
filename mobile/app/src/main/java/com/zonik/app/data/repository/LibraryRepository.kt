@@ -101,6 +101,9 @@ class LibraryRepository @Inject constructor(
         return ids.map { id -> entityMap[id]?.toDomain() }
     }
 
+    /** Every track on the phone, once, for choosing a mix without the server. */
+    suspend fun getAllTracksOnce(): List<TrackEntity> = database.trackDao().getAllOnce()
+
     /** [getTracksByIdsPadded] with the misses dropped. Order preserved. */
     suspend fun getTracksByIds(ids: List<String>): List<Track> =
         getTracksByIdsPadded(ids).filterNotNull()

@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalContext
+import com.zonik.app.ai.PhoneAi
 import com.zonik.app.data.auth.DeviceIdentity
 import com.zonik.core.auth.ServerUrlNormalizer
 import androidx.compose.ui.res.painterResource
@@ -97,6 +98,9 @@ fun SettingsScreen(
             }
             SettingsGroup("Shuffle mix") {
                 ShuffleSection(viewModel)
+            }
+            SettingsGroup("Phone AI") {
+                PhoneAiSection(viewModel)
             }
             SettingsGroup("Equalizer") {
                 EqualizerSection(viewModel, uiState)
@@ -648,6 +652,49 @@ private fun LibrarySection(viewModel: SettingsViewModel, uiState: SettingsUiStat
         onClick = viewModel::syncNow,
         trailing = if (syncState.isSyncing) {
             { CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp) }
+        } else null
+    )
+}
+
+@Composable
+private fun PhoneAiSection(viewModel: SettingsViewModel) {
+    val state by viewModel.phoneAiState.collectAsStateWithLifecycle()
+    val enabled by viewModel.phoneAiMixes.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { viewModel.checkPhoneAi() }
+
+    PhoneAiRows(state, enabled, viewModel::setPhoneAiMixes, viewModel::downloadPhoneAi)
+}
+
+@Composable
+internal fun PhoneAiRows(
+    state: PhoneAi.State,
+    enabled: Boolean,
+    onEnabledChange: (Boolean) -> Unit,
+    onDownload: () -> Unit,
+) {
+    SwitchRow(
+        title = "Make voice mixes on this phone",
+        summary = "Uses Gemini Nano and the library on this phone. Off, or when it has no answer, the server makes the mix.",
+        icon = Icons.Default.AutoAwesome,
+        checked = enabled && state != PhoneAi.State.Unavailable,
+        onCheckedChange = onEnabledChange,
+        enabled = state != PhoneAi.State.Unavailable
+    )
+    GroupDivider()
+    SettingRow(
+        title = "Gemini Nano",
+        summary = when (state) {
+            PhoneAi.State.Checking -> "Checking"
+            PhoneAi.State.Ready -> "Ready"
+            is PhoneAi.State.NotDownloaded ->
+                if (state.failed) "The download didn't finish" else "Not downloaded yet. The server makes the mixes until it is."
+            is PhoneAi.State.Downloading ->
+                state.bytes?.let { "Downloading, ${formatLargeFileSize(it)} so far" } ?: "Downloading"
+            PhoneAi.State.Unavailable -> "This device doesn't have it"
+        },
+        icon = Icons.Default.Memory,
+        trailing = if (state is PhoneAi.State.NotDownloaded) {
+            { FilledTonalButton(onClick = onDownload) { Text(if (state.failed) "Try again" else "Download") } }
         } else null
     )
 }

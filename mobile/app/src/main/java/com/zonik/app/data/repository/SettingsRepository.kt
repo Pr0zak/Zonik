@@ -347,6 +347,7 @@ class SettingsRepository @Inject constructor(
         private val TV_AMBIENT_COLORS = stringPreferencesKey("tv_ambient_colors")
         private val TV_AMBIENT_TRAILS = booleanPreferencesKey("tv_ambient_trails")
         private val TV_JOURNEY_OPTIONS = stringPreferencesKey("tv_journey_options")
+        private val PHONE_AI_MIXES = booleanPreferencesKey("phone_ai_mixes")
         private val EQ_ENABLED = booleanPreferencesKey("eq_enabled")
         private val EQ_PRESET = intPreferencesKey("eq_preset")
         private val EQ_BAND_LEVELS = stringPreferencesKey("eq_band_levels")
@@ -391,6 +392,10 @@ class SettingsRepository @Inject constructor(
 
     val visualizerEnabled: Flow<Boolean> = dataStore.data.map { prefs -> prefs[VISUALIZER_ENABLED] ?: false }
     suspend fun setVisualizerEnabled(enabled: Boolean) { dataStore.edit { it[VISUALIZER_ENABLED] = enabled } }
+
+    /** Make voice mixes with the phone's own AI where it has one. */
+    val phoneAiMixes: Flow<Boolean> = dataStore.data.map { prefs -> prefs[PHONE_AI_MIXES] ?: true }
+    suspend fun setPhoneAiMixes(enabled: Boolean) { dataStore.edit { it[PHONE_AI_MIXES] = enabled } }
 
     // Offline cache settings
     val offlineCacheEnabled: Flow<Boolean> = dataStore.data.map { prefs -> prefs[OFFLINE_CACHE_ENABLED] ?: false }

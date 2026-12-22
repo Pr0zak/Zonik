@@ -89,7 +89,24 @@ class SettingsViewModel @Inject constructor(
     private val offlineCacheManager: com.zonik.app.media.OfflineCacheManager,
     private val zonikApi: ZonikApi,
     private val accountManager: com.zonik.app.data.auth.AccountManager,
+    private val phoneAi: com.zonik.app.ai.PhoneAi,
 ) : ViewModel() {
+
+    // --- Phone AI ---
+
+    val phoneAiState = phoneAi.state
+    val phoneAiMixes: StateFlow<Boolean> = settingsRepository.phoneAiMixes
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    fun setPhoneAiMixes(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setPhoneAiMixes(enabled) }
+    }
+
+    fun checkPhoneAi() {
+        viewModelScope.launch { phoneAi.refresh() }
+    }
+
+    fun downloadPhoneAi() = phoneAi.download()
 
     // --- Account ---
 

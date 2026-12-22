@@ -160,7 +160,7 @@ fun VoiceOverlay(
                     }
                     is VoiceState.Curating -> {
                         CircularProgressIndicator(modifier = Modifier.size(40.dp), strokeWidth = 3.dp)
-                        Text("Building your mix…", style = MaterialTheme.typography.titleMedium)
+                        Text(if (s.onPhone) "Building your mix on this phone…" else "Building your mix…", style = MaterialTheme.typography.titleMedium)
                         Text(
                             "“${s.query}”",
                             style = MaterialTheme.typography.bodyMedium,
@@ -178,7 +178,7 @@ fun VoiceOverlay(
                         )
                         Text(s.name, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
                         Text(
-                            "Picked ${s.count} tracks — starting playback",
+                            "Picked ${s.count} tracks${if (s.onPhone) " on this phone" else ""}, starting playback",
                             style = MaterialTheme.typography.bodyMedium,
                             textAlign = TextAlign.Center,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

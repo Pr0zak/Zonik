@@ -143,6 +143,9 @@ dependencies {
     // Browser (CustomTabs)
     implementation(libs.androidx.browser)
 
+    // Gemini Nano, the AI model built into some phones
+    implementation(libs.mlkit.genai.prompt)
+
     // QR code for the TV pairing screen
     implementation(libs.zxing.core)
 

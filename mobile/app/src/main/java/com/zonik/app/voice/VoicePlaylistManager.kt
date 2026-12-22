@@ -7,6 +7,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import androidx.lifecycle.ViewModel
+import com.zonik.app.ai.PhoneMixer
 import com.zonik.app.data.api.CatalogTrack
 import com.zonik.app.data.api.DownloadTriggerRequest
 import com.zonik.app.data.api.VoicePlaylistRequest
@@ -31,10 +32,10 @@ import javax.inject.Singleton
 sealed interface VoiceState {
     /** Mic is open; [partial] is the live (possibly empty) transcript. */
     data class Listening(val partial: String) : VoiceState
-    /** Transcript captured; the backend is building the mix. */
-    data class Curating(val query: String) : VoiceState
+    /** Transcript captured; the phone's AI or the server is building the mix. */
+    data class Curating(val query: String, val onPhone: Boolean = false) : VoiceState
     /** Mix assembled; about to play. */
-    data class Picked(val name: String, val count: Int) : VoiceState
+    data class Picked(val name: String, val count: Int, val onPhone: Boolean = false) : VoiceState
     /** Something went wrong; show [message] + a dismiss/retry. */
     data class Failed(val message: String) : VoiceState
     /**
@@ -48,9 +49,9 @@ sealed interface VoiceState {
 
 /**
  * App-wide brain for the AI voice-playlist feature: captures a spoken request
- * (phone mic via [SpeechRecognizer]), sends the transcript to
- * `POST /api/assistant/voice-playlist`, resolves the returned track IDs to
- * playable tracks, and starts playback. Exposes a single [state] flow that the
+ * (phone mic via [SpeechRecognizer]) and starts a mix for it. The phone's own AI
+ * ([PhoneMixer]) makes the mix where there is one; otherwise, or when it has no answer,
+ * the transcript goes to `POST /api/assistant/voice-playlist`. Exposes a single [state] flow that the
  * root overlay renders. A @Singleton so the mic button and the overlay (which
  * live in different composition scopes) share one source of truth.
  */
@@ -60,6 +61,7 @@ class VoicePlaylistManager @Inject constructor(
     private val api: ZonikApi,
     private val library: LibraryRepository,
     private val playback: PlaybackManager,
+    private val phoneMixer: PhoneMixer,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val _state = MutableStateFlow<VoiceState?>(null)
@@ -80,6 +82,7 @@ class VoicePlaylistManager @Inject constructor(
             return
         }
         cancelRecognizer()
+        scope.launch { phoneMixer.warmUp() }
         val sr = SpeechRecognizer.createSpeechRecognizer(appContext)
         recognizer = sr
         sr.setRecognitionListener(object : RecognitionListener {
@@ -136,6 +139,8 @@ class VoicePlaylistManager @Inject constructor(
         _state.value = VoiceState.Curating(q)
         scope.launch {
             try {
+                if (playPhoneMix(q)) return@launch
+                _state.value = VoiceState.Curating(q)
                 val resp = withContext(Dispatchers.IO) {
                     api.voicePlaylist(VoicePlaylistRequest(prompt = q, size = size))
                 }
@@ -164,6 +169,17 @@ class VoicePlaylistManager @Inject constructor(
                 _state.value = VoiceState.Failed(friendlyError(e))
             }
         }
+    }
+
+    /** Make the mix on the phone and play it. False when the phone can't: the server is asked then. */
+    private suspend fun playPhoneMix(query: String): Boolean {
+        if (!phoneMixer.available()) return false
+        _state.value = VoiceState.Curating(query, onPhone = true)
+        val mix = phoneMixer.mix(query, size) ?: return false
+        _state.value = VoiceState.Picked(mix.name, mix.tracks.size, onPhone = true)
+        playback.playTracks(mix.tracks)
+        _state.value = null
+        return true
     }
 
     /**
