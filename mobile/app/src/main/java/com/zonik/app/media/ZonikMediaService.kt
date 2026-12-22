@@ -412,6 +412,25 @@ class ZonikMediaService : MediaLibraryService() {
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 if (playWhenReady) retryBackoff.reset() else retryJob?.cancel()
+                val why = when (reason) {
+                    androidx.media3.common.Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST -> "asked for by ${lastController()}"
+                    androidx.media3.common.Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS -> "another app took the sound"
+                    androidx.media3.common.Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY -> "headphones or Bluetooth disconnected"
+                    androidx.media3.common.Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE -> "remote"
+                    androidx.media3.common.Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM -> "end of track"
+                    androidx.media3.common.Player.PLAY_WHEN_READY_CHANGE_REASON_SUPPRESSED_TOO_LONG -> "held back too long"
+                    else -> "reason $reason"
+                }
+                com.zonik.app.data.DebugLog.d("MediaService", "${if (playWhenReady) "Play" else "Pause"}: $why, at ${player.currentPosition / 1000}s, output=${audioOutputs()}")
+            }
+
+            override fun onPlaybackSuppressionReasonChanged(reason: Int) {
+                val why = when (reason) {
+                    androidx.media3.common.Player.PLAYBACK_SUPPRESSION_REASON_NONE -> "over"
+                    androidx.media3.common.Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS -> "another app has the sound for a moment"
+                    else -> "reason $reason"
+                }
+                com.zonik.app.data.DebugLog.d("MediaService", "Playback held: $why")
             }
 
             override fun onPositionDiscontinuity(
@@ -612,6 +631,26 @@ class ZonikMediaService : MediaLibraryService() {
             }
         }
     }
+
+    /** The app whose play or pause is being handled: this one, Android's controls, a car, a watch. */
+    private fun lastController(): String =
+        mediaLibrarySession?.controllerForCurrentRequest?.packageName ?: "this app"
+
+    /** Where the sound goes, by kind of device only (no names), for the log. */
+    private fun audioOutputs(): String = try {
+        getSystemService(android.media.AudioManager::class.java)
+            .getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)
+            .mapNotNull {
+                when (it.type) {
+                    android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, android.media.AudioDeviceInfo.TYPE_BLE_HEADSET,
+                    android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER -> "bluetooth"
+                    android.media.AudioDeviceInfo.TYPE_USB_HEADSET, android.media.AudioDeviceInfo.TYPE_USB_DEVICE -> "usb"
+                    android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES, android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET -> "wired"
+                    android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "speaker"
+                    else -> null
+                }
+            }.distinct().joinToString("+")
+    } catch (_: Exception) { "unknown" }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
         return mediaLibrarySession
