@@ -71,7 +71,7 @@ _RAW_RULES: list[tuple[frozenset | None, str, str]] = [
     (_POST, r"/api/discovery/(artwork/batch|playlists|playlists/ai-rank)", "library.read"),
     (_POST, r"/api/analysis/(echo-match|vibe-search|steady-vibes)", "library.read"),
     (_POST, r"/api/map/gems/dismiss", "own.write"),
-    (_POST, r"/api/map/(sonic-path|soundscape/locate)", "library.read"),
+    (_POST, r"/api/map/(sonic-path|soundscape/locate|tracks-of)", "library.read"),
     (_ANY, r"/api/download/(trigger|search|bulk|status|cancel-transfer)", "downloads.use"),
     (_GET, r"/api/jobs(/.*)?", "downloads.use"),
     (_GET, r"/api/tv/visualizer/.*", "library.read"),

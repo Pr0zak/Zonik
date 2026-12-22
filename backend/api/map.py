@@ -165,6 +165,52 @@ async def health(db: AsyncSession = Depends(get_db)):
     return await map_health(db)
 
 
+# --- Cover wall, release timeline, artist web ---
+
+@router.get("/albums")
+async def album_overview(request: Request, background_tasks: BackgroundTasks, db: AsyncSession = Depends(get_db)):
+    """Every album with year, plays, cover colour and its place on the cover sheets. Covers
+    not packed yet are packed in the background; ask again to get them."""
+    from backend.services.library_visuals import albums, pack_covers
+    data = await albums(db, user_id=await caller_id(request, db))
+    paths = data.pop("_paths")
+    if data["waiting"] and not data["progress"]["running"]:
+        background_tasks.add_task(pack_covers, paths)
+    return data
+
+
+@router.get("/covers/{n}")
+async def cover_sheet(n: int):
+    """One sheet of small covers. The page adds the packed count to the address, so a sheet
+    that grew is fetched again."""
+    from fastapi import HTTPException
+    from fastapi.responses import FileResponse
+    from backend.services.library_visuals import sheet_file
+    f = sheet_file(n)
+    if f is None:
+        raise HTTPException(404, "No such sheet")
+    return FileResponse(f, headers={"Cache-Control": "private, max-age=604800"})
+
+
+@router.get("/artist-web")
+async def artist_web(request: Request, limit: int = Query(300, ge=20, le=600), db: AsyncSession = Depends(get_db)):
+    """Artists linked by how alike they sound and by being played close together."""
+    from backend.services.library_visuals import artist_web as _web
+    return await _web(db, user_id=await caller_id(request, db), limit=limit)
+
+
+class TracksOfRequest(BaseModel):
+    album_ids: list[str] = []
+    artist_ids: list[str] = []
+
+
+@router.post("/tracks-of")
+async def tracks_of(req: TracksOfRequest, db: AsyncSession = Depends(get_db)):
+    """The songs of the given albums or artists, to play or save as a playlist."""
+    from backend.services.library_visuals import tracks_of as _of
+    return {"tracks": await _of(db, req.album_ids, req.artist_ids)}
+
+
 # --- Listening layers (plays over time, order, rotation) ---
 
 @router.get("/taste-river")

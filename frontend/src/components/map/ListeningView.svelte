@@ -10,10 +10,15 @@
 	import SelectionBar from './SelectionBar.svelte';
 	import TrackCard from './TrackCard.svelte';
 	import { familyColor, ago } from './explore.js';
-	import { Loader2, Waves, GitFork, ListOrdered } from 'lucide-svelte';
+	import { byMonth } from './visuals.js';
+	import ListeningClock from '../stats/ListeningClock.svelte';
+	import { Loader2, Waves, Clock, GitFork, ListOrdered } from 'lucide-svelte';
 
 	// --- B: taste river ---
-	let river = $state(null);
+	let riverWeeks = $state(null);
+	let riverStep = $state('week'); // week | month
+	const river = $derived(riverWeeks && riverStep === 'month' ? byMonth(riverWeeks) : riverWeeks);
+	$effect(() => { riverStep; riverHover = null; });
 	let riverW = $state(800);
 	let riverHover = $state(null); // week index
 	let riverFocus = $state(null); // family
@@ -55,7 +60,8 @@
 		const k = riverHover;
 		const rows = river.families.map((f, fi) => [f, river.counts[fi][k]]).filter(([, n]) => n).sort((a, b) => b[1] - a[1]);
 		const wk = new Date(river.weeks[k] + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-		return { wk, total: riverGeo.tot[k], rows: rows.slice(0, 5) };
+		if (riverStep === 'month') return { wk: new Date(river.weeks[k] + 'T12:00:00').toLocaleDateString(undefined, { month: 'long', year: 'numeric' }), total: riverGeo.tot[k], rows: rows.slice(0, 5) };
+		return { wk: `Week of ${wk}`, total: riverGeo.tot[k], rows: rows.slice(0, 5) };
 	});
 
 	// --- G: genre flow ---
@@ -151,7 +157,7 @@
 		return 'M' + v.map((n, k) => `${(2 + (k * 76) / (v.length - 1)).toFixed(1)},${(18 - (n / mx) * 15).toFixed(1)}`).join(' L');
 	}
 
-	async function loadRiver() { try { river = await api.getTasteRiver(52); } catch (e) { addToast(`Couldn't load the taste river: ${e.message || 'no answer from the server'}`, 'error'); } }
+	async function loadRiver() { try { riverWeeks = await api.getTasteRiver(52); } catch (e) { addToast(`Couldn't load the taste river: ${e.message || 'no answer from the server'}`, 'error'); } }
 	async function loadFlow() { flow = null; try { flow = await api.getGenreFlow(flowDays); } catch (e) { addToast(`Couldn't load the genre flow: ${e.message || 'no answer from the server'}`, 'error'); } }
 	async function loadRot() { rot = null; try { rot = await api.getRotation(rotDays); } catch (e) { addToast(`Couldn't load the rotation board: ${e.message || 'no answer from the server'}`, 'error'); } }
 
@@ -167,7 +173,12 @@
 	<Card padding="p-4">
 		<div class="flex flex-wrap items-baseline justify-between gap-2">
 			<h3 class="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]"><Waves class="w-4 h-4 text-[#22d3ee]" /> Taste river</h3>
-			<p class="text-xs text-[var(--text-muted)]">Plays per week by genre{#if river}: {river.total.toLocaleString()} plays over {river.weeks.length} weeks{/if}. Select a genre to pick it out.</p>
+			<p class="text-xs text-[var(--text-muted)]">Plays per {riverStep} by genre{#if river}: {river.total.toLocaleString()} plays over {river.weeks.length} {riverStep}s{/if}. Select a genre to pick it out.</p>
+			<div class="flex rounded-md overflow-hidden border border-[var(--border-subtle)] text-xs" role="group" aria-label="Step">
+				{#each [['week', 'Weeks'], ['month', 'Months']] as [v, label]}
+					<button onclick={() => (riverStep = v)} aria-pressed={riverStep === v} class={seg(riverStep === v)}>{label}</button>
+				{/each}
+			</div>
 		</div>
 		<div class="relative mt-3" bind:clientWidth={riverW}>
 			{#if !riverGeo}
@@ -183,13 +194,13 @@
 						<line x1={riverGeo.x(riverHover)} x2={riverGeo.x(riverHover)} y1={RPAD.t} y2={RH - RPAD.b} stroke="var(--text-secondary)" stroke-dasharray="2 3" />
 					{/if}
 					{#each riverGeo.months as m}
-						<text x={m.x} y={RH - 6} font-size="10" fill="var(--text-muted)">{m.label}</text>
+						<text text-anchor={m.x > riverGeo.w - 30 ? 'end' : 'start'} x={m.x} y={RH - 6} font-size="10" fill="var(--text-muted)">{m.label}</text>
 					{/each}
 				</svg>
 				{#if riverTip}
 					<div class="absolute top-1 pointer-events-none z-10 px-2 py-1 rounded bg-black/85 text-white text-xs min-w-[150px]"
 						style="left:{Math.min(riverGeo.x(riverHover) + 10, riverGeo.w - 170)}px">
-						<p class="font-medium">Week of {riverTip.wk}: {riverTip.total} plays</p>
+						<p class="font-medium">{riverTip.wk}: {riverTip.total} plays</p>
 						{#each riverTip.rows as [f, n]}<p class="flex items-center gap-1.5 text-white/75"><span class="w-2 h-2 rounded-full" style="background:{familyColor(f)}"></span>{f} <span class="ml-auto tabular-nums">{n}</span></p>{/each}
 					</div>
 				{/if}
@@ -203,6 +214,11 @@
 				</div>
 			{/if}
 		</div>
+	</Card>
+
+	<Card padding="p-4">
+		<h3 class="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)] mb-3"><Clock class="w-4 h-4 text-[#22d3ee]" /> When you listen</h3>
+		<ListeningClock />
 	</Card>
 
 	<!-- G: genre flow -->

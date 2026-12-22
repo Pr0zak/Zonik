@@ -57,8 +57,8 @@
 
 {#if tracks.length}
 	<div class="flex flex-wrap items-center gap-2 rounded-lg border border-[#22d3ee]/30 bg-[#22d3ee]/5 px-3 py-2">
-		<div class="min-w-0 flex-1">
-			<p class="text-sm text-[var(--text-primary)]"><span class="font-medium">{tracks.length.toLocaleString()}</span> tracks selected</p>
+		<div class="min-w-[7.5rem] flex-1">
+			<p class="text-sm text-[var(--text-primary)]"><span class="font-medium">{tracks.length.toLocaleString()}</span> {tracks.length === 1 ? 'track' : 'tracks'} selected</p>
 			{#if sample}<p class="text-xs text-[var(--text-muted)] truncate">{sample}{tracks.length > 3 ? ' …' : ''}</p>{/if}
 		</div>
 		{#if children}{@render children()}{/if}
