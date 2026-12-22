@@ -297,7 +297,6 @@ class SettingsViewModel @Inject constructor(
         checkForUpdate()
         fetchServerInfo()
         refreshCacheSize()
-        loadShuffleSettings()
     }
 
     // Shuffle Mix settings live on the server (shared with the web UI and every client),
@@ -308,6 +307,10 @@ class SettingsViewModel @Inject constructor(
 
     private val _shuffleError = MutableStateFlow<String?>(null)
     val shuffleError: StateFlow<String?> = _shuffleError.asStateFlow()
+
+    // After the two flows above: initialisers run top to bottom, and an earlier init
+    // block would start the load while they are still null.
+    init { loadShuffleSettings() }
 
     fun loadShuffleSettings() {
         viewModelScope.launch {
