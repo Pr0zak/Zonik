@@ -125,6 +125,7 @@ export const api = {
 	getFailedTracks: (since = null, cls = null, type = 'download,bulk_download') =>
 		request(buildUrl('/jobs/failed-tracks', { type, since, class: cls })),
 	getDownloadRuns: (since = null, type = 'download,bulk_download') => request(buildUrl('/jobs/runs', { type, since })),
+	getDownloadRunItems: (run, type = 'download,bulk_download') => request(buildUrl('/jobs/runs/items', { run, type })),
 	getDownloadBatches: () => request('/download/batches'),
 	cancelBatch: (id) => request(`/download/batches/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
 

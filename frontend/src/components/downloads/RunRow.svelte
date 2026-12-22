@@ -1,97 +1,59 @@
 <script>
 	/**
-	 * One collapsible run on the Done tab (DC-20 `runs` item):
-	 *   "03:00 · Weekly Radar · 64 tracks · 52 m"  [48 added][9 already had][6 not found][1 peer problem]  ›
-	 * Clicking toggles it; when open, `children` (the run's rows) render below.
+	 * One finished run on the Downloads page: what asked for it, when, how many songs were added
+	 * and how many were not, with a bar. Opens the run's songs (`href`).
 	 *
-	 * run      { id, label, kind, card, start, end, counts, job_ids }
-	 * open     expanded?
-	 * ontoggle (run) => void
-	 * now      ms (a run from another day shows its date)
+	 * run  a GET /api/jobs/runs item { id, label, kind, card, start, end, counts }
+	 * now  the page's 1 s tick (ms)
 	 */
 	import { ChevronRight, ListMusic, CircleArrowUp, Compass, Radio, Sparkles, Download } from 'lucide-svelte';
-	import Badge from '../ui/Badge.svelte';
-	import { clockTime, shortDate, sourceLabel, formatDurationWords } from '$lib/downloads/stage.js';
-	import { parseUTC } from '$lib/utils.js';
+	import SplitBar from './SplitBar.svelte';
+	import { dayTime, sourceLabel } from '$lib/downloads/stage.js';
+	import { runTotals, runDuration } from '$lib/downloads/groups.js';
 
-	let {
-		run,
-		open = false,
-		ontoggle = null,
-		now = Date.now(),
-		children = null,
-		class: className = '',
-	} = $props();
-
-	const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
-	const plural = (k, one, many = `${one}s`) => `${k} ${k === 1 ? one : many}`;
+	let { run, href = '', now = Date.now() } = $props();
 
 	function iconFor(r) {
 		const card = r?.card || '';
 		const kind = r?.kind || '';
-		if (kind === 'playlist' || card === 'dl:playlist') return { icon: ListMusic, color: 'var(--color-playlists)' };
-		if (card === 'dl:upgrade' || card === 'dl:upgrade_scan') return { icon: CircleArrowUp, color: 'var(--color-upgrades)' };
-		if (['dl:weekly-radar', 'dl:radar', 'dl:new-releases'].includes(card)) return { icon: Radio, color: 'var(--color-live)' };
-		if (kind === 'recommendation' || card === 'dl:recommendation') return { icon: Sparkles, color: 'var(--color-discover)' };
-		if (['dl:similar', 'dl:discovery', 'dl:remix'].includes(card) || kind === 'scheduled') return { icon: Compass, color: 'var(--color-discover)' };
-		return { icon: Download, color: 'var(--color-downloads)' };
+		if (kind === 'playlist' || card === 'dl:playlist') return ListMusic;
+		if (card === 'dl:upgrade' || card === 'dl:upgrade_scan') return CircleArrowUp;
+		if (['dl:weekly-radar', 'dl:radar', 'dl:new-releases'].includes(card)) return Radio;
+		if (kind === 'recommendation' || card === 'dl:recommendation') return Sparkles;
+		if (['dl:similar', 'dl:discovery', 'dl:remix'].includes(card) || kind === 'scheduled') return Compass;
+		return Download;
 	}
 
-	let ic = $derived(iconFor(run));
-	let Icon = $derived(ic.icon);
-	let c = $derived(run?.counts || {});
-	let label = $derived(run?.label || sourceLabel(run?.card));
-	let time = $derived.by(() => {
-		const d = parseUTC(run?.start);
-		if (!d || Number.isNaN(d.getTime())) return '';
-		const today = new Date(now);
-		const same = d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth() && d.getDate() === today.getDate();
-		return same ? clockTime(run.start) : `${shortDate(run.start)} ${clockTime(run.start)}`;
-	});
-	let tracks = $derived(n(c.total) || (Array.isArray(run?.job_ids) ? run.job_ids.length : 0));
-	let duration = $derived.by(() => {
-		if (n(c.live) > 0) return 'running';
-		const s = parseUTC(run?.start);
-		const e = parseUTC(run?.end);
-		if (!s || !e || Number.isNaN(s.getTime()) || Number.isNaN(e.getTime())) return '';
-		const secs = Math.max(0, (e.getTime() - s.getTime()) / 1000);
-		if (secs < 60) return '';
-		// "52 m", "1 h 13 m": minutes are enough for a run
-		const words = formatDurationWords(secs);
-		return secs < 3600 ? `${Math.round(secs / 60)} m` : words;
-	});
-	let meta = $derived([plural(tracks, 'track'), duration].filter(Boolean).join(', '));
-	let chips = $derived(
-		[
-			[n(c.new), (k) => `${k} added`, 'success'],
-			[n(c.replaced), (k) => `${k} replaced`, 'info'],
-			[n(c.live), (k) => `${k} live`, 'info'],
-			[n(c.pending), (k) => `${k} waiting`, 'default'],
-			[n(c.already_had), (k) => `${k} already had`, 'default'],
-			[n(c.not_found), (k) => `${k} not found`, 'default'],
-			[n(c.no_better), (k) => `${k} no better source`, 'default'],
-			[n(c.rejected), (k) => `${k} rejected`, 'default'],
-			[n(c.peer), (k) => plural(k, 'peer problem'), 'error'],
-			[n(c.infra), (k) => `${k} not the track's fault`, 'default'],
-		].filter(([k]) => k > 0).map(([k, text, variant]) => ({ text: text(k), variant }))
-	);
+	let Icon = $derived(iconFor(run));
+	let t = $derived(runTotals(run?.counts));
+	let when = $derived([dayTime(run?.start, now), runDuration(run)].filter(Boolean).join(', '));
+	const num = (k) => k.toLocaleString();
 </script>
 
-<div class={className}>
-	<button type="button" aria-expanded={open} onclick={() => ontoggle?.(run)}
-		class="w-full flex items-center flex-wrap gap-x-2.5 gap-y-1.5 rounded-lg bg-[var(--surface-container-high)] hover:bg-[var(--surface-container-highest)] transition-colors px-3 py-2 max-md:min-h-[44px] text-xs leading-4 text-left">
-		<Icon class="w-3.5 h-3.5 flex-shrink-0" style="color: {ic.color}" />
-		{#if time}<span class="font-mono text-[11px] text-[var(--text-muted)] flex-shrink-0">{time}</span>{/if}
-		<b class="font-semibold text-[var(--text-primary)] min-w-0 truncate max-md:whitespace-normal">{label}</b>
-		<span class="flex-1 min-w-[6rem] text-[var(--text-muted)] truncate">{meta}</span>
-		<span class="flex flex-wrap gap-1.5 min-w-0">
-			{#each chips as ch (ch.text)}<Badge variant={ch.variant}>{ch.text}</Badge>{/each}
+<a {href} class="run" data-sveltekit-noscroll>
+	<span class="top">
+		<span class="ic"><Icon class="w-[18px] h-[18px]" /></span>
+		<span class="tx"><b>{run?.label || sourceLabel(run?.card)}</b><span>{when}</span></span>
+		<span class="nums">
+			<span class={t.added ? 'good' : ''}>{num(t.added)} added</span>
+			<span>{t.missed ? `${num(t.missed)} not added` : t.had ? `${num(t.had)} already had` : 'All added'}</span>
 		</span>
-		<span class="w-7 h-7 flex items-center justify-center flex-shrink-0 text-[var(--text-muted)]">
-			<ChevronRight class="w-3.5 h-3.5 transition-transform {open ? 'rotate-90' : ''}" />
-		</span>
-	</button>
-	{#if open && children}
-		<div class="mt-1 mb-2">{@render children()}</div>
-	{/if}
-</div>
+		<ChevronRight class="chev w-5 h-5" />
+	</span>
+	<SplitBar added={t.added} had={t.had} missed={t.missed} />
+</a>
+
+<style>
+	.run { display: block; padding: 12px 0; border-top: 1px solid var(--grid); color: inherit; text-decoration: none; }
+	.run:first-child { border-top: 0; padding-top: 2px; }
+	.run:hover b { text-decoration: underline; text-underline-offset: 3px; }
+	.top { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+	.ic { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; flex: 0 0 auto; background: var(--surface-2); color: var(--ink-2); }
+	.tx { flex: 1; min-width: 0; font-variant-numeric: tabular-nums; }
+	.tx > *, .nums > * { display: block; }
+	b { font-size: 15px; line-height: 20px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+	.tx > span, .nums { font-size: 13px; line-height: 18px; color: var(--muted); }
+	.nums { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+	.good { color: var(--good); font-weight: 600; }
+	.top :global(.chev) { flex: 0 0 auto; color: var(--muted); }
+</style>

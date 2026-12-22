@@ -83,7 +83,8 @@
 		try {
 			const d = await api.getJobDetail(id);
 			if (seq !== reqSeq) return;
-			if (d && d.error) {
+			// A failed job carries its reason in `error` too; only a reply without an id means it is gone.
+			if (!d || (d.error && !d.id)) {
 				missing = true;
 				detail = null;
 			} else {

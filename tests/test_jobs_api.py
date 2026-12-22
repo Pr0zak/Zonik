@@ -917,6 +917,60 @@ async def test_runs_and_failed_tracks_respect_since(db_ready):
     assert out == {"items": [], "totals": {"retry": 0, "retired": 0, "none": 0, "by_class": {}}}
 
 
+async def test_run_items_returns_the_rows_of_one_run(db_ready):
+    t0 = NOW - timedelta(hours=5)
+    nf = json.dumps({"message": "No results for x"})
+    await seed(
+        {"id": "s1", "status": "completed", "card": "dl:similar", "result": json.dumps({"track_id": "y"}),
+         "tracks": _tracks("S1", "x", status="downloaded"), "started_at": t0, "finished_at": t0 + timedelta(minutes=5)},
+        {"id": "s2", "status": "failed", "card": "dl:similar", "result": nf, "tracks": _tracks("S2", "x"),
+         "started_at": t0 + timedelta(minutes=10), "finished_at": t0 + timedelta(minutes=20)},
+        {"id": "s3", "status": "failed", "card": "dl:similar", "result": nf, "tracks": _tracks("S3", "x"),
+         "started_at": t0 + timedelta(hours=2), "finished_at": t0 + timedelta(hours=2, minutes=1)},
+    )
+    rid = f"dl:similar@{t0.isoformat()}"
+    async with async_session() as db:
+        out = await jobs.download_run_items(run=rid, db=db)
+        # A start time inside the run finds it too; another card or time does not.
+        inside = await jobs.download_run_items(run=f"dl:similar@{(t0 + timedelta(minutes=10)).isoformat()}", db=db)
+        other = await jobs.download_run_items(run=f"dl:playlist@{t0.isoformat()}", db=db)
+        gone = await jobs.download_run_items(run="b-unknown", db=db)
+    assert out["run"]["id"] == rid
+    assert [i["id"] for i in out["items"]] == ["s2", "s1"]
+    assert out["items"][0]["failure_class"] == "not_found" and out["items"][1]["outcome"] == "new"
+    assert inside["run"]["id"] == rid
+    assert other == {"run": None, "items": []} and gone == {"run": None, "items": []}
+
+
+async def test_runs_keep_a_run_whole_when_the_period_starts_inside_it(db_ready):
+    t0 = NOW - timedelta(hours=5)
+    nf = json.dumps({"message": "No results for x"})
+    await seed(*[{"id": f"s{i}", "status": "failed", "card": "dl:similar", "result": nf, "tracks": _tracks(f"S{i}", "x"),
+                  "started_at": t0 + timedelta(minutes=10 * i), "finished_at": t0 + timedelta(minutes=10 * i + 1)}
+                 for i in range(4)])
+    since = (t0 + timedelta(minutes=15)).isoformat()
+    async with async_session() as db:
+        out = await jobs.download_runs(since=since, db=db)
+        later = await jobs.download_runs(since=(t0 + timedelta(hours=1)).isoformat(), db=db)
+    assert [r["counts"]["total"] for r in out["items"]] == [4]
+    assert out["items"][0]["id"] == f"dl:similar@{t0.isoformat()}"
+    assert out["listed_from"] is None
+    assert later["items"] == []
+
+
+async def test_runs_say_where_the_list_starts_when_rows_are_left_out(db_ready, monkeypatch):
+    monkeypatch.setattr(jobs, "SCOPED_ROWS_MAX", 2)
+    nf = json.dumps({"message": "No results for x"})
+    await seed(*[{"id": f"s{i}", "status": "failed", "card": "dl:similar", "result": nf, "tracks": _tracks(f"S{i}", "x"),
+                  "started_at": NOW - timedelta(hours=9 - i), "finished_at": NOW - timedelta(hours=9 - i)}
+                 for i in range(3)])
+    async with async_session() as db:
+        out = await jobs.download_runs(since=(NOW - timedelta(hours=20)).isoformat(), db=db)
+        short = await jobs.download_runs(since=(NOW - timedelta(hours=8)).isoformat(), db=db)
+    assert out["listed_from"] == (NOW - timedelta(hours=8)).isoformat()
+    assert short["listed_from"] is None
+
+
 async def test_failed_tracks_and_runs_declared_before_job_id():
     paths = [(r.path, sorted(r.methods)) for r in jobs.router.routes]
     for p in ("/failed-tracks", "/runs"):

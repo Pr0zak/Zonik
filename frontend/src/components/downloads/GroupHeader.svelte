@@ -1,33 +1,20 @@
 <script>
-	/**
-	 * 28 px group header inside a downloads list: dot · name · count · reason clause,
-	 * with an optional action on the right.
-	 *
-	 * dot: a stage colour ('sky' | 'amber' | 'indigo' | 'muted' | 'emerald' | 'rose'),
-	 *      a Tailwind `bg-*` class, or any CSS colour.
-	 */
-	let {
-		dot = 'muted',
-		name = '',
-		count = null,
-		reason = '',
-		pulse = false,
-		action = null,
-		class: className = '',
-	} = $props();
-
-	const DOT = {
-		sky: 'bg-sky-400', amber: 'bg-amber-400', indigo: 'bg-indigo-400',
-		muted: 'bg-[var(--text-disabled)]', emerald: 'bg-emerald-400', rose: 'bg-rose-400',
-	};
-	let dotClass = $derived(DOT[dot] || (typeof dot === 'string' && dot.startsWith('bg-') ? dot : ''));
-	let dotStyle = $derived(dotClass ? '' : `background: ${dot}`);
+	/** A group's name and count inside a downloads list, with its reason under it and an optional action. */
+	let { name = '', count = null, reason = '', action = null } = $props();
 </script>
 
-<div class="flex items-center gap-2 min-h-7 md:h-7 px-3 mt-1.5 text-[11px] leading-4 font-semibold text-[var(--text-secondary)] md:whitespace-nowrap max-md:flex-wrap max-md:py-1 max-md:gap-y-0 overflow-hidden {className}">
-	<span class="w-2 h-2 rounded-full flex-shrink-0 {dotClass} {pulse ? 'animate-pulse' : ''}" style={dotStyle}></span>
-	<span>{name}</span>
-	{#if count != null}<span class="font-mono font-medium text-[var(--text-muted)]">{Number(count).toLocaleString()}</span>{/if}
-	{#if reason}<span class="font-normal text-[var(--text-muted)] min-w-0 md:truncate">· {reason}</span>{/if}
-	{#if action}<span class="ml-auto flex-shrink-0 font-normal">{@render action()}</span>{/if}
+<div class="gh">
+	<div class="tx">
+		<h3>{name}{#if count != null}<span>{Number(count).toLocaleString()}</span>{/if}</h3>
+		{#if reason}<p>{reason.charAt(0).toUpperCase() + reason.slice(1)}</p>{/if}
+	</div>
+	{#if action}{@render action()}{/if}
 </div>
+
+<style>
+	.gh { display: flex; align-items: center; gap: 12px; padding: 14px 0 4px; }
+	.tx { flex: 1; min-width: 0; }
+	h3 { margin: 0; font-size: 15px; line-height: 20px; font-weight: 700; color: var(--ink); }
+	h3 span { margin-left: 8px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+	p { margin: 0; font-size: 13px; line-height: 18px; color: var(--muted); }
+</style>

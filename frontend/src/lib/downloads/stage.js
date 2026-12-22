@@ -99,6 +99,23 @@ export function shortDate(iso) {
 	return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
+/** "Today 16:37", "Yesterday 23:34", "Tomorrow 03:00", else "Oct 17 16:37". */
+export function dayTime(iso, nowMs = Date.now()) {
+	const d = parseUTC(iso);
+	if (!d || Number.isNaN(d.getTime())) return '';
+	const midnight = (offset) => {
+		const x = new Date(nowMs);
+		x.setHours(0, 0, 0, 0);
+		x.setDate(x.getDate() + offset);
+		return x.getTime();
+	};
+	const t = d.getTime();
+	for (const [offset, word] of [[0, 'Today'], [-1, 'Yesterday'], [1, 'Tomorrow']]) {
+		if (t >= midnight(offset) && t < midnight(offset + 1)) return `${word} ${clockTime(iso)}`;
+	}
+	return `${shortDate(iso)} ${clockTime(iso)}`;
+}
+
 /** "1 file", "3 files". */
 export function plural(n, one, many = `${one}s`) {
 	return `${n} ${n === 1 ? one : many}`;
@@ -446,9 +463,8 @@ export function relativeIn(atIso, nowMs) {
 	if (!at || Number.isNaN(at.getTime())) return '';
 	const diffS = (at.getTime() - nowMs) / 1000;
 	if (diffS <= 0) return 'with the next run';
-	const days = Math.round(diffS / 86400);
-	if (days >= 1) return `in ${plural(days, 'day')}`;
 	const hours = Math.round(diffS / 3600);
+	if (hours >= 24) return `in ${plural(Math.round(diffS / 86400), 'day')}`;
 	if (hours >= 1) return `in ${plural(hours, 'hour')}`;
 	return `in ${plural(Math.max(1, Math.round(diffS / 60)), 'minute')}`;
 }
@@ -473,6 +489,33 @@ export function nextSentence(job, nowMs = Date.now()) {
 		return { text: when ? `retries ${when}` : 'retries on its own', tone: 'default' };
 	}
 	return { text: 'nothing scheduled', tone: 'muted' };
+}
+
+/** What happens to the songs that were not added, from GET /api/jobs/summary `next`: one or two sentences. */
+export function afterFailure(next) {
+	const retry = Number(next?.retry) || 0;
+	const rest = (Number(next?.retired) || 0) + (Number(next?.none) || 0);
+	if (!retry && !rest) return '';
+	if (!rest) return retry === 1 ? 'Zonik tries it again on its own.' : 'Zonik tries all of them again on its own.';
+	if (!retry) return rest === 1 ? 'It is not scheduled to be tried again.' : 'None of them is scheduled to be tried again.';
+	return `Zonik tries ${retry.toLocaleString()} again on its own. ${rest.toLocaleString()} ${rest === 1 ? 'is' : 'are'} not scheduled.`;
+}
+
+/** When a failed song is tried again, with its date (DESIGN.md rule 3): "Tries again in 18 hours, Tomorrow 16:50". */
+export function nextTry(job, nowMs = Date.now()) {
+	const next = job?.next;
+	if (next?.kind === 'retry') {
+		const rel = next.at ? relativeIn(next.at, nowMs) : '';
+		if (!rel) return 'Tries again on its own';
+		const at = parseUTC(next.at);
+		return at.getTime() > nowMs ? `Tries again ${rel}, ${dayTime(next.at, nowMs)}` : `Tries again ${rel}`;
+	}
+	if (next?.kind === 'retired') return 'Given up for a year';
+	if (next?.kind === 'scans') {
+		const { text } = nextSentence(job, nowMs);
+		return text.charAt(0).toUpperCase() + text.slice(1);
+	}
+	return 'Not scheduled again';
 }
 
 // ---------------------------------------------------------------------------
@@ -797,10 +840,10 @@ export const GROUP_OF_CLASS = {
 /** Failure class -> `{name, dot}` for pills and group headers. */
 export const CLASS_COPY = {
 	not_found: { name: 'Not found', dot: 'muted' },
-	peer: { name: 'Peer problems', dot: 'rose' },
-	rejected: { name: 'Not imported', dot: 'rose' },
+	peer: { name: 'Found, but not sent', dot: 'rose' },
+	rejected: { name: 'Not kept', dot: 'rose' },
 	no_better: { name: 'Nothing better', dot: 'muted' },
-	infra: { name: "Not the track's fault", dot: 'amber' },
+	infra: { name: 'Interrupted', dot: 'amber' },
 	cancelled: { name: 'Cancelled', dot: 'amber' },
 	orphan: { name: 'No reason recorded', dot: 'amber' },
 };

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { groups, runs, runCounts, transferOf, batchOf, RUN_GAP_MS } from './groups.js';
+import { groups, runs, runCounts, transferOf, batchOf, RUN_GAP_MS, runTotals, runDuration } from './groups.js';
 
 const NOW = Date.UTC(2026, 9, 18, 7, 12, 30);
 const iso = (msAgo) => new Date(NOW - msAgo).toISOString().replace('Z', '');
@@ -109,8 +109,8 @@ describe('groups — Failed', () => {
 	it('class order not_found, peer, infra; cancelled and orphan fold into infra', () => {
 		expect(g.map((x) => [x.key, x.name, x.count])).toEqual([
 			['not_found', 'Not found', 3],
-			['peer', 'Peer problems', 2],
-			['infra', "Not the track's fault", 2],
+			['peer', 'Found, but not sent', 2],
+			['infra', 'Interrupted', 2],
 		]);
 	});
 
@@ -131,9 +131,9 @@ describe('groups — Failed', () => {
 
 	it('rejected and no_better share a group named for what is in it', () => {
 		expect(groups([failed('no_better', 1, MIN)], 'failed')[0]).toMatchObject({ key: 'rejected', name: 'Nothing better', reason: 'copies were found, none better than the file you have' });
-		expect(groups([failed('rejected', 1, MIN)], 'failed')[0].name).toBe('Not imported');
+		expect(groups([failed('rejected', 1, MIN)], 'failed')[0].name).toBe('Not kept');
 		expect(groups([failed('rejected', 1, MIN), failed('no_better', 1, 2 * MIN)], 'failed')[0])
-			.toMatchObject({ name: 'Not imported or nothing better', count: 2, reason: 'not imported, or no copy better than yours' });
+			.toMatchObject({ name: 'Not kept or nothing better', count: 2, reason: 'not imported, or no copy better than yours' });
 	});
 
 	it('legacy rows without failure_class classify from the raw strings', () => {
@@ -227,5 +227,22 @@ describe('helpers', () => {
 	it('batchOf', () => {
 		expect(batchOf({ tracks: JSON.stringify([{ batch: { id: 'b', label: 'L' } }]) })).toEqual({ id: 'b', label: 'L' });
 		expect(batchOf({ tracks: JSON.stringify([{ batch: null }]) })).toBeNull();
+	});
+});
+
+describe('runTotals and runDuration', () => {
+	it('adds up what was added and what was not', () => {
+		expect(runTotals({ new: 10, replaced: 2, already_had: 3, not_found: 4, peer: 1, rejected: 1, no_better: 1, infra: 1, live: 2 }))
+			.toEqual({ added: 12, had: 3, live: 2, missed: 8, notFound: 4 });
+		expect(runTotals(null)).toEqual({ added: 0, had: 0, live: 0, missed: 0, notFound: 0 });
+	});
+
+	it('gives the length of a finished run only', () => {
+		const run = (end, live = 0) => ({ start: '2026-12-21T10:00:00', end, counts: { live } });
+		expect(runDuration(run('2026-12-21T10:26:00'))).toBe('26 min');
+		expect(runDuration(run('2026-12-21T11:13:00'))).toBe('1 h 13 min');
+		expect(runDuration(run('2026-12-21T12:00:00'))).toBe('2 h');
+		expect(runDuration(run('2026-12-21T10:00:30'))).toBe('');
+		expect(runDuration(run('2026-12-21T10:26:00', 1))).toBe('');
 	});
 });

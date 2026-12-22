@@ -8,7 +8,7 @@
 	import { onJobUpdate } from '$lib/websocket.js';
 	import { formatSize, formatSpeed, formatETA, parseUTC, soulseekState } from '$lib/utils.js';
 	import { setParams, openOverlay, closeOverlay, overlayOpen } from '$lib/urlstate.js';
-	import { Download, Search, Zap, ShieldBan, Trash2, ChevronLeft, ChevronRight, RotateCcw, Eraser, CircleCheck, Wifi, Upload, ListOrdered, Pause, Ban, Rows3 } from 'lucide-svelte';
+	import { Download, Search, Zap, ShieldBan, Trash2, ChevronLeft, ChevronRight, RotateCcw, Eraser, CircleCheck, Wifi, Upload, ListOrdered, Pause, Ban, Clock, Disc3, ArrowLeft, Rows3 } from 'lucide-svelte';
 	import PageHeader from '../../components/ui/PageHeader.svelte';
 	import Section from '../../components/ui/Section.svelte';
 	import Button from '../../components/ui/Button.svelte';
@@ -24,13 +24,14 @@
 	import IncidentBanner from '../../components/downloads/IncidentBanner.svelte';
 	import GroupedList from '../../components/downloads/GroupedList.svelte';
 	import LiveRow from '../../components/downloads/LiveRow.svelte';
-	import FailedRow, { FAILED_GRID, FAILED_COLUMNS } from '../../components/downloads/FailedRow.svelte';
-	import DoneRow, { DONE_GRID, DONE_COLUMNS } from '../../components/downloads/DoneRow.svelte';
+	import FailedRow from '../../components/downloads/FailedRow.svelte';
+	import DoneRow from '../../components/downloads/DoneRow.svelte';
 	import BatchLine from '../../components/downloads/BatchLine.svelte';
+	import NotAdded from '../../components/downloads/NotAdded.svelte';
 	import RunRow from '../../components/downloads/RunRow.svelte';
 	import JobDrawer from '../../components/downloads/JobDrawer.svelte';
-	import { sourceLabel, clockTime, shortDate, firstTrack, failureClass, doneOutcome, plural } from '$lib/downloads/stage.js';
-	import { groups, runs, batchOf } from '$lib/downloads/groups.js';
+	import { sourceLabel, clockTime, dayTime, afterFailure, shortDate, firstTrack, failureClass, doneOutcome, plural } from '$lib/downloads/stage.js';
+	import { groups, runTotals, runDuration } from '$lib/downloads/groups.js';
 
 	// Search state
 	let searchQuery = $state('');
@@ -46,8 +47,10 @@
 
 	// View state in the URL (DESIGN.md rule 7): the lane, period, filters, page and the search
 	// query live in query params, so Back steps back through them and a reload keeps them.
-	//   status = done | failed (absent: live; the dashboard's active/completed still read)
-	//   scope  = week | month (absent: today)      stage = transferring | searching (Live)
+	//   status = done | failed (absent: the overview, which holds what is live; the dashboard's
+	//            active/completed still read)
+	//   run    = a run's id: only that run's songs
+	//   scope  = week | month (absent: 24 hours)   stage = transferring | searching (overview)
 	//   reason = a failed bucket (Failed)          outcome = new | replaced | already_had | played (Done)
 	//   offset = page offset of Live or Done       q = the Soulseek search
 	//   fmt = flac | 320 | 256 (results filter)    rp = results page (from 1)
@@ -132,39 +135,35 @@
 			: blacklist
 	);
 
-	// --- Downloads card ------------------------------------------------------------------
-	// Three tabs (Live / Done / Failed) over one scope (Today / 7 days / 30 days). The scope
-	// is sent as `since` = local midnight (0, 6 or 29 days back) in UTC and drives the Done
-	// and Failed lists, the pill counts, the strip's Added tile, runs and footers. Live rows
-	// are never scoped (a job queued before midnight is still live).
+	// --- Overview and lists --------------------------------------------------------------
+	// The overview shows what is running, the finished runs, what was not added and what just
+	// was. Done, Failed and one run open as a full list in its place. One period drives them
+	// all: it is sent as `since` in UTC. Live rows are never scoped.
 	const SCOPES = [
-		{ value: 'today', label: 'Today', days: 0, phrase: 'today' },
-		{ value: 'week', label: '7 days', days: 6, phrase: 'in the last 7 days' },
-		{ value: 'month', label: '30 days', days: 29, phrase: 'in the last 30 days' },
+		{ value: 'day', label: '24 hours', days: 1, phrase: 'in the last 24 hours' },
+		{ value: 'week', label: '7 days', days: 7, phrase: 'in the last 7 days' },
+		{ value: 'month', label: '30 days', days: 30, phrase: 'in the last 30 days' },
 	];
 	const STATUS_QUERY = { live: 'pending,running', completed: 'completed', failed: 'failed' };
 	const LIVE_LIMIT = 200; // live rows per request; more than this pages
 	const DONE_PAGE = 200; // Done rows per request ("Show all" past this pages)
-	const GROUP_LIMIT = 25; // rows per group before "Show N more"
-	const LIVE_GRID = 'grid-cols-[10px_minmax(0,1fr)_224px_28px]';
-	const LIVE_COLUMNS = [{ label: '' }, { label: 'Track, stage and detail' }, { label: 'Time', align: 'right' }, { label: '' }];
-
+	const GROUP_LIMIT = 8; // live rows per group before "Show N more"
+	const RUNS_SHOWN = 8; // runs on the overview before "Show all"
+	const RECENT_SHOWN = 5; // songs under "Just added"
 	// 1 s clock: relative times, chip ages, elapsed cells.
 	let tick = $state(Date.now());
-	let scope = $derived(SCOPES.some(x => x.value === sp.get('scope')) ? sp.get('scope') : 'today');
+	let scope = $derived(SCOPES.some(x => x.value === sp.get('scope')) ? sp.get('scope') : 'day');
 	let scopeInfo = $derived(SCOPES.find(x => x.value === scope) || SCOPES[0]);
-	let sinceISO = $derived.by(() => {
-		const d = new Date(tick);
-		d.setHours(0, 0, 0, 0);
-		d.setDate(d.getDate() - scopeInfo.days);
-		return d.toISOString();
-	});
+	// Moves in steps of ten minutes, so replies to one load all carry the same period.
+	let sinceISO = $derived(new Date(Math.floor(tick / 600000) * 600000 - scopeInfo.days * 86400000).toISOString());
 
 	const BUCKET_OF_CLASS = { not_found: 'not_found', no_better: 'no_better', rejected: 'rejected', peer: 'peer', cancelled: 'infra', infra: 'infra', orphan: 'infra' };
 	const LANE_OF = { live: 'live', active: 'live', done: 'completed', completed: 'completed', failed: 'failed' };
 	const LANE_PARAM = { live: null, completed: 'done', failed: 'failed' };
 	const OUTCOMES = ['new', 'replaced', 'already_had', 'played'];
 	let jobStatusFilter = $derived(LANE_OF[sp.get('status')] || 'live'); // 'live' | 'completed' | 'failed'
+	let runId = $derived(jobStatusFilter === 'live' ? sp.get('run') : null);
+	let view = $derived(runId ? 'run' : jobStatusFilter); // what the page shows: 'live' is the overview
 	// Live narrowed from a Soulseek status row: 'transferring' | 'searching'
 	let stageFilter = $derived(jobStatusFilter === 'live' && ['transferring', 'searching'].includes(sp.get('stage')) ? sp.get('stage') : null);
 	let pageOffset = $derived(Math.max(0, parseInt(sp.get('offset') || '0', 10) || 0));
@@ -181,8 +180,10 @@
 	let failedWeekCount = $state(null);
 	let loadedTabs = $state({});
 	let apiRuns = $state(null); // GET /jobs/runs items | null (not loaded / older server)
-	let runPool = $state(null); // up to 200 completed rows of the scope, loaded when a run is expanded
-	let openRuns = $state({});
+	let runsFrom = $state(null); // the runs list starts here: older rows of the period were left out
+	let allRuns = $state(false);
+	let runDetail = $state(null); // GET /jobs/runs/items { run, items } of ?run=
+	let recentJobs = $state([]); // newest songs added, for the overview
 
 	// Server-side counts (independent of paging), scoped by `since`.
 	let jobStatusCounts = $state({ active: 0, completed: 0, failed: 0 });
@@ -325,7 +326,6 @@
 		if (sum.status === 'fulfilled') attemptsSummary = sum.value;
 		firstDueAt = due.status === 'fulfilled' ? due.value?.items?.[0]?.next_retry_at || null : null;
 		loadSummary(force);
-		loadRuns();
 	}
 
 	let nextRun = $derived.by(() => {
@@ -346,28 +346,9 @@
 		}
 		const dueNow = attemptsSummary?.due_now || 0;
 		const dueToday = attemptsSummary?.due_before || 0;
-		if (dueNow) parts.push(`${plural(dueNow, 'track')} in backoff ${dueNow === 1 ? 'is' : 'are'} due again now.`);
-		else if (dueToday) parts.push(`${plural(dueToday, 'track')} in backoff come${dueToday === 1 ? 's' : ''} due again${firstDueAt ? ` tonight from ${clockTime(firstDueAt)}` : ' today'}.`);
+		if (dueNow) parts.push(`${plural(dueNow, 'song')} ${dueNow === 1 ? 'is' : 'are'} due to be tried again now.`);
+		else if (dueToday) parts.push(`${plural(dueToday, 'song')} ${dueToday === 1 ? 'is' : 'are'} tried again today${firstDueAt ? `, the first at ${clockTime(firstDueAt)}` : ''}.`);
 		return parts.join(' ');
-	});
-
-	const FAILED_WORDS = [
-		['not_found', 'not found', 'not found'], ['peer', 'peer problem', 'peer problems'], ['rejected', 'not imported', 'not imported'],
-		['no_better', 'nothing better', 'nothing better'], ['infra', "not the track's fault", "not the track's fault"],
-	];
-
-	/** "16 finished (14 added, 2 already had), 4 failed (3 not found, 1 peer problem)" */
-	let quietTotals = $derived.by(() => {
-		const o = summary?.outcomes;
-		if (!o) return '';
-		const added = n(o.new) + n(o.replaced);
-		const fin = added + n(o.already_had);
-		const f = summary.failed || {};
-		const failedTotal = n(f.total);
-		const bits = FAILED_WORDS.filter(([k]) => n(f[k]) > 0).map(([k, one, many]) => `${n(f[k])} ${n(f[k]) === 1 ? one : many}`);
-		let s = `${fin.toLocaleString()} finished (${added.toLocaleString()} added, ${n(o.already_had).toLocaleString()} already had)`;
-		s += `, ${failedTotal.toLocaleString()} failed${bits.length ? ` (${bits.join(', ')})` : ''}`;
-		return s;
 	});
 
 	// The backoff list is a sheet over the page: a history entry, so Back closes it.
@@ -462,39 +443,12 @@
 	});
 
 	// --- Tabs, scope, strip filters -------------------------------------------------------
-	const LANE_TITLE = { live: 'Live downloads', completed: 'Finished downloads', failed: 'Failed downloads' };
-
-	// Page layout as grid areas, leaving out the sections that are not shown (no empty gaps).
-	// Phone: Soulseek, the lanes (the live list starts on the first screen), then search.
-	let areasPhone = $derived.by(() => {
-		const a = ['status', 'lanes', 'search'];
-		if (searching || searchDone) a.push('results');
-		if (uploadRows.length || sharing) a.push('uploads');
-		if (isDlAdmin) a.push('blocked');
-		return a.map(x => `"${x}"`).join(' ');
-	});
-	// Desktop: search full width on top (with its results), then Soulseek beside Sharing
-	// and Blocked (stacked, so the tall Soulseek card leaves no hole), then the lanes.
-	// The spare height of the tall Soulseek card goes to an empty last row beside it
-	// (a 1fr track), so Sharing and Blocked stay stacked with no gap between them.
-	let wideLayout = $derived.by(() => {
-		const rows = [['"search search"', 'auto']];
-		if (searching || searchDone) rows.push(['"results results"', 'auto']);
-		const up = !!(uploadRows.length || sharing);
-		const side = [up && 'uploads', isDlAdmin && 'blocked'].filter(Boolean);
-		if (side.length) {
-			for (const a of side) rows.push([`"status ${a}"`, 'auto']);
-			rows.push(['"status ."', '1fr']);
-		} else rows.push(['"status status"', 'auto']);
-		rows.push(['"lanes lanes"', 'auto']);
-		return { areas: rows.map(r => r[0]).join(' '), rows: rows.map(r => r[1]).join(' ') };
-	});
-	let areasWide = $derived(wideLayout.areas);
-	let rowsWide = $derived(wideLayout.rows);
+	const LIST_TITLE = { completed: 'Added and already had', failed: 'Not added' };
+	let runTitle = $derived(runDetail?.run ? runDetail.run.label || sourceLabel(runDetail.run.card) : 'Run');
 
 	// Lane and period changes are history entries (push); the loads follow the URL in the
 	// effect below, so Back and a reload land on the same lists.
-	const LANE_RESET = { stage: null, reason: null, outcome: null, offset: null };
+	const LANE_RESET = { run: null, stage: null, reason: null, outcome: null, offset: null };
 	function setJobFilter(v) {
 		if (!STATUS_QUERY[v]) return;
 		if (v === jobStatusFilter) return;
@@ -503,7 +457,7 @@
 
 	function setScope(v) {
 		if (v === scope) return;
-		setParams({ scope: v === 'today' ? null : v, offset: null });
+		setParams({ scope: v === 'day' ? null : v, offset: null });
 	}
 
 	/** The query string with these params changed (null removes one), for links. */
@@ -519,9 +473,7 @@
 	// The Soulseek status rows link to the lane they describe: a second tap on an active
 	// stage filter shows the whole Live list again.
 	let activeTile = $derived(
-		jobStatusFilter === 'completed' ? 'added'
-			: jobStatusFilter === 'live' ? (stageFilter || ((stages?.live ?? 0) > 0 ? 'queue' : null))
-				: null
+		stageFilter
 	);
 	function tileHref(key) {
 		if (key === 'added') return hrefWith({ status: 'done', ...LANE_RESET });
@@ -532,32 +484,28 @@
 	}
 
 	let lastScope = null;
-	let lastLane = null;
+	let lastView = null;
 	let lastOffset = null;
 	$effect(() => {
 		const sc = scope;
-		const lane = jobStatusFilter;
+		const v = runId ? `run:${runId}` : view;
 		const off = pageOffset;
 		untrack(() => {
-			if (lastScope === null) { lastScope = sc; lastLane = lane; lastOffset = off; return; } // onMount loads the first view
+			if (lastScope === null) { lastScope = sc; lastView = v; lastOffset = off; return; } // onMount loads the first view
 			const scopeChanged = sc !== lastScope;
-			const laneChanged = lane !== lastLane;
+			const viewChanged = v !== lastView;
 			const offChanged = off !== lastOffset;
-			lastScope = sc; lastLane = lane; lastOffset = off;
+			lastScope = sc; lastView = v; lastOffset = off;
+			if (viewChanged && runId) { runDetail = null; loadedTabs = { ...loadedTabs, run: false }; }
 			if (scopeChanged) {
 				doneLimit = 25;
-				runPool = null;
 				apiRuns = null;
-				openRuns = {};
+				allRuns = false;
 				failedWeekCount = null;
-				if (lane === 'failed') loadIncidents();
+				summaryLoadedAt = 0;
+				runsLoadedAt = 0;
 				loadJobs();
-				loadSummary(true);
-				loadRuns(); // the quiet state's run rows follow the scope too
-			} else if (laneChanged) {
-				if (lane === 'failed') loadIncidents();
-				loadJobs(false);
-			} else if (offChanged) {
+			} else if (viewChanged || offChanged) {
 				loadJobs(false);
 			}
 		});
@@ -567,21 +515,28 @@
 	let loadSeq = 0;
 	async function loadJobs(withCounts = true) {
 		if (withCounts) loadJobCounts();
-		const tab = jobStatusFilter;
+		const tab = view;
 		const seq = ++loadSeq;
 		try {
 			if (tab === 'failed') {
 				loadFailureGroups();
 				loadSummary();
-				if (scope === 'today' && failedWeekCount == null) loadFailedWeek();
+				if (scope === 'day' && failedWeekCount == null) loadFailedWeek();
 				await loadFailedTracks(seq);
 			} else if (tab === 'completed') {
 				const data = await api.getDownloadHistory(doneOffset, Math.min(Math.max(25, doneLimit), DONE_PAGE), STATUS_QUERY.completed, null, null, sinceISO);
 				if (seq !== loadSeq) return;
 				doneJobs = data.items || data;
-				loadRuns();
 				loadSummary();
+			} else if (tab === 'run') {
+				const d = await api.getDownloadRunItems(runId);
+				if (seq !== loadSeq) return;
+				runDetail = d;
 			} else {
+				loadRuns();
+				loadRecent();
+				loadFailureGroups();
+				loadSummary();
 				const data = await api.getDownloadHistory(liveOffset, LIVE_LIMIT, STATUS_QUERY.live);
 				if (seq !== loadSeq) return;
 				liveJobs = data.items || data;
@@ -601,11 +556,8 @@
 	}
 
 	async function loadFailedWeek() {
-		const d = new Date(tick);
-		d.setHours(0, 0, 0, 0);
-		d.setDate(d.getDate() - 6);
 		try {
-			const c = await api.getJobCounts('download,bulk_download', d.toISOString());
+			const c = await api.getJobCounts('download,bulk_download', new Date(Date.now() - 7 * 86400000).toISOString());
 			failedWeekCount = c.failed_since ?? null;
 		} catch {}
 	}
@@ -639,35 +591,35 @@
 		}
 	}
 
-	async function loadRuns() {
+	// The runs are counted over up to a thousand rows: at most one request every 15 s, unless forced.
+	let runsLoadedAt = 0;
+	let runsTimer;
+	async function loadRuns(force = false) {
+		clearTimeout(runsTimer);
+		const wait = runsLoadedAt + 15000 - Date.now();
+		if (!force && wait > 0) {
+			// The last change of a run still lands: ask again when the wait is over.
+			runsTimer = setTimeout(() => { if (!destroyed && view === 'live') loadRuns(); }, wait + 100);
+			return;
+		}
+		runsLoadedAt = Date.now();
 		const s = sinceISO;
-		let r = null;
-		try { r = (await api.getDownloadRuns(s))?.items || []; } catch {}
-		if (s === sinceISO) apiRuns = r;
-	}
-
-	async function ensureRunPool() {
-		if (runPool) return;
-		const s = sinceISO;
-		let pool = [];
 		try {
-			const d = await api.getDownloadHistory(0, 200, STATUS_QUERY.completed, null, null, s);
-			pool = d.items || d;
+			const d = await api.getDownloadRuns(s);
+			if (s !== sinceISO) return;
+			apiRuns = d?.items || [];
+			runsFrom = d?.listed_from || null;
+		} catch {
+			if (s === sinceISO && apiRuns === null) apiRuns = [];
+		}
+	}
+
+	async function loadRecent() {
+		const s = sinceISO;
+		try {
+			const d = await api.getDownloadHistory(0, 25, STATUS_QUERY.completed, null, null, s);
+			if (s === sinceISO) recentJobs = (d.items || d).filter(j => doneOutcome(j)?.kind !== 'already_had').slice(0, RECENT_SHOWN);
 		} catch {}
-		if (s === sinceISO) runPool = pool;
-	}
-
-	function toggleRun(run) {
-		const open = !openRuns[run.id];
-		openRuns = { ...openRuns, [run.id]: open };
-		if (open) ensureRunPool();
-	}
-
-	/** Quiet state: a run row opens Done with that run expanded. */
-	function openRunInDone(run) {
-		openRuns = { [run.id]: true };
-		ensureRunPool();
-		setJobFilter('completed');
 	}
 
 	// --- Transfers ------------------------------------------------------------------------
@@ -704,43 +656,34 @@
 		const keep = stageFilter ? STAGE_FILTER_GROUPS[stageFilter] : null;
 		return keep ? all.filter(g => keep.includes(g.key)) : all;
 	});
+	// One list on the overview: each row says its own stage, closest to done first.
+	let liveFlat = $derived.by(() => {
+		const rows = liveGroupList.flatMap(g => g.rows);
+		return rows.length ? [{ key: 'live', name: '', rows }] : [];
+	});
 	let backlogCount = $derived(batches == null ? null : batches.reduce((s, b) => s + (b && !b.cancelled ? n(b.pending) : 0), 0));
 	let showQuiet = $derived(!!loadedTabs.live && liveRowCount === 0 && !(backlogCount > 0));
 
-	// Newest added track per batch (from completion frames), for the batch line.
-	let lastAdded = $state({});
-
-	/** The batch line's "1 added (Beck — Scarecrow, 07:09)": a completion frame, else the
-	 *  summary's last finished row when it came from this import after it started. */
-	function lastAddedFor(batch) {
-		if (!batch) return null;
-		if (lastAdded[batch.id]) return lastAdded[batch.id];
-		const lf = summary?.last_finished;
-		const src = String(batch.source || '').replace(/^dl:/, '');
-		const fin = parseUTC(lf?.finished_at);
-		const start = parseUTC(batch.started_at);
-		if (!lf || lf.status !== 'completed' || !src || lf.card !== `dl:${src}` || !fin || !start || fin < start) return null;
-		return { title: [lf.artist, lf.track].filter(Boolean).join(' — '), at: lf.finished_at };
-	}
-
-	// One line per running import: the registry entries, or (older server) the live rows'
-	// batch stamps degrading to "8 live from a playlist import".
-	let batchLines = $derived.by(() => {
-		if (batches) {
-			return batches
-				.filter(b => b && !b.cancelled && (n(b.live) > 0 || n(b.pending) > 0))
-				.map(b => ({ key: b.id, batch: b, live: n(b.live), source: sourceLabel(b.source ? `dl:${String(b.source).replace(/^dl:/, '')}` : null) }));
+	// What is running: the imports this server hands out (they can be cancelled), then the other
+	// runs with live rows, such as the scheduled scans.
+	let runningRuns = $derived.by(() => {
+		const byId = new Map((apiRuns || []).map(r => [String(r.id), r]));
+		const out = [];
+		for (const b of batches || []) {
+			if (!b || b.cancelled || !(n(b.live) > 0 || n(b.pending) > 0)) continue;
+			out.push({ key: String(b.id), batch: b, run: byId.get(String(b.id)) || null });
 		}
-		const byBatch = new Map();
-		for (const j of liveJobs) {
-			if (j.status !== 'pending' && j.status !== 'running') continue;
-			const b = batchOf(j);
-			if (!b) continue;
-			const cur = byBatch.get(b.id) || { key: b.id, batch: null, live: 0, source: sourceLabel(j.card) };
-			cur.live += 1;
-			byBatch.set(b.id, cur);
+		const seen = new Set(out.map(o => o.key));
+		if (liveRowCount > 0) {
+			for (const r of apiRuns || []) {
+				if (n(r?.counts?.live) > 0 && !seen.has(String(r.id))) out.push({ key: String(r.id), batch: null, run: r });
+			}
 		}
-		return [...byBatch.values()];
+		return out;
+	});
+	let finishedRuns = $derived.by(() => {
+		const running = new Set(runningRuns.map(x => x.key));
+		return (apiRuns || []).filter(r => r && !running.has(String(r.id)));
 	});
 
 	let cancellingIds = $state(new Set());
@@ -813,16 +756,6 @@
 		return { head: `${fin.toLocaleString()} finished ${scopeInfo.phrase}`, rest: rest.join(', ') };
 	});
 
-	const RUN_KIND_LABEL = { playlist: 'Playlist import', bulk: 'Download all', recommendation: 'Recommendations' };
-	// A run that is a registered batch still submitting gets its true size and waiting count.
-	let runList = $derived(runs(runPool ?? doneJobs, apiRuns).map((r) => {
-		const b = batches?.find(x => x && x.id === r.id);
-		const kindLabel = RUN_KIND_LABEL[r.kind];
-		const label = kindLabel && r.label && r.label !== kindLabel ? `${kindLabel}: ${r.label}` : r.label;
-		if (!b) return { ...r, label };
-		return { ...r, label, counts: { ...r.counts, total: Math.max(n(b.total), n(r.counts?.total)), pending: n(b.pending) } };
-	}));
-
 	function showMoreDone(step) {
 		const total = doneTotal;
 		doneLimit = step === 'all' ? Math.min(Math.max(total, 25), DONE_PAGE) : Math.min(doneLimit + step, DONE_PAGE);
@@ -844,7 +777,7 @@
 			const r = await api.clearDownloadHistory('completed', null, sinceISO);
 			const d = r?.deleted ?? 0;
 			addToast(d ? `Deleted ${d} completed download record${d === 1 ? '' : 's'} on the server` : 'Nothing to clear', d ? 'success' : 'info');
-			runPool = null;
+			runsLoadedAt = 0;
 			await loadJobs();
 		} catch (e) {
 			addToast(`Couldn't clear the history: ${e.message || 'no answer from the server'}`, 'error');
@@ -856,10 +789,10 @@
 	// --- Failed tab -----------------------------------------------------------------------
 	const FAILED_PILLS = [
 		{ value: 'not_found', label: 'Not found', always: true },
-		{ value: 'peer', label: 'Peer problems', always: true },
-		{ value: 'rejected', label: 'Not imported' },
+		{ value: 'peer', label: 'Found, not sent', always: true },
+		{ value: 'rejected', label: 'Not kept' },
 		{ value: 'no_better', label: 'Nothing better' },
-		{ value: 'infra', label: "Not the track's fault", always: true },
+		{ value: 'infra', label: 'Interrupted', always: true },
 	];
 
 	/** Server row count of one bucket (GET /jobs/failures): what retry-failed?reason= re-queues. */
@@ -964,8 +897,8 @@
 	async function askStopRetired() {
 		const c = retiredRows.length;
 		const ok = await confirmAction({
-			title: `Block the ${plural(c, 'retired track')} that failed ${scopeInfo.phrase}?`,
-			body: 'Each is blocked and loses its retry schedule, so scheduler, bulk and playlist runs stop picking it again. You can unblock any of them under Blocked downloads below.',
+			title: `Block the ${plural(c, 'song given up on', 'songs given up on')} ${scopeInfo.phrase}?`,
+			body: 'Each is blocked and loses its retry schedule, so scheduler, bulk and playlist runs stop picking it again. You can unblock any of them under Blocked downloads on the Downloads page.',
 			confirm: 'Block',
 		});
 		if (ok) stopRetired();
@@ -982,7 +915,7 @@
 			} catch {}
 		}
 		stoppedIds = done;
-		addToast(ok === rows.length ? `Blocked ${plural(ok, 'retired track')}` : `Blocked ${ok} of ${plural(rows.length, 'retired track')}`, ok ? 'success' : 'warning');
+		addToast(ok === rows.length ? `Blocked ${plural(ok, 'song')}` : `Blocked ${ok} of ${plural(rows.length, 'song')}`, ok ? 'success' : 'warning');
 		stoppingRetired = false;
 		loadBlacklist();
 		loadJobs();
@@ -993,8 +926,18 @@
 		if (!q) return;
 		searchQuery = q;
 		searchSoulseek();
-		searchSection?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+		// The search card moves into view once the results section is on the page.
+		svelteTick().then(() => searchSection?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
 	}
+
+	let wideScreen = $state(false);
+	$effect(() => {
+		const mq = window.matchMedia('(min-width: 1024px)');
+		const on = () => (wideScreen = mq.matches);
+		on();
+		mq.addEventListener('change', on);
+		return () => mq.removeEventListener('change', on);
+	});
 
 	let searchSection = $state(null);
 	let searchInput = $state(null);
@@ -1014,7 +957,8 @@
 		liveJobs = liveJobs.filter(j => j.id !== jobId);
 		doneJobs = doneJobs.filter(j => j.id !== jobId);
 		failedItems = failedItems.filter(j => j.id !== jobId);
-		if (runPool) runPool = runPool.filter(j => j.id !== jobId);
+		recentJobs = recentJobs.filter(j => j.id !== jobId);
+		if (runDetail) runDetail = { ...runDetail, items: runDetail.items.filter(j => j.id !== jobId) };
 		if (selectedJobId === jobId) closeJob();
 	}
 
@@ -1085,11 +1029,30 @@
 		const title = jobTitle(job);
 		const ok = await confirmAction({
 			title: `Block ${title}?`,
-			body: 'This also removes its retry schedule; scheduler, bulk and playlist runs skip it from now on. You can unblock it under Blocked downloads below.',
+			body: 'This also removes its retry schedule; scheduler, bulk and playlist runs skip it from now on. You can unblock it under Blocked downloads on the Downloads page.',
 			confirm: 'Block',
 		});
 		if (ok) await confirmStopTrying(job.id, title);
 	}
+
+	// --- One run ---------------------------------------------------------------------------
+	let runGroups = $derived.by(() => {
+		const items = runDetail?.items || [];
+		const of = (status) => items.filter(j => status.includes(j.status));
+		return [
+			{ key: 'live', name: 'In progress', rows: of(['pending', 'running']) },
+			{ key: 'failed', name: 'Not added', rows: of(['failed']) },
+			{ key: 'added', name: 'Added', rows: of(['completed']).filter(j => doneOutcome(j)?.kind !== 'already_had') },
+			{ key: 'had', name: 'Already had', rows: of(['completed']).filter(j => doneOutcome(j)?.kind === 'already_had') },
+		].filter(g => g.rows.length);
+	});
+	let runLine = $derived.by(() => {
+		const r = runDetail?.run;
+		if (!r) return '';
+		const c = runTotals(r.counts);
+		return [dayTime(r.start, tick), runDuration(r), `${c.added.toLocaleString()} added`, c.had ? `${c.had.toLocaleString()} already had` : '',
+			c.missed ? `${c.missed.toLocaleString()} not added` : ''].filter(Boolean).join(', ');
+	});
 
 	// --- Drawer (R2-E1) -------------------------------------------------------------------
 	// Opened as a shallow history entry (openOverlay), so the phone's Back closes it.
@@ -1135,14 +1098,10 @@
 	let selectedRow = $derived(
 		selectedJobId
 			? liveJobs.find(j => j.id === selectedJobId) || failedItems.find(j => j.id === selectedJobId)
-				|| doneJobs.find(j => j.id === selectedJobId) || runPool?.find(j => j.id === selectedJobId) || null
+				|| doneJobs.find(j => j.id === selectedJobId) || recentJobs.find(j => j.id === selectedJobId)
+				|| runDetail?.items?.find(j => j.id === selectedJobId) || null
 			: null
 	);
-	// Only the Live rows fit beside the 25rem column (compact); the Failed and Done grids
-	// would crush their titles, so there the drawer opens as a bottom sheet at every width.
-	let drawerSheet = $derived(jobStatusFilter !== 'live');
-	let drawerColumn = $derived(!!selectedJobId && !drawerSheet);
-
 	// Declared before drawerActions reads it: reading a $derived above its `let` throws on load.
 	// Blacklist editing, bulk clear/retry and row deletion are admin-only on the server too.
 	let isDlAdmin = $derived(can($currentUser, 'downloads.admin'));
@@ -1471,20 +1430,22 @@
 		const prev = idx >= 0 ? liveJobs[idx] : null;
 		if (idx >= 0) {
 			liveJobs[idx] = mergeWs(liveJobs[idx], wsJob);
-		} else if (live && jobStatusFilter === 'live') {
+		} else if (live && view === 'live') {
 			// Optimistic insert: a job the list has not loaded yet shows at once.
 			liveJobs = [mergeWs({ id: wsJob.id, type: wsJob.type, started_at: nowNaiveISO() }, wsJob), ...liveJobs];
 		}
 		if (cancellingIds.has(wsJob.id)) cancellingIds = new Set([...cancellingIds].filter(x => x !== wsJob.id));
 		if (wsJob.status === 'completed') {
 			maybeCompletionToast(wsJob, prev);
-			const b = batchOf(prev || wsJob);
-			if (b) lastAdded = { ...lastAdded, [b.id]: { title: jobTitle(prev || wsJob, ''), at: wsJob.finished_at || nowNaiveISO() } };
 		}
 		if (wsJob.id === selectedJobId) bumpDetailSoon();
 		// A finished job lifts the summary's 10 s throttle; the debounced counts refresh
 		// reloads it, so a burst of terminal frames costs one summary request, not one each.
-		if (!live) summaryLoadedAt = 0;
+		if (!live) {
+			summaryLoadedAt = 0;
+			const i = runDetail?.items?.findIndex(j => j.id === wsJob.id) ?? -1;
+			if (i >= 0) runDetail.items[i] = mergeWs(runDetail.items[i], wsJob);
+		}
 		refreshCountsSoon();
 		// Something went live while the status poll sleeps 30 s: refresh it now (at most every 3 s).
 		if (live && !((stages?.live ?? 0) > 0) && Date.now() - statusKickAt > 3000) {
@@ -1536,6 +1497,7 @@
 		clearTimeout(statusTimer);
 		clearTimeout(loadJobsTimer);
 		clearTimeout(countsTimer);
+		clearTimeout(runsTimer);
 		clearTimeout(detailBumpTimer);
 	});
 </script>
@@ -1547,84 +1509,65 @@
 <div class="dl page-w">
 	<PageHeader title="Downloads" docTitle={false}>
 		{#snippet actions()}
-			<!-- This is the page's live feed (WebSocket), not Soulseek, whose state is in the Soulseek section. -->
-			{#if $wsState.connected}
-				<Badge variant="info">Live updates on</Badge>
-			{:else}
-				<Badge variant="warning">Live updates paused{wsAgeS != null ? `, last one ${wsAgeS} s ago` : ''}</Badge>
+			<!-- The page's live feed (WebSocket), not Soulseek, whose state is in the Soulseek section. -->
+			{#if !$wsState.connected}
+				<span class="paused" role="status"><Clock class="w-4 h-4" />Live updates paused{wsAgeS != null ? `, last one ${wsAgeS} s ago` : ''}</span>
 			{/if}
-			<!-- On a phone the search sits under the lists, so the live list starts on the first screen. -->
-			<Button variant="secondary" size="sm" class="lg:hidden max-md:min-h-[44px]" onclick={jumpToSearch}>
-				<Search class="w-3.5 h-3.5" />Search Soulseek
-			</Button>
+			<Segmented options={SCOPES} value={scope} onchange={setScope} label="Period" />
+			{#if view === 'live'}
+				<!-- On a phone the search sits under the lists. -->
+				<Button variant="secondary" size="sm" class="lg:hidden max-md:min-h-[44px]" onclick={jumpToSearch}>
+					<Search class="w-3.5 h-3.5" />Search
+				</Button>
+			{/if}
 		{/snippet}
 	</PageHeader>
 
 	<!-- Incident banner only while an un-dismissed restart/outage wave exists. -->
 	<IncidentBanner {incidents} onRetry={isDlAdmin ? retryIncident : null} onDismiss={isDlAdmin ? dismissIncident : null} busy={incidentBusy} now={tick} class="mb-3.5" />
 
-	<!-- Phone: Soulseek, the lanes, then search. Desktop: Soulseek beside search, results, then the lanes. -->
-	<div class="dl-grid" style:--areas-phone={areasPhone} style:--areas-wide={areasWide} style:--rows-wide={rowsWide}>
-	<div class="a-status min-w-0">
-		<SoulseekStatus {status} {summary} backlog={backlogCount} {nextRun} scopePhrase={scopeInfo.phrase}
-			active={activeTile} hrefFor={tileHref} admin={isAdmin($currentUser)} now={tick} />
-	</div>
-
-	<!-- The lanes: always mounted; pills, scope and empty states render at 0. The drawer
-	     is a sticky column beside it at >= 1280 px and a bottom sheet below. -->
-	<div class="a-lanes grid gap-4 items-start min-w-0 {drawerColumn ? 'xl:grid-cols-[minmax(0,1fr)_25rem]' : ''}">
-		<Section source="slsk" icon={Rows3} title={LANE_TITLE[jobStatusFilter]}>
-			<div class="flex items-center justify-between flex-wrap gap-2 mb-3">
-				<FilterPills class="tap44"
-					options={[
-						{ value: 'live', label: 'Live', color: 'downloads', count: stages?.live ?? jobStatusCounts.active ?? 0 },
-						{ value: 'completed', label: 'Done', color: 'downloads', count: jobStatusCounts.completed || 0 },
-						{ value: 'failed', label: 'Failed', color: 'downloads', count: jobStatusCounts.failed || 0 },
-					]}
-					value={jobStatusFilter}
-					onchange={setJobFilter}
-				/>
-				<!-- Phones: a select keeps the period on the pills' line, so the list starts higher. -->
-				<select class="md:hidden min-h-[44px] rounded-lg px-3 text-sm font-medium bg-[var(--surface-container)] text-[var(--ink)] border border-[var(--grid)]"
-					aria-label="Period" value={scope} onchange={(e) => setScope(e.currentTarget.value)}>
-					{#each SCOPES as sc (sc.value)}<option value={sc.value}>{sc.label}</option>{/each}
-				</select>
-				<Segmented class="max-md:hidden" options={SCOPES} value={scope} onchange={setScope} label="Period" />
-			</div>
-
-			{#if !loadedTabs[jobStatusFilter]}
+	{#if view !== 'live'}
+		<!-- One full list in place of the overview. Back returns to it, and so does this link. -->
+		<a href={hrefWith({ status: null, ...LANE_RESET })} class="back" data-sveltekit-noscroll><ArrowLeft class="w-4 h-4" />All downloads</a>
+		{#if searching || searchDone || sp.get('q')}
+			<div class="stack mb-3.5" bind:this={searchSection}>{@render searchCard()}{#if searching || searchDone}{@render searchResults()}{/if}</div>
+		{/if}
+		<Section source={view === 'completed' ? 'lib' : 'slsk'} icon={view === 'completed' ? Disc3 : view === 'failed' ? Search : Rows3}
+			title={view === 'run' ? runTitle : LIST_TITLE[view]}>
+			{#if !loadedTabs[view]}
 				<Skeleton variant="list-item" tone="high" count={5} />
-			{:else if jobStatusFilter === 'completed'}
-				<!-- DONE: outcome pills + totals, run rows, then the feed -->
+			{:else if view === 'run'}
+				{#if !runDetail?.run}
+					<EmptyState compact title="This run is no longer listed">
+						{#snippet icon()}<Rows3 class="w-6 h-6" />{/snippet}
+					</EmptyState>
+				{:else}
+					<p class="text-[13px] text-[var(--text-muted)]">{runLine}</p>
+					<GroupedList groups={runGroups}>
+						{#snippet row(job)}
+							{#if job.status === 'completed'}
+								<DoneRow {job} now={tick} selected={selectedJobId === job.id} onOpen={openRow} />
+							{:else if job.status === 'failed'}
+								<FailedRow {job} now={tick} selected={selectedJobId === job.id} stopped={stoppedIds.has(job.id)}
+									onSearch={searchByHandFor} onRetry={(j) => retryJob(j.id)} onOpen={openRow} />
+							{:else}
+								<LiveRow {job} transfer={getTransferForJob(job)} {limits} {pacer} {medianSpeed} now={tick}
+									selected={selectedJobId === job.id} cancelling={cancellingIds.has(job.id)} onCancel={(j) => cancelJob(j.id)} onOpen={openRow} />
+							{/if}
+						{/snippet}
+					</GroupedList>
+				{/if}
+			{:else if view === 'completed'}
 				<div class="flex items-center justify-between flex-wrap gap-x-4 gap-y-2 mb-3">
 					<FilterPills class="tap44" variant="outline" options={donePills} value={doneOutcomeFilter} onchange={(v) => setParams({ outcome: v === 'all' ? null : v })} />
 					{#if doneTotals}
-						<p class="text-xs text-[var(--text-muted)]"><b class="font-semibold text-[var(--text-primary)]">{doneTotals.head}</b>: {doneTotals.rest}.</p>
+						<p class="text-[13px] text-[var(--text-muted)]"><b class="font-semibold text-[var(--text-primary)]">{doneTotals.head}</b>: {doneTotals.rest}.</p>
 					{/if}
 				</div>
 
-				{#if runList.length}
-					<div class="space-y-1.5 mb-2">
-						{#each runList as run (run.id)}
-							<RunRow {run} open={!!openRuns[run.id]} ontoggle={toggleRun} now={tick}>
-								{@const rows = run.rows.filter(r => r.status === 'completed')}
-								{#if rows.length}
-									<div class="divide-y divide-[var(--border-subtle)]">
-										{#each rows as job (job.id)}
-											<DoneRow {job} now={tick} selected={selectedJobId === job.id} onRemove={isDlAdmin ? askRemove : null} onOpen={openRow} />
-										{/each}
-									</div>
-								{:else}
-									<p class="px-3 py-2 text-xs text-[var(--text-muted)]">{runPool ? 'No finished rows of this run in the period.' : 'Loading the rows…'}</p>
-								{/if}
-							</RunRow>
-						{/each}
-					</div>
-				{/if}
-
-				<GroupedList groups={doneGroupList} columns={DONE_COLUMNS} grid={DONE_GRID}>
+				<GroupedList groups={doneGroupList}>
 					{#snippet row(job)}
-						<DoneRow {job} now={tick} selected={selectedJobId === job.id} onRemove={isDlAdmin ? askRemove : null} onOpen={openRow} />
+						<DoneRow {job} now={tick} selected={selectedJobId === job.id} onOpen={openRow} />
 					{/snippet}
 					{#snippet empty()}
 						<EmptyState compact title={doneOutcomeFilter === 'all' ? 'No downloads finished in this period' : 'No rows match this filter'}>
@@ -1632,7 +1575,7 @@
 							{#snippet action()}
 								{#if doneOutcomeFilter !== 'all'}
 									<Button variant="secondary" size="sm" onclick={() => setParams({ outcome: null })}>Show all finished</Button>
-								{:else if scope === 'today'}
+								{:else if scope === 'day'}
 									<Button variant="secondary" size="sm" onclick={() => setScope('week')}>Show the last 7 days</Button>
 								{/if}
 							{/snippet}
@@ -1659,33 +1602,31 @@
 						onchange={(o) => setParams({ offset: o || null }, { push: false })} />
 				{/if}
 
-			{:else if jobStatusFilter === 'failed'}
-				<!-- FAILED: class pills + sized bulk actions, summary, groups by class -->
+			{:else}
 				<div class="flex items-center justify-between flex-wrap gap-x-4 gap-y-2 mb-2">
 					<FilterPills class="tap44" variant="outline" options={failedPills} value={failedClass ?? 'all'} onchange={(v) => setParams({ reason: v === 'all' ? null : v })} />
 					<div class="flex items-center gap-2 flex-wrap">
 						{#if isDlAdmin && peerCount > 0}
 							<!-- Peer problems only: never resurrects cancelled or infra rows -->
-							<Button variant="secondary" size="sm" loading={retrying} onclick={() => askRetryFailed('peer', 'Peer problems', peerCount)}>
-								<RotateCcw class="w-3.5 h-3.5" />Retry {plural(peerCount, 'peer problem')}
+							<Button variant="secondary" size="sm" loading={retrying} onclick={() => askRetryFailed('peer', 'Found, but not sent', peerCount)}>
+								<RotateCcw class="w-3.5 h-3.5" />Try the {peerCount.toLocaleString()} not sent now
 							</Button>
 						{/if}
 						{#if isDlAdmin && retiredRows.length}
 							<Button variant="ghost" size="sm" class="!text-rose-400" loading={stoppingRetired} onclick={askStopRetired}>
-								<Ban class="w-3.5 h-3.5" />Block {plural(retiredRows.length, 'retired track')}
+								<Ban class="w-3.5 h-3.5" />Block {plural(retiredRows.length, 'song given up on', 'songs given up on')}
 							</Button>
 						{/if}
 					</div>
 				</div>
-				<p class="text-xs text-[var(--text-muted)] mb-1">
-					<b class="font-semibold text-[var(--text-primary)]">{jobStatusCounts.failed.toLocaleString()} failed {scopeInfo.phrase}</b>
-					: {failedNext.retry.toLocaleString()} will retry on their own, {failedNext.retired.toLocaleString()} retired, {failedNext.none.toLocaleString()} with nothing scheduled.
+				<p class="text-[13px] text-[var(--text-muted)] mb-1">
+					<b class="font-semibold text-[var(--text-primary)]">{jobStatusCounts.failed.toLocaleString()} not added {scopeInfo.phrase}.</b> {afterFailure(failedNext)}
 				</p>
 
-				<GroupedList groups={failedGroupList} columns={FAILED_COLUMNS} grid={FAILED_GRID}>
+				<GroupedList groups={failedGroupList}>
 					{#snippet row(job)}
 						<FailedRow {job} now={tick} selected={selectedJobId === job.id} stopped={stoppedIds.has(job.id)}
-							onSearch={searchByHandFor} onRetry={(j) => retryJob(j.id)} onStopTrying={isDlAdmin ? askStop : null} onRemove={isDlAdmin ? askRemove : null} onOpen={openRow} />
+							onSearch={searchByHandFor} onRetry={(j) => retryJob(j.id)} onOpen={openRow} />
 					{/snippet}
 					{#snippet empty()}
 						<EmptyState compact title={failedClass ? 'Nothing of this kind failed in this period' : 'Nothing failed in this period'}>
@@ -1693,110 +1634,307 @@
 						</EmptyState>
 					{/snippet}
 					{#snippet footer()}
-						<span>
-							{jobStatusCounts.failed.toLocaleString()} failed {scopeInfo.phrase}{#if failedGroupList.length > 1}{` (${failedGroupList.map(g => g.count).join(' + ')})`}{/if}
-							{#if failedRowsListed < jobStatusCounts.failed}{` (the newest ${failedRowsListed.toLocaleString()} listed)`}{/if}
-							. Remove deletes the row on the server; Block stops it being downloaded again.
-						</span>
-						{#if scope === 'today' && failedWeekCount != null}
+						<span>{#if failedRowsListed < jobStatusCounts.failed}The newest {failedRowsListed.toLocaleString()} of {jobStatusCounts.failed.toLocaleString()} are listed.{/if}</span>
+						{#if scope === 'day' && failedWeekCount != null}
 							<button type="button" class="max-md:min-h-[44px] text-sky-400 hover:text-sky-300 font-medium transition-colors" onclick={() => setScope('week')}>
-								Failed in 7 days ({failedWeekCount.toLocaleString()})
+								Not added in 7 days ({failedWeekCount.toLocaleString()})
 							</button>
 						{/if}
 					{/snippet}
 				</GroupedList>
 
+			{/if}
+		</Section>
+	{:else}
+	<!-- Overview. Desktop: two independent columns. Phone: one column in the order set by .o1 to .o9. -->
+	{#if searching || searchDone}
+		<!-- Full width above the columns on desktop, under the search card on a phone. -->
+		{#if wideScreen}<div class="mb-3.5">{@render searchResults()}</div>{/if}
+	{/if}
+	<div class="cols">
+	<div class="col wide">
+		<div class="o1">
+		<Section source="slsk" icon={Download} title="Running now">
+			{#if !loadedTabs.live}
+				<Skeleton variant="list-item" tone="high" count={4} />
+			{:else if showQuiet}
+				{@const dueToday = attemptsSummary?.due_before || 0}
+				{@const backoffTotal = attemptsSummary?.total || 0}
+				<div class="flex items-start gap-4 flex-wrap pb-2">
+					<div class="w-11 h-11 rounded-2xl bg-[var(--surface-container-high)] flex items-center justify-center flex-shrink-0 text-[var(--text-disabled)]">
+						<Pause class="w-5 h-5" />
+					</div>
+					<div class="flex-1 min-w-[14rem]">
+						<h3 class="text-[15px] font-semibold text-[var(--text-primary)] mb-1">Nothing is downloading</h3>
+						{#if quietText}<p class="text-[13px] text-[var(--text-muted)] leading-[18px]">{quietText}</p>{/if}
+					</div>
+					{#if backoffTotal || dueToday}
+						<div class="flex items-center gap-2 flex-wrap self-center">
+							{#if backoffTotal}
+								<Button variant="secondary" size="sm" onclick={openBackoffList}>
+									<ListOrdered class="w-3.5 h-3.5" />Waiting to be tried again ({backoffTotal.toLocaleString()})
+								</Button>
+							{/if}
+							{#if dueToday && isDlAdmin}
+								<Button variant="secondary" size="sm" loading={runningRetries} onclick={runRetriesNow}>
+									<RotateCcw class="w-3.5 h-3.5" />Run the {dueToday.toLocaleString()} {dueToday === 1 ? 'retry' : 'retries'} now
+								</Button>
+							{/if}
+						</div>
+					{/if}
+				</div>
+
 			{:else}
-				<!-- LIVE: batch lines, then one list grouped by stage -->
-				{#each batchLines as bl (bl.key)}
-					<BatchLine batch={bl.batch} liveCount={bl.live} sourceLabel={bl.source} lastAdded={lastAddedFor(bl.batch)}
-						cancelling={!!bl.batch && cancellingBatch === bl.batch.id} onCancel={bl.batch ? cancelBatch : null} class="mb-2" />
+				{#each runningRuns as x (x.key)}
+					<BatchLine batch={x.batch} run={x.run} now={tick} cancelling={!!x.batch && cancellingBatch === x.batch.id} onCancel={x.batch ? cancelBatch : null} />
 				{/each}
 				{#if stageFilter}
-					<p class="text-xs text-[var(--text-muted)] px-3 py-1">
+					<p class="text-[13px] text-[var(--text-muted)]">
 						Showing only {STAGE_FILTER_LABEL[stageFilter]}.
-						<a href={hrefWith({ stage: null })} data-sveltekit-noscroll class="inline-flex items-center max-md:min-h-[44px] text-sky-400 hover:text-sky-300 font-medium">Show all live</a>
+						<a href={hrefWith({ stage: null })} data-sveltekit-noscroll class="inline-flex items-center max-md:min-h-[44px] text-[var(--s1)] hover:underline font-semibold">Show everything running</a>
 					</p>
 				{/if}
-
-				{#if showQuiet}
-					{@const dueToday = attemptsSummary?.due_before || 0}
-					{@const backoffTotal = attemptsSummary?.total || 0}
-					<div class="flex items-start gap-4 flex-wrap px-3 py-4">
-						<div class="w-11 h-11 rounded-2xl bg-[var(--surface-container-high)] flex items-center justify-center flex-shrink-0 text-[var(--text-disabled)]">
-							<Pause class="w-5 h-5" />
-						</div>
-						<div class="flex-1 min-w-[14rem]">
-							<h3 class="text-sm font-semibold text-[var(--text-primary)] mb-1">Nothing is downloading</h3>
-							{#if quietText}<p class="text-xs text-[var(--text-muted)] leading-relaxed">{quietText}</p>{/if}
-						</div>
-						{#if backoffTotal || dueToday}
-							<div class="flex items-center gap-2 flex-wrap self-center">
-								{#if backoffTotal}
-									<Button variant="secondary" size="sm" onclick={openBackoffList}>
-										<ListOrdered class="w-3.5 h-3.5" />Backoff list ({backoffTotal.toLocaleString()})
-									</Button>
-								{/if}
-								{#if dueToday && isDlAdmin}
-									<Button variant="secondary" size="sm" loading={runningRetries} onclick={runRetriesNow}>
-										<RotateCcw class="w-3.5 h-3.5" />Run the {dueToday.toLocaleString()} {dueToday === 1 ? 'retry' : 'retries'} now
-									</Button>
-								{/if}
-							</div>
-						{/if}
-					</div>
-					{#if apiRuns?.length}
-						<div class="flex items-center gap-2 px-3 pt-1 pb-1.5 text-[11px] font-semibold text-[var(--text-secondary)]">
-							Runs {scopeInfo.phrase}<span class="font-mono font-medium text-[var(--text-muted)]">{apiRuns.length}</span>
-						</div>
-						<div class="space-y-1.5">
-							{#each apiRuns as run (run.id)}
-								<RunRow {run} now={tick} ontoggle={openRunInDone} />
-							{/each}
-						</div>
-					{/if}
-					{#if quietTotals}
-						<p class="px-3 pt-3 text-xs text-[var(--text-muted)]">
-							{quietTotals}. Open
-							<button type="button" class="max-md:min-h-[44px] text-sky-400 hover:text-sky-300" onclick={() => setJobFilter('completed')}>Done</button> or
-							<button type="button" class="max-md:min-h-[44px] text-sky-400 hover:text-sky-300" onclick={() => setJobFilter('failed')}>Failed</button> for the rows.
-						</p>
-					{/if}
-				{:else}
-					<GroupedList groups={liveGroupList} columns={LIVE_COLUMNS} grid={LIVE_GRID} groupLimit={GROUP_LIMIT}>
-						{#snippet row(job)}
-							<LiveRow {job} transfer={job.backlog ? null : getTransferForJob(job)} {limits} {pacer} {medianSpeed} now={tick}
-								selected={selectedJobId === job.id} cancelling={cancellingIds.has(job.id)} compact={drawerColumn}
-								onCancel={(j) => cancelJob(j.id)} onOpen={openRow} />
-						{/snippet}
-						{#snippet empty()}
-							<p class="px-3 py-4 text-xs text-[var(--text-muted)]">Nothing live in this stage right now.</p>
-						{/snippet}
-						{#snippet footer()}
-							<span>{liveRowCount.toLocaleString()} live, sorted by stage. Time is the time in the current stage (its tooltip has the age since created); amber means past 75 % of a limit. Select a row for its full story.</span>
-							<span class="flex items-center gap-4">
-								<a href="/stats" class="inline-flex items-center max-md:min-h-[44px] text-sky-400 hover:text-sky-300">Soulseek stats</a>
-								{#if isAdmin($currentUser)}<a href="/settings#soulseek" class="inline-flex items-center max-md:min-h-[44px] text-sky-400 hover:text-sky-300">Settings</a>{/if}
-							</span>
-						{/snippet}
-					</GroupedList>
-					{#if jobStatusCounts.active > LIVE_LIMIT}
-						<Pagination total={jobStatusCounts.active} offset={liveOffset} limit={LIVE_LIMIT} limitOptions={[]}
-							onchange={(o) => setParams({ offset: o || null }, { push: false })} />
-					{/if}
+				<GroupedList groups={liveFlat} groupLimit={GROUP_LIMIT}>
+					{#snippet row(job)}
+						<LiveRow {job} transfer={job.backlog ? null : getTransferForJob(job)} {limits} {pacer} {medianSpeed} now={tick}
+							selected={selectedJobId === job.id} cancelling={cancellingIds.has(job.id)}
+							onCancel={(j) => cancelJob(j.id)} onOpen={openRow} />
+					{/snippet}
+					{#snippet empty()}
+						<p class="py-3 text-[13px] text-[var(--text-muted)]">Nothing is in this stage right now.</p>
+					{/snippet}
+				</GroupedList>
+				{#if jobStatusCounts.active > LIVE_LIMIT}
+					<Pagination total={jobStatusCounts.active} offset={liveOffset} limit={LIVE_LIMIT} limitOptions={[]}
+						onchange={(o) => setParams({ offset: o || null }, { push: false })} />
 				{/if}
 			{/if}
 		</Section>
+		</div>
 
-		{#if selectedJobId}
-			<JobDrawer jobId={selectedJobId} row={selectedRow} {limits} now={tick} version={detailVersion}
-				transfer={getTransferForJob(selectedRow)} sheet={drawerSheet}
-				onclose={closeDrawer} actions={drawerActions} />
-		{/if}
+		<div class="o3">
+		<Section source="sched" icon={Clock} title={runningRuns.length ? 'Earlier runs' : 'Runs'} aside={finishedRuns.length ? plural(finishedRuns.length, 'run') : ''}>
+			{#if apiRuns === null}
+				<Skeleton variant="list-item" tone="high" count={3} />
+			{:else if !finishedRuns.length}
+				<p class="pb-2 text-[13px] text-[var(--text-muted)]">No run finished {scopeInfo.phrase}.</p>
+			{:else}
+				<div>
+					{#each allRuns ? finishedRuns : finishedRuns.slice(0, RUNS_SHOWN) as run (run.id)}
+						<RunRow {run} now={tick} href={hrefWith({ status: null, ...LANE_RESET, run: run.id })} />
+					{/each}
+				</div>
+				{#if finishedRuns.length > RUNS_SHOWN}
+					<button type="button" class="zlink w-full" onclick={() => (allRuns = !allRuns)}>{allRuns ? 'Show fewer' : `Show all ${finishedRuns.length} runs`}</button>
+				{/if}
+				{#if runsFrom && (allRuns || finishedRuns.length <= RUNS_SHOWN)}
+					<p class="py-1 text-[13px] text-[var(--text-muted)]">Runs before {dayTime(runsFrom, tick)} are not listed.</p>
+				{/if}
+			{/if}
+		</Section>
+		</div>
 	</div>
 
-	<!-- Search -->
-	<div class="a-search min-w-0 scroll-mt-16" bind:this={searchSection}>
+	<div class="col side">
+		<div class="o2">
+		<Section source="slsk" icon={Search} title="Not added" href={jobStatusCounts.failed ? hrefWith({ ...LANE_RESET, status: 'failed' }) : ''}>
+			<NotAdded failed={summary?.failed} next={summary?.next} phrase={scopeInfo.phrase}
+				hrefFor={(reason) => hrefWith({ ...LANE_RESET, status: 'failed', reason })}>
+				{#snippet action()}
+					{#if isDlAdmin && peerCount > 0}
+						<Button variant="secondary" class="max-md:min-h-[44px]" loading={retrying} onclick={() => askRetryFailed('peer', 'Found, but not sent', peerCount)}>
+							{#if !retrying}<RotateCcw class="w-4 h-4" />{/if}Try the {peerCount.toLocaleString()} not sent now
+						</Button>
+					{/if}
+				{/snippet}
+			</NotAdded>
+		</Section>
+		</div>
+
+		<div class="o4">
+		<Section source="lib" icon={Disc3} title="Just added" href={jobStatusCounts.completed ? hrefWith({ ...LANE_RESET, status: 'done' }) : ''}>
+			{#if recentJobs.length}
+				<div>{#each recentJobs as job (job.id)}<DoneRow {job} brief now={tick} selected={selectedJobId === job.id} onOpen={openRow} />{/each}</div>
+				<a class="zlink" href={hrefWith({ ...LANE_RESET, status: 'done' })} data-sveltekit-noscroll>Show all {jobStatusCounts.completed.toLocaleString()}</a>
+			{:else}
+				<p class="pb-2 text-[13px] text-[var(--text-muted)]">Nothing was added {scopeInfo.phrase}.</p>
+			{/if}
+		</Section>
+		</div>
+
+		<div class="o5">
+		<SoulseekStatus {status} {summary} backlog={backlogCount} {nextRun} scopePhrase={scopeInfo.phrase}
+			active={activeTile} hrefFor={tileHref} admin={isAdmin($currentUser)} now={tick} />
+		</div>
+
+		<div class="o6 scroll-mt-16" bind:this={searchSection}>{@render searchCard()}</div>
+		{#if (searching || searchDone) && !wideScreen}<div class="o7">{@render searchResults()}</div>{/if}
+
+	<!-- Uploads: shared library files peers are pulling from us -->
+	{#if uploadRows.length || sharing}
+	<div class="o8">
+		<Section source="slsk" icon={Upload} title="Sharing"
+			aside={uploadSending > 0 ? `${uploadSending} sending${uploadSpeed > 0 ? ` at ${formatSpeed(uploadSpeed)}` : ''}` : uploadRows.length ? plural(uploadRows.length, 'upload') : ''}>
+			{#if uploadRows.length}
+				<div class="space-y-2">
+					{#each uploadRows as up (up.username + '\u0000' + up.filename)}
+						<div class="bg-[var(--surface-container)] rounded-lg overflow-hidden">
+							<div class="flex items-center gap-3 px-3 py-2.5">
+								<div class="flex-1 min-w-0">
+									<p class="text-sm text-[var(--text-primary)] truncate" title={up.filename}>{baseName(up.filename)}</p>
+									<div class="flex items-center gap-3 text-xs text-[var(--text-muted)] mt-0.5 flex-wrap">
+										<span>to {up.username}</span>
+										{#if up.state === 'queued' && up.place > 0}
+											<span class="font-mono">place {up.place} in queue</span>
+										{/if}
+										{#if up.state === 'transferring' && up.speed > 0}
+											<span class="font-mono">{formatSpeed(up.speed)}</span>
+										{/if}
+										{#if up.state === 'transferring' && up.eta_seconds > 0}
+											<span class="font-mono">{formatETA(up.eta_seconds)}</span>
+										{/if}
+										{#if up.total_bytes > 0 && up.state !== 'queued' && up.state !== 'requested'}
+											<span class="font-mono">{formatSize((up.offset || 0) + (up.sent_bytes ?? up.received_bytes ?? 0))} / {formatSize(up.total_bytes)}</span>
+										{:else if up.total_bytes > 0}
+											<span class="font-mono">{formatSize(up.total_bytes)}</span>
+										{/if}
+										{#if up.error && (up.state === 'failed' || up.state === 'denied')}
+											<span class="text-red-400 truncate max-w-[240px]" title={up.error}>{up.error}</span>
+										{/if}
+									</div>
+								</div>
+								<Badge variant={UPLOAD_BADGE[up.state] || 'default'}>{UPLOAD_LABEL[up.state] || up.state}</Badge>
+							</div>
+							{#if up.state === 'transferring' || up.state === 'connected'}
+								<div class="h-1 bg-[var(--border-interactive)]">
+									<div class="h-full bg-[var(--color-downloads)] transition-all duration-300"
+										style="width: {up.progress || 0}%"></div>
+								</div>
+							{/if}
+						</div>
+					{/each}
+				</div>
+			{:else}
+				<p class="text-sm text-[var(--text-muted)]">
+					{#if slskState && slskState !== 'Connected'}Sharing is paused: Soulseek is {slskState === 'Connecting' ? 'connecting' : slskState === 'Not set up' ? 'not set up' : 'disconnected'}.
+					{:else}Sharing is on. Nobody is downloading from you right now.{/if}
+				</p>
+			{/if}
+		</Section>
+	</div>
+	{/if}
+
+	<!-- Blacklist (admins only) -->
+	{#if isDlAdmin}
+	<div class="o9">
+	<Section source="slsk" icon={ShieldBan} title="Blocked downloads">
+	<button onclick={() => showBlacklist = !showBlacklist} aria-expanded={showBlacklist} class="zrow w-full text-left">
+		<span class="tx"><b>{blacklist.length ? plural(blacklist.length, 'blocked artist or track', 'blocked artists or tracks') : 'Nothing is blocked'}</b>
+			<span>Blocked artists and tracks are not downloaded.</span></span>
+		<span class="act">{showBlacklist ? 'Hide' : 'Show'}</span>
+	</button>
+
+		{#if showBlacklist}
+			<!-- Search library to blacklist -->
+			<div class="mb-4 animate-fade-slide-in">
+				<div class="flex flex-col sm:flex-row gap-2 mb-2">
+					<input type="text" placeholder="Search the library for an artist to block…" aria-label="Search the library for an artist to block" bind:value={blSearch}
+						onkeydown={(e) => e.key === 'Enter' && searchLibraryForBlacklist()}
+						class="flex-1 bg-[var(--surface-lowest)] ghost-border rounded-md px-3 py-1.5 text-sm text-[var(--text-body)]
+							placeholder-[var(--text-disabled)] focus:outline-none focus:ring-1 focus:border-[color:color-mix(in_srgb,var(--color-accent)_50%,transparent)] focus:ring-[color:color-mix(in_srgb,var(--color-accent)_20%,transparent)]" />
+					<Button variant="secondary" size="sm" disabled={!blSearch.trim() || blSearching} onclick={searchLibraryForBlacklist}>
+						<Search class="w-3 h-3" />
+						Find
+					</Button>
+				</div>
+				{#if blSearchResults.length}
+					<div class="space-y-1 mb-3 max-h-48 overflow-y-auto">
+						{#each blSearchResults as artist}
+							<div class="flex items-center justify-between px-3 py-1.5 bg-[var(--surface-container)] rounded-md text-sm hover:bg-[var(--surface-container-high)] transition-colors">
+								<span class="text-[var(--text-primary)]">{artist}</span>
+								<button onclick={async () => {
+									try {
+										await fetch('/api/download/blacklist', {
+											method: 'POST',
+											headers: { 'Content-Type': 'application/json' },
+											body: JSON.stringify({ artist })
+										});
+										await loadBlacklist();
+										blSearchResults = blSearchResults.filter(a => a !== artist);
+										addToast(`Blocked ${artist}`, 'success');
+									} catch (e) { addToast(`Couldn't block ${artist}: ${e.message || 'no answer from the server'}`, 'error'); }
+								}} class="flex items-center gap-1 max-md:min-h-[44px] px-2 text-xs text-orange-400 hover:text-orange-300 transition-colors">
+									<ShieldBan class="w-3 h-3" /> Block
+								</button>
+							</div>
+						{/each}
+					</div>
+				{/if}
+			</div>
+			<!-- Manual add -->
+			<div class="flex flex-col sm:flex-row gap-2 mb-4 animate-fade-slide-in">
+				<input type="text" placeholder="Artist (required)" aria-label="Artist to block" bind:value={blArtist}
+					class="flex-1 bg-[var(--surface-lowest)] ghost-border rounded-md px-3 py-1.5 text-sm text-[var(--text-body)]
+						placeholder-[var(--text-disabled)] focus:outline-none focus:ring-1 focus:border-[color:color-mix(in_srgb,var(--color-accent)_50%,transparent)] focus:ring-[color:color-mix(in_srgb,var(--color-accent)_20%,transparent)]" />
+				<input type="text" placeholder="Track (leave empty for all tracks)" aria-label="Track to block, empty for all tracks" bind:value={blTrack}
+					class="flex-1 bg-[var(--surface-lowest)] ghost-border rounded-md px-3 py-1.5 text-sm text-[var(--text-body)]
+						placeholder-[var(--text-disabled)] focus:outline-none focus:ring-1 focus:border-[color:color-mix(in_srgb,var(--color-accent)_50%,transparent)] focus:ring-[color:color-mix(in_srgb,var(--color-accent)_20%,transparent)]" />
+				<input type="text" placeholder="Reason" aria-label="Reason" bind:value={blReason}
+					class="w-48 bg-[var(--surface-lowest)] ghost-border rounded-md px-3 py-1.5 text-sm text-[var(--text-body)]
+						placeholder-[var(--text-disabled)] focus:outline-none focus:ring-1 focus:border-[color:color-mix(in_srgb,var(--color-accent)_50%,transparent)] focus:ring-[color:color-mix(in_srgb,var(--color-accent)_20%,transparent)]" />
+				<Button variant="danger" size="sm" disabled={!blArtist.trim()} onclick={addBlacklistEntry}>
+					<ShieldBan class="w-3 h-3" />
+					Block
+				</Button>
+			</div>
+
+			{#if blacklist.length > 3}
+				<div class="mb-2">
+					<input type="text" placeholder="Filter blocked items…" aria-label="Filter blocked items" bind:value={blFilter}
+						class="w-full sm:w-64 bg-[var(--surface-lowest)] ghost-border rounded-md px-3 py-1.5 text-sm text-[var(--text-body)]
+							placeholder-[var(--text-disabled)] focus:outline-none focus:ring-1 focus:border-[color:color-mix(in_srgb,var(--color-accent)_50%,transparent)] focus:ring-[color:color-mix(in_srgb,var(--color-accent)_20%,transparent)]" />
+				</div>
+			{/if}
+			{#if filteredBlacklist.length}
+				<div class="space-y-1 animate-fade-slide-in">
+					{#each filteredBlacklist as entry}
+						<div class="flex items-center justify-between px-3 py-2 bg-[var(--surface-container)] rounded-md text-sm hover:bg-[var(--surface-container-high)] transition-colors">
+							<div>
+								<span class="font-medium text-[var(--text-primary)]">{entry.artist}</span>
+								{#if entry.track}
+									<span class="text-[var(--text-secondary)]"> - {entry.track}</span>
+								{:else}
+									<Badge variant="error" class="ml-2">all tracks</Badge>
+								{/if}
+								{#if entry.reason}
+									<span class="text-[var(--text-muted)] text-xs ml-2">({entry.reason})</span>
+								{/if}
+							</div>
+							<button aria-label="Unblock {entry.artist}{entry.track ? ` - ${entry.track}` : ''}" title="Unblock" onclick={() => removeBlacklistEntry(entry.id)}
+								class="flex-shrink-0 w-9 h-9 max-md:w-11 max-md:h-11 inline-flex items-center justify-center rounded-md text-[var(--muted)] hover:text-red-400 transition-colors">
+								<Trash2 class="w-3.5 h-3.5" />
+							</button>
+						</div>
+					{/each}
+				</div>
+			{:else}
+				<p class="text-[var(--text-muted)] text-sm">{blFilter ? 'No matching entries.' : 'Nothing is blocked.'}</p>
+			{/if}
+		{/if}
+	</Section>
+	</div>
+	{/if}
+	</div>
+	</div>
+	{/if}
+
+	{#if selectedJobId}
+		<JobDrawer jobId={selectedJobId} row={selectedRow} {limits} now={tick} version={detailVersion}
+			transfer={getTransferForJob(selectedRow)} sheet onclose={closeDrawer} actions={drawerActions} />
+	{/if}
+</div>
+
+{#snippet searchCard()}
 	<Section source="slsk" icon={Search} title="Search Soulseek">
 	<form class="flex flex-wrap gap-2" role="search" onsubmit={(e) => { e.preventDefault(); searchSoulseek(); }}>
 		<div class="flex-1 relative min-w-[min(15rem,100%)]">
@@ -1815,11 +1953,9 @@
 		</Button>
 	</form>
 	</Section>
-	</div>
+{/snippet}
 
-	<!-- Search results (full width on desktop) -->
-	{#if searching || searchDone}
-	<div class="a-results min-w-0">
+{#snippet searchResults()}
 	<Section source="slsk" icon={Search} title={searching ? 'Searching Soulseek' : 'Search results'}>
 	{#if searching}
 			<div class="flex flex-col items-center gap-3 py-4" role="status">
@@ -2033,174 +2169,16 @@
 			{/if}
 	{/if}
 	</Section>
-	</div>
-	{/if}
-
-	<!-- Uploads: shared library files peers are pulling from us -->
-	{#if uploadRows.length || sharing}
-	<div class="a-uploads min-w-0">
-		<Section source="slsk" icon={Upload} title="Sharing"
-			aside={uploadSending > 0 ? `${uploadSending} sending${uploadSpeed > 0 ? ` at ${formatSpeed(uploadSpeed)}` : ''}` : uploadRows.length ? plural(uploadRows.length, 'upload') : ''}>
-			{#if uploadRows.length}
-				<div class="space-y-2">
-					{#each uploadRows as up (up.username + '\u0000' + up.filename)}
-						<div class="bg-[var(--surface-container)] rounded-lg overflow-hidden">
-							<div class="flex items-center gap-3 px-3 py-2.5">
-								<div class="flex-1 min-w-0">
-									<p class="text-sm text-[var(--text-primary)] truncate" title={up.filename}>{baseName(up.filename)}</p>
-									<div class="flex items-center gap-3 text-xs text-[var(--text-muted)] mt-0.5 flex-wrap">
-										<span>to {up.username}</span>
-										{#if up.state === 'queued' && up.place > 0}
-											<span class="font-mono">place {up.place} in queue</span>
-										{/if}
-										{#if up.state === 'transferring' && up.speed > 0}
-											<span class="font-mono">{formatSpeed(up.speed)}</span>
-										{/if}
-										{#if up.state === 'transferring' && up.eta_seconds > 0}
-											<span class="font-mono">{formatETA(up.eta_seconds)}</span>
-										{/if}
-										{#if up.total_bytes > 0 && up.state !== 'queued' && up.state !== 'requested'}
-											<span class="font-mono">{formatSize((up.offset || 0) + (up.sent_bytes ?? up.received_bytes ?? 0))} / {formatSize(up.total_bytes)}</span>
-										{:else if up.total_bytes > 0}
-											<span class="font-mono">{formatSize(up.total_bytes)}</span>
-										{/if}
-										{#if up.error && (up.state === 'failed' || up.state === 'denied')}
-											<span class="text-red-400 truncate max-w-[240px]" title={up.error}>{up.error}</span>
-										{/if}
-									</div>
-								</div>
-								<Badge variant={UPLOAD_BADGE[up.state] || 'default'}>{UPLOAD_LABEL[up.state] || up.state}</Badge>
-							</div>
-							{#if up.state === 'transferring' || up.state === 'connected'}
-								<div class="h-1 bg-[var(--border-interactive)]">
-									<div class="h-full bg-[var(--color-downloads)] transition-all duration-300"
-										style="width: {up.progress || 0}%"></div>
-								</div>
-							{/if}
-						</div>
-					{/each}
-				</div>
-			{:else}
-				<p class="text-sm text-[var(--text-muted)]">
-					{#if slskState && slskState !== 'Connected'}Sharing is paused: Soulseek is {slskState === 'Connecting' ? 'connecting' : slskState === 'Not set up' ? 'not set up' : 'disconnected'}.
-					{:else}Sharing is on. Nobody is downloading from you right now.{/if}
-				</p>
-			{/if}
-		</Section>
-	</div>
-	{/if}
-
-	<!-- Blacklist (admins only) -->
-	{#if isDlAdmin}
-	<div class="a-blocked min-w-0">
-	<Section source="slsk" icon={ShieldBan} title="Blocked downloads">
-	<button onclick={() => showBlacklist = !showBlacklist} aria-expanded={showBlacklist} class="zrow w-full text-left">
-		<span class="tx"><b>{blacklist.length ? plural(blacklist.length, 'blocked artist or track', 'blocked artists or tracks') : 'Nothing is blocked'}</b>
-			<span>Blocked artists and tracks are not downloaded.</span></span>
-		<span class="act">{showBlacklist ? 'Hide' : 'Show'}</span>
-	</button>
-
-		{#if showBlacklist}
-			<!-- Search library to blacklist -->
-			<div class="mb-4 animate-fade-slide-in">
-				<div class="flex flex-col sm:flex-row gap-2 mb-2">
-					<input type="text" placeholder="Search the library for an artist to block…" aria-label="Search the library for an artist to block" bind:value={blSearch}
-						onkeydown={(e) => e.key === 'Enter' && searchLibraryForBlacklist()}
-						class="flex-1 bg-[var(--surface-lowest)] ghost-border rounded-md px-3 py-1.5 text-sm text-[var(--text-body)]
-							placeholder-[var(--text-disabled)] focus:outline-none focus:ring-1 focus:border-[color:color-mix(in_srgb,var(--color-accent)_50%,transparent)] focus:ring-[color:color-mix(in_srgb,var(--color-accent)_20%,transparent)]" />
-					<Button variant="secondary" size="sm" disabled={!blSearch.trim() || blSearching} onclick={searchLibraryForBlacklist}>
-						<Search class="w-3 h-3" />
-						Find
-					</Button>
-				</div>
-				{#if blSearchResults.length}
-					<div class="space-y-1 mb-3 max-h-48 overflow-y-auto">
-						{#each blSearchResults as artist}
-							<div class="flex items-center justify-between px-3 py-1.5 bg-[var(--surface-container)] rounded-md text-sm hover:bg-[var(--surface-container-high)] transition-colors">
-								<span class="text-[var(--text-primary)]">{artist}</span>
-								<button onclick={async () => {
-									try {
-										await fetch('/api/download/blacklist', {
-											method: 'POST',
-											headers: { 'Content-Type': 'application/json' },
-											body: JSON.stringify({ artist })
-										});
-										await loadBlacklist();
-										blSearchResults = blSearchResults.filter(a => a !== artist);
-										addToast(`Blocked ${artist}`, 'success');
-									} catch (e) { addToast(`Couldn't block ${artist}: ${e.message || 'no answer from the server'}`, 'error'); }
-								}} class="flex items-center gap-1 max-md:min-h-[44px] px-2 text-xs text-orange-400 hover:text-orange-300 transition-colors">
-									<ShieldBan class="w-3 h-3" /> Block
-								</button>
-							</div>
-						{/each}
-					</div>
-				{/if}
-			</div>
-			<!-- Manual add -->
-			<div class="flex flex-col sm:flex-row gap-2 mb-4 animate-fade-slide-in">
-				<input type="text" placeholder="Artist (required)" aria-label="Artist to block" bind:value={blArtist}
-					class="flex-1 bg-[var(--surface-lowest)] ghost-border rounded-md px-3 py-1.5 text-sm text-[var(--text-body)]
-						placeholder-[var(--text-disabled)] focus:outline-none focus:ring-1 focus:border-[color:color-mix(in_srgb,var(--color-accent)_50%,transparent)] focus:ring-[color:color-mix(in_srgb,var(--color-accent)_20%,transparent)]" />
-				<input type="text" placeholder="Track (leave empty for all tracks)" aria-label="Track to block, empty for all tracks" bind:value={blTrack}
-					class="flex-1 bg-[var(--surface-lowest)] ghost-border rounded-md px-3 py-1.5 text-sm text-[var(--text-body)]
-						placeholder-[var(--text-disabled)] focus:outline-none focus:ring-1 focus:border-[color:color-mix(in_srgb,var(--color-accent)_50%,transparent)] focus:ring-[color:color-mix(in_srgb,var(--color-accent)_20%,transparent)]" />
-				<input type="text" placeholder="Reason" aria-label="Reason" bind:value={blReason}
-					class="w-48 bg-[var(--surface-lowest)] ghost-border rounded-md px-3 py-1.5 text-sm text-[var(--text-body)]
-						placeholder-[var(--text-disabled)] focus:outline-none focus:ring-1 focus:border-[color:color-mix(in_srgb,var(--color-accent)_50%,transparent)] focus:ring-[color:color-mix(in_srgb,var(--color-accent)_20%,transparent)]" />
-				<Button variant="danger" size="sm" disabled={!blArtist.trim()} onclick={addBlacklistEntry}>
-					<ShieldBan class="w-3 h-3" />
-					Block
-				</Button>
-			</div>
-
-			{#if blacklist.length > 3}
-				<div class="mb-2">
-					<input type="text" placeholder="Filter blocked items…" aria-label="Filter blocked items" bind:value={blFilter}
-						class="w-full sm:w-64 bg-[var(--surface-lowest)] ghost-border rounded-md px-3 py-1.5 text-sm text-[var(--text-body)]
-							placeholder-[var(--text-disabled)] focus:outline-none focus:ring-1 focus:border-[color:color-mix(in_srgb,var(--color-accent)_50%,transparent)] focus:ring-[color:color-mix(in_srgb,var(--color-accent)_20%,transparent)]" />
-				</div>
-			{/if}
-			{#if filteredBlacklist.length}
-				<div class="space-y-1 animate-fade-slide-in">
-					{#each filteredBlacklist as entry}
-						<div class="flex items-center justify-between px-3 py-2 bg-[var(--surface-container)] rounded-md text-sm hover:bg-[var(--surface-container-high)] transition-colors">
-							<div>
-								<span class="font-medium text-[var(--text-primary)]">{entry.artist}</span>
-								{#if entry.track}
-									<span class="text-[var(--text-secondary)]"> - {entry.track}</span>
-								{:else}
-									<Badge variant="error" class="ml-2">all tracks</Badge>
-								{/if}
-								{#if entry.reason}
-									<span class="text-[var(--text-muted)] text-xs ml-2">({entry.reason})</span>
-								{/if}
-							</div>
-							<button aria-label="Unblock {entry.artist}{entry.track ? ` - ${entry.track}` : ''}" title="Unblock" onclick={() => removeBlacklistEntry(entry.id)}
-								class="flex-shrink-0 w-9 h-9 max-md:w-11 max-md:h-11 inline-flex items-center justify-center rounded-md text-[var(--muted)] hover:text-red-400 transition-colors">
-								<Trash2 class="w-3.5 h-3.5" />
-							</button>
-						</div>
-					{/each}
-				</div>
-			{:else}
-				<p class="text-[var(--text-muted)] text-sm">{blFilter ? 'No matching entries.' : 'Nothing is blocked.'}</p>
-			{/if}
-		{/if}
-	</Section>
-	</div>
-	{/if}
-	</div>
-</div>
+{/snippet}
 
 {#if backoffOpen}
-	<Modal title="Backoff list" onclose={() => closeOverlay('backoff')} maxWidth="max-w-xl">
+	<Modal title="Waiting to be tried again" onclose={() => closeOverlay('backoff')} maxWidth="max-w-xl">
 		{#snippet children()}
-			<p class="text-xs text-[var(--text-muted)] mb-3">Tracks the automatic runs failed to find, soonest retry first. They are searched again when their backoff ends.</p>
+			<p class="text-xs text-[var(--text-muted)] mb-3">Songs the automatic runs did not find, the next one to be tried first.</p>
 			{#if backoffLoading}
 				<Skeleton variant="list-item" count={4} />
 			{:else if !backoffRows.length}
-				<p class="text-sm text-[var(--text-muted)]">Nothing is waiting in backoff.</p>
+				<p class="text-sm text-[var(--text-muted)]">Nothing is waiting.</p>
 			{:else}
 				<div class="space-y-1">
 					{#each backoffRows as row (row.key)}
@@ -2223,17 +2201,22 @@
 {/if}
 
 <style>
-	.dl-grid { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); grid-template-areas: var(--areas-phone); }
-	.a-status { grid-area: status; }
-	.a-lanes { grid-area: lanes; }
-	.a-search { grid-area: search; }
-	.a-results { grid-area: results; }
-	.a-uploads { grid-area: uploads; }
-	.a-blocked { grid-area: blocked; }
-	@media (min-width: 1024px) {
-		.dl-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: var(--areas-wide); grid-template-rows: var(--rows-wide); align-items: start; }
+	.cols, .col, .stack { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+	.cols > .col > * { min-width: 0; }
+	@media (max-width: 1023px) {
+		.col { display: contents; }
+		.o1 { order: 1; } .o2 { order: 2; } .o3 { order: 3; } .o4 { order: 4; } .o5 { order: 5; }
+		.o6 { order: 6; } .o7 { order: 7; } .o8 { order: 8; } .o9 { order: 9; }
 	}
-	/* 44 px targets on phones for the lane, period and filter pills (FilterPills/Segmented stop at 36). */
+	@media (min-width: 1024px) {
+		.cols { flex-direction: row; align-items: flex-start; }
+		.wide { flex: 1 1 0; }
+		.side { flex: 0 0 38%; max-width: 460px; }
+	}
+	.paused { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--warn-ink); }
+	.back { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin: -12px 0 6px; font-size: 14px; font-weight: 600; color: var(--s1); text-decoration: none; }
+	.back:hover { text-decoration: underline; text-underline-offset: 3px; }
+	/* 44 px targets on phones for the filter pills (FilterPills stops at 36). */
 	@media (max-width: 767px) {
 		.dl :global(.tap44 button) { min-height: 44px; }
 	}

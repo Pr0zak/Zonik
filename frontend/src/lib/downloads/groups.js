@@ -144,7 +144,7 @@ function failedGroups(jobs, ctx) {
 		out.push({
 			key,
 			dot: copy.dot,
-			name: key === 'rejected' && sentenceKey === 'rejected+no_better' ? 'Not imported or nothing better' : copy.name,
+			name: key === 'rejected' && sentenceKey === 'rejected+no_better' ? 'Not kept or nothing better' : copy.name,
 			count: rows.length,
 			reason: classSentence(sentenceKey, ctx),
 			rows,
@@ -202,6 +202,29 @@ export function runCounts(rows) {
 		else if (r.status === 'failed') c[BUCKET_OF_CLASS[failureClass(r)] || 'infra'] += 1;
 	}
 	return c;
+}
+
+/** A run's counts as the page says them: added, already had, in progress, not added. */
+export function runTotals(counts) {
+	const v = (k) => Number(counts?.[k]) || 0;
+	return {
+		added: v('new') + v('replaced'),
+		had: v('already_had'),
+		live: v('live'),
+		missed: v('not_found') + v('peer') + v('rejected') + v('no_better') + v('infra'),
+		notFound: v('not_found'),
+	};
+}
+
+/** "26 min" or "1 h 13 min" for a finished run, '' under a minute or while it runs. */
+export function runDuration(run) {
+	if (Number(run?.counts?.live) > 0) return '';
+	const a = timeMs(run?.start);
+	const b = timeMs(run?.end);
+	if (a == null || b == null || b - a < 60000) return '';
+	const mins = Math.round((b - a) / 60000);
+	if (mins < 60) return `${mins} min`;
+	return mins % 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins / 60} h`;
 }
 
 function isoOf(ms) {

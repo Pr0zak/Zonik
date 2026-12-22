@@ -1,89 +1,76 @@
 <script>
 	/**
-	 * The running-import line above the Live list (kit .list-row on surface-container-high):
-	 *   "07:02 · Playlist import · Phantom of the Opera (2026 Mix) · 60 tracks · 1 added
-	 *    (Beck — Scarecrow, 07:09) · 8 live · 51 waiting"  [1 added][8 live][51 waiting]  [Cancel import]
-	 * Without a batch (no registry entry) it degrades to "8 live from a playlist import".
+	 * A run in progress, above the live list: its name, when it started, a bar of how it is
+	 * going and the same numbers as icon and word, with Cancel for an import this server hands out.
 	 *
-	 * batch       DC-21 batches item | null
-	 * liveCount   live rows of this source on the page (used when the batch has no `live`)
-	 * sourceLabel e.g. "Playlist" (the degraded sentence)
-	 * lastAdded   { title, at } of the newest completed row of the batch | null
-	 * cancelling  true while the cancel request runs
-	 * onCancel    (batch) => void; no button without it (or without a batch)
+	 * batch      GET /api/download/batches item (an import still handing out songs) | null
+	 * run        GET /api/jobs/runs item with live rows (used when there is no batch) | null
+	 * cancelling true while the cancel request runs
+	 * onCancel   (batch) => void; no button without it (or without a batch)
 	 */
-	import { X, ListMusic, Download, Sparkles, Compass } from 'lucide-svelte';
-	import Badge from '../ui/Badge.svelte';
+	import { X, Check, Download, Search, Clock, TriangleAlert } from 'lucide-svelte';
 	import Button from '../ui/Button.svelte';
-	import { clockTime } from '$lib/downloads/stage.js';
+	import SplitBar from './SplitBar.svelte';
+	import { dayTime, sourceLabel } from '$lib/downloads/stage.js';
+	import { runTotals } from '$lib/downloads/groups.js';
 
-	let {
-		batch = null,
-		liveCount = 0,
-		sourceLabel = '',
-		lastAdded = null,
-		cancelling = false,
-		onCancel = null,
-		class: className = '',
-	} = $props();
+	let { batch = null, run = null, cancelling = false, onCancel = null, now = Date.now() } = $props();
 
-	const KIND = {
-		playlist: { label: 'Playlist import', icon: ListMusic, color: 'var(--color-playlists)' },
-		bulk: { label: 'Download all', icon: Download, color: 'var(--color-downloads)' },
-		recommendation: { label: 'Recommendations', icon: Sparkles, color: 'var(--color-discover)' },
-		scheduled: { label: 'Scheduled run', icon: Compass, color: 'var(--color-discover)' },
-	};
-
+	const KIND = { playlist: 'Playlist import', bulk: 'Download all', recommendation: 'Recommendations', scheduled: 'Scheduled run' };
 	const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
-	let kind = $derived(KIND[batch?.kind] || { label: 'Import', icon: Download, color: 'var(--color-downloads)' });
-	let Icon = $derived(kind.icon);
-	let live = $derived(batch && batch.live != null ? n(batch.live) : n(liveCount));
-	let done = $derived(n(batch?.done));
-	let failed = $derived(n(batch?.failed));
-	let skipped = $derived(n(batch?.skipped));
-	let waiting = $derived(n(batch?.pending));
-	let total = $derived(n(batch?.total));
 	let heading = $derived.by(() => {
-		const label = (batch?.label || '').trim();
-		if (!label || label.toLowerCase() === kind.label.toLowerCase()) return kind.label;
-		return `${kind.label}: ${label}`;
+		const kind = KIND[batch?.kind ?? run?.kind] || '';
+		const label = ((batch?.label ?? run?.label) || '').trim() || sourceLabel(run?.card);
+		if (!kind || kind === 'Scheduled run' || label.toLowerCase() === kind.toLowerCase()) return label || kind || 'Import';
+		return label ? `${kind}: ${label}` : kind;
 	});
-	let addedText = $derived.by(() => {
-		if (!done) return '';
-		if (lastAdded?.title) {
-			const at = clockTime(lastAdded.at);
-			return `${done} added (${lastAdded.title}${at ? `, ${at}` : ''})`;
+	let started = $derived(dayTime(batch?.started_at ?? run?.start, now));
+	// The run's rows tell "added" from "already had" and "not found" from other failures; a batch only counts.
+	let t = $derived.by(() => {
+		if (run) {
+			const c = runTotals(run.counts);
+			return { ...c, live: Math.max(c.live, n(batch?.live)), waiting: n(batch?.pending), skipped: n(batch?.skipped) };
 		}
-		return `${done} added`;
+		return { added: n(batch?.done), had: 0, live: n(batch?.live), missed: n(batch?.failed), notFound: 0, waiting: n(batch?.pending), skipped: n(batch?.skipped) };
 	});
-	let tail = $derived(
-		[total ? `${total} ${total === 1 ? 'track' : 'tracks'}` : '', addedText, `${live} live`, waiting ? `${waiting} waiting` : '']
-			.filter(Boolean).join(', ')
-	);
-	let fallback = $derived(`${live} live from ${/^[aeiou]/i.test(sourceLabel || 'import') ? 'an' : 'a'} ${(sourceLabel || '').toLowerCase()}${sourceLabel ? ' ' : ''}import`);
+	let figures = $derived([
+		[t.added, `${t.added.toLocaleString()} added`, Check, 'good'],
+		[t.live, `${t.live.toLocaleString()} in progress`, Download, 'acc'],
+		[t.waiting, `${t.waiting.toLocaleString()} waiting`, Clock, 'mute'],
+		[t.had, `${t.had.toLocaleString()} already had`, Check, 'mute'],
+		[t.notFound, `${t.notFound.toLocaleString()} not found`, Search, 'mute'],
+		[t.missed - t.notFound, `${(t.missed - t.notFound).toLocaleString()} failed`, TriangleAlert, 'warn'],
+		[t.skipped, `${t.skipped.toLocaleString()} skipped`, X, 'mute'],
+	].filter(([v]) => v > 0));
 </script>
 
-<div class="flex items-center flex-wrap gap-x-2.5 gap-y-1.5 rounded-lg bg-[var(--surface-container-high)] px-3 py-2 text-xs leading-4 {className}">
-	<Icon class="w-3.5 h-3.5 flex-shrink-0" style="color: {kind.color}" />
-	{#if batch}
-		{#if batch.started_at}<span class="font-mono text-[11px] text-[var(--text-muted)] flex-shrink-0">{clockTime(batch.started_at)}</span>{/if}
-		<b class="font-semibold text-[var(--text-primary)] min-w-0 truncate max-md:whitespace-normal">{heading}</b>
-		<span class="flex-1 min-w-[8rem] text-[var(--text-muted)] truncate max-md:whitespace-normal max-md:basis-full">{tail}</span>
-		<span class="flex flex-wrap gap-1.5 min-w-0">
-			{#if done}<Badge variant="success">{done} added</Badge>{/if}
-			<Badge variant="info">{live} live</Badge>
-			{#if waiting}<Badge>{waiting} waiting</Badge>{/if}
-			{#if failed}<Badge variant="error">{failed} failed</Badge>{/if}
-			{#if skipped}<Badge>{skipped} skipped</Badge>{/if}
-		</span>
-		{#if onCancel}
-			<Button variant="ghost" size="sm" loading={cancelling} disabled={cancelling} onclick={() => onCancel(batch)}>
-				{#if !cancelling}<X class="w-3.5 h-3.5" />{/if}
-				Cancel import
-			</Button>
+<div class="live">
+	<div class="head">
+		<b>{heading}</b>
+		{#if started}<span>Started {started.replace(/^(Today|Yesterday)/, (d) => d.toLowerCase())}</span>{/if}
+		{#if onCancel && batch}
+			<Button variant="secondary" size="sm" loading={cancelling} disabled={cancelling} onclick={() => onCancel(batch)}>Cancel import</Button>
 		{/if}
-	{:else}
-		<span class="flex-1 min-w-0 text-[var(--text-muted)]">{fallback}</span>
-	{/if}
+	</div>
+	<SplitBar added={t.added} had={t.had} live={t.live} missed={t.missed} waiting={t.waiting} />
+	<div class="figs">
+		{#each figures as [, text, Icon, tone] (text)}
+			<span class={tone}><Icon class="w-[15px] h-[15px]" strokeWidth={2.4} />{text}</span>
+		{/each}
+	</div>
 </div>
+
+<style>
+	.live { padding: 2px 0 12px; }
+	.live + :global(.live) { border-top: 1px solid var(--grid); padding-top: 12px; }
+	.head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 8px; }
+	.head b { flex: 1 1 auto; min-width: 0; font-size: 15px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+	.head > span { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+	.figs { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+	.figs span { display: inline-flex; align-items: center; gap: 6px; }
+	.good { color: var(--good); }
+	.acc { color: var(--s1); }
+	.warn { color: var(--warn-ink); }
+	.mute { color: var(--ink-2); }
+</style>

@@ -1,38 +1,24 @@
-<script module>
-	/** Row grid: narrower set from md to 1180 px, the full set above. Pass to GroupedList `grid`. */
-	export const DONE_GRID = 'md:grid-cols-[10px_minmax(0,1.3fr)_180px_52px_62px_130px_44px_90px_124px] min-[1181px]:grid-cols-[10px_minmax(0,1.3fr)_196px_52px_62px_150px_44px_100px_124px]';
-	export const DONE_COLUMNS = [
-		{ label: '' }, { label: 'Track' }, { label: 'Outcome' }, { label: 'Format', align: 'center' }, { label: 'Size', align: 'right' },
-		{ label: 'From' }, { label: 'At', align: 'right' }, { label: 'Played' }, { label: '' },
-	];
-</script>
-
 <script>
 	/**
-	 * One completed download row: TRACK | OUTCOME badge | FORMAT | SIZE | FROM
-	 * (peer + reputation, "2nd peer · X never answered") | AT | PLAYED |
-	 * "Open track" (or "Open existing") + Remove. Already-had rows are muted.
-	 * Below md the cells stack under the title.
+	 * One finished download: cover, title, artist, what happened and when, then the file, where
+	 * it came from and whether it was played. Selecting it opens the details, which hold Play,
+	 * Open in library and Remove.
 	 *
 	 * job      completed list item (DC-7: outcome, upgrade, track, …)
-	 * now      ms (AT shows a clock for today, a date before)
-	 * rep      { successes, failures } for the peer | null
-	 * onRemove (job) => void;  onOpen (jobId) => void (row click)
+	 * now      ms
+	 * brief    leave out the source and played line (the short list on the overview)
+	 * onOpen   (jobId) => void
 	 */
-	import { ArrowRight, X } from 'lucide-svelte';
-	import Badge from '../ui/Badge.svelte';
-	import Button from '../ui/Button.svelte';
-	import FormatBadge from '../ui/FormatBadge.svelte';
-	import RepChip from './RepChip.svelte';
-	import { formatSize, formatDateTime, parseUTC } from '$lib/utils.js';
-	import { doneOutcome, firstTrack, jobResult, sourceLabel, clockTime, shortDate, ordinal, peerErrorClause } from '$lib/downloads/stage.js';
+	import { Check, CircleArrowUp } from 'lucide-svelte';
+	import TrackRow from './TrackRow.svelte';
+	import { formatSize, parseUTC } from '$lib/utils.js';
+	import { doneOutcome, firstTrack, jobResult, sourceLabel, clockTime, dayTime, shortDate, ordinal, peerErrorClause } from '$lib/downloads/stage.js';
 
 	let {
 		job,
 		now = Date.now(),
 		selected = false,
-		rep = null,
-		onRemove = null,
+		brief = false,
 		onOpen = null,
 	} = $props();
 
@@ -65,7 +51,7 @@
 	let outcome = $derived(doneOutcome(job));
 	let muted = $derived(outcome?.kind === 'already_had');
 	let title = $derived.by(() => {
-		if (t0.artist && t0.track) return `${t0.artist} — ${t0.track}`;
+		if (t0.artist && t0.track) return t0.track;
 		const d = (job?.description || '').replace(/^Queued( for slot)?:\s*/i, '').replace(/\s*\(attempt\s+\d+.*?\)/i, '');
 		const parts = d.split(' — ').filter(Boolean);
 		if (parts.length >= 2) return `${parts[0]} — ${parts[1]}`;
@@ -92,85 +78,25 @@
 	let timeIso = $derived(job?.finished_at || job?.started_at || null);
 	let trackId = $derived(job?.track_id || job?.track?.id || result.track_id || null);
 	let played = $derived.by(() => {
-		if (muted) return '—';
+		if (muted) return '';
 		const tr = job?.track;
-		if (!tr) return '—';
+		if (!tr) return '';
 		const n = Number(tr.play_count) || 0;
-		if (!n) return 'not yet';
+		if (!n) return 'not played yet';
 		const last = parseUTC(tr.last_played_at);
 		const fin = parseUTC(job?.finished_at);
-		if (last && fin && last < fin) return `${n}× before`;
-		return tr.last_played_at ? `${n}×, last ${whenShort(tr.last_played_at)}` : `${n}×`;
+		if (last && fin && last < fin) return `played ${n}× before`;
+		return tr.last_played_at ? `played ${n}×, last ${whenShort(tr.last_played_at)}` : `played ${n}×`;
 	});
-	let libraryHref = $derived(
-		trackId
-			? `/library?track=${encodeURIComponent(trackId)}`
-			: t0.artist && t0.track ? `/library?search=${encodeURIComponent(`${t0.artist} ${t0.track}`)}` : null
-	);
-
-	function open() {
-		if (job?.id) onOpen?.(job.id);
-	}
-	function onKey(e) {
-		if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
-			e.preventDefault();
-			open();
-		}
-	}
+	let artist = $derived(t0.artist && t0.track ? t0.artist : '');
+	let state = $derived.by(() => {
+		if (outcome?.kind === 'already_had') return { icon: Check, tone: 'mute', word: 'Already had it', extra: 'download discarded' };
+		if (outcome?.kind === 'replaced') return { icon: CircleArrowUp, tone: 'good', word: 'Replaced', extra: outcome.label.replace(/^Replaced:?\s*/, '').replace(' → ', ' to ') };
+		return { icon: Check, tone: 'good', word: 'Added', extra: '' };
+	});
+	let detail = $derived([dayTime(timeIso, now), state.extra, [fmt ? fmt.toUpperCase() : '', size > 0 ? formatSize(size) : ''].filter(Boolean).join(' ')].filter(Boolean).join(', '));
+	let note = $derived(brief ? '' : [sourceLabel(job?.card), fromNote || (peer ? `from ${peer}` : ''), played].filter(Boolean).join(', '));
 </script>
 
-<!-- role/tabindex are set only when the row opens the drawer -->
-<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-<div
-	class="grid {DONE_GRID} max-md:grid-cols-[10px_minmax(0,1fr)_44px] items-center max-md:items-start gap-x-2.5 gap-y-1 px-3 py-1.5 max-md:px-2 max-md:py-2.5 text-xs leading-4 rounded-lg transition-colors
-		{onOpen ? 'cursor-pointer' : ''} {selected ? 'bg-[var(--surface-container-high)]' : 'hover:bg-[var(--surface-container-high)]'}"
-	role={onOpen ? 'button' : undefined}
-	tabindex={onOpen ? 0 : undefined}
-	aria-current={selected ? 'true' : undefined}
-	onclick={onOpen ? open : undefined}
-	onkeydown={onOpen ? onKey : undefined}
->
-	<span class="w-2 h-2 rounded-full {muted ? 'bg-[var(--text-disabled)]' : 'bg-emerald-400'} max-md:row-span-2 max-md:self-start max-md:mt-[3px]" title={outcome?.label || 'Completed'}></span>
-
-	<div class="min-w-0 flex items-center gap-2 max-md:col-start-2 max-md:row-start-1 max-md:flex-wrap max-md:gap-y-1">
-		<span class="font-medium truncate min-w-0 max-md:whitespace-normal {selected ? 'text-sky-400' : muted ? 'text-[var(--text-muted)]' : 'text-[var(--text-primary)]'}" title={title}>{title}</span>
-		<span class="px-1.5 py-0.5 rounded bg-[var(--surface-container-high)] text-[var(--text-muted)] text-[11px] font-medium flex-shrink-0 whitespace-nowrap">{sourceLabel(job?.card)}</span>
-	</div>
-
-	<!-- Metadata cells: grid columns from md up, a wrapped block under the title below md -->
-	<div class="md:contents max-md:col-start-2 max-md:row-start-2 max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-2.5 max-md:gap-y-1 min-w-0">
-		<span class="min-w-0 truncate max-md:basis-full" title={outcome?.label || ''}>
-			{#if outcome}<Badge variant={outcome.badgeVariant}>{outcome.label}</Badge>{/if}
-		</span>
-		<span class="md:text-center">{#if fmt}<FormatBadge format={fmt} class="!text-[11px] !py-0" />{/if}</span>
-		<span class="font-mono text-[11px] text-[var(--text-muted)] md:text-right whitespace-nowrap truncate">{size > 0 ? formatSize(size) : '—'}</span>
-		<span class="min-w-0 flex flex-col text-[11px] text-[var(--text-muted)] max-md:basis-full">
-			<span class="flex items-center gap-1.5 min-w-0 whitespace-nowrap overflow-hidden">
-				<span class="truncate">{peer || '—'}</span>
-				{#if peer && rep}<RepChip successes={rep.successes} failures={rep.failures} />{/if}
-			</span>
-			{#if fromNote}<small class="text-[11px] leading-3 text-[var(--text-disabled)] whitespace-normal line-clamp-2" title={fromNote}>{fromNote}</small>{/if}
-		</span>
-		<span class="font-mono text-[11px] text-[var(--text-muted)] md:text-right whitespace-nowrap" title={timeIso ? formatDateTime(timeIso) : ''}>{timeIso ? whenShort(timeIso) : '—'}</span>
-		<span class="text-[11px] text-[var(--text-secondary)] truncate">{played}</span>
-	</div>
-
-	<div class="flex items-center justify-end gap-1 min-w-0 max-md:col-start-3 max-md:row-start-1 max-md:row-span-2 max-md:flex-col max-md:items-end max-md:-mt-1.5">
-		{#if libraryHref}
-			<a href={libraryHref} onclick={(e) => e.stopPropagation()} title={trackId ? '' : 'Search the library'}
-				class="text-[11px] font-medium text-sky-400 hover:text-sky-300 transition-colors inline-flex items-center gap-1 whitespace-nowrap max-md:hidden">
-				{trackId ? (muted ? 'Open existing' : 'Open track') : 'In library'}
-			</a>
-			<a href={libraryHref} onclick={(e) => e.stopPropagation()} aria-label={muted ? 'Open existing' : 'Open track'}
-				class="md:hidden w-11 h-11 rounded-md inline-flex items-center justify-center text-sky-400 hover:bg-[var(--surface-container-high)]">
-				<ArrowRight class="w-3.5 h-3.5" />
-			</a>
-		{/if}
-		{#if onRemove}
-			<Button variant="icon" size="sm" class="hover:!text-rose-400 flex-shrink-0 max-md:!w-11 max-md:!h-11" title="Remove: deletes the row on the server" aria-label="Remove"
-				onclick={(e) => { e.stopPropagation(); onRemove(job); }}>
-				<X class="w-3.5 h-3.5" />
-			</Button>
-		{/if}
-	</div>
-</div>
+<TrackRow coverId={trackId} {title} {artist} icon={state.icon} tone={state.tone} word={state.word} {detail} {note} {selected}
+	onOpen={onOpen && job?.id ? () => onOpen(job.id) : null} />

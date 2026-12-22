@@ -19,6 +19,9 @@ import {
 	stageGroupReason,
 	classSentence,
 	CLASS_COPY,
+	dayTime,
+	nextTry,
+	afterFailure,
 	GROUP_OF_STAGE,
 	GROUP_OF_CLASS,
 	LIVE_GROUP_ORDER,
@@ -491,5 +494,34 @@ describe('compactSpeed', () => {
 		expect(compactSpeed(2.4 * 1024 * 1024)).toBe('2.4 MB/s');
 		expect(compactSpeed(0)).toBe('');
 		expect(compactSpeed(null)).toBe('');
+	});
+});
+
+describe('dayTime, nextTry and afterFailure', () => {
+	const at = (h, m = 0, day = 22) => new Date(2026, 11, day, h, m).toISOString();
+	const now = new Date(2026, 11, 22, 1, 0).getTime();
+
+	it('names the day in local time', () => {
+		expect(dayTime(at(0, 5), now)).toBe('Today 00:05');
+		expect(dayTime(at(23, 34, 21), now)).toBe('Yesterday 23:34');
+		expect(dayTime(at(3, 0, 23), now)).toBe('Tomorrow 03:00');
+		expect(dayTime(at(16, 37, 17), now)).toBe('Dec 17 16:37');
+		expect(dayTime(null, now)).toBe('');
+	});
+
+	it('says when a failed song is tried again, with the date', () => {
+		expect(nextTry({ status: 'failed', next: { kind: 'retry', at: at(16, 50) } }, now)).toBe('Tries again in 16 hours, Today 16:50');
+		expect(nextTry({ status: 'failed', next: { kind: 'retry', at: at(0, 10) } }, now)).toBe('Tries again with the next run');
+		expect(nextTry({ status: 'failed', next: { kind: 'retry' } }, now)).toBe('Tries again on its own');
+		expect(nextTry({ status: 'failed', next: { kind: 'retired' } }, now)).toBe('Given up for a year');
+		expect(nextTry({ status: 'failed', next: { kind: 'scans', attempts: 1, max_attempts: 3 } }, now)).toBe('1 of 3 scans');
+		expect(nextTry({ status: 'failed' }, now)).toBe('Not scheduled again');
+	});
+
+	it('sums up what happens next', () => {
+		expect(afterFailure({ retry: 38, retired: 2, none: 1 })).toBe('Zonik tries 38 again on its own. 3 are not scheduled.');
+		expect(afterFailure({ retry: 5 })).toBe('Zonik tries all of them again on its own.');
+		expect(afterFailure({ none: 1 })).toBe('It is not scheduled to be tried again.');
+		expect(afterFailure(null)).toBe('');
 	});
 });

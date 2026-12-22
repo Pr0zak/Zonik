@@ -478,13 +478,54 @@ async def failed_tracks(type: str | None = None, since: str | None = None,
     return {"items": groups, "totals": download_ledger.failed_totals(groups)}
 
 
+def _run_end(run: dict) -> str:
+    return run.get("end") or run.get("start") or ""
+
+
+async def _runs_with_items(db: AsyncSession, type: str | None) -> tuple[list[dict], dict[str, dict]]:
+    """Runs over the newest SCOPED_ROWS_MAX download rows, and those rows by id.
+
+    The period is not applied here: cutting the rows by time first would split a run
+    that straddles the start of the period and change its id as time passes."""
+    items = await _scoped_download_items(db, type, None)
+    return download_ledger.group_runs(items), {it["id"]: it for it in items}
+
+
 @router.get("/runs")
 async def download_runs(type: str | None = None, since: str | None = None, db: AsyncSession = Depends(get_db)):
     """Download rows grouped into runs (DC-20), newest first: by tracks[0].batch.id,
     else per card split on a 20-minute gap, with outcome / failure-bucket / live
-    counts and the member job ids."""
-    items = await _scoped_download_items(db, type, since)
-    return {"items": download_ledger.group_runs(items)}
+    counts and the member job ids. `since` keeps the runs still active after it, whole.
+    `listed_from` is set when older rows of the period were left out (row limit): the
+    time of the oldest row that was read."""
+    runs, rows = await _runs_with_items(db, type)
+    start = _scope_start(since, None)
+    if start is not None:
+        runs = [r for r in runs if r["counts"]["live"] or _run_end(r) >= start.isoformat()]
+    listed_from = None
+    if len(rows) >= SCOPED_ROWS_MAX:
+        oldest = min((it["finished_at"] or it["started_at"] or "" for it in rows.values()), default="")
+        if oldest and (start is None or oldest > start.isoformat()):
+            listed_from = oldest
+    return {"items": runs, "listed_from": listed_from}
+
+
+@router.get("/runs/items")
+async def download_run_items(run: str, type: str | None = None, db: AsyncSession = Depends(get_db)):
+    """One run with its rows as list items, newest first. `run` is an id from /runs. An id
+    built from a card and a start time also finds the run that covers that time, because the
+    oldest run listed can lose rows (and so change its id) as new downloads come in."""
+    runs, rows = await _runs_with_items(db, type)
+    found = next((r for r in runs if r["id"] == run), None)
+    if found is None and "@" in run:
+        card, _, at = run.rpartition("@")
+        found = next((r for r in runs if r["id"].rpartition("@")[0] == card
+                      and (r["start"] or "") <= at <= _run_end(r)), None)
+    if found is None:
+        return {"run": None, "items": []}
+    items = [rows[i] for i in found["job_ids"] if i in rows]
+    items.sort(key=lambda it: it["finished_at"] or it["started_at"] or "", reverse=True)
+    return {"run": found, "items": items}
 
 
 async def _retry_downloads(items: list[dict]) -> None:
