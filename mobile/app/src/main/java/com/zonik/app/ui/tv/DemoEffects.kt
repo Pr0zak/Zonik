@@ -211,6 +211,13 @@ enum class DemoEffect(
     JOURNEY("Journey", JOURNEY_BODY, halfRes = true);
 
     val fragmentShader: String = HEADER + "#define VARIANT $variant\n" + body + FOOTER
+
+    /**
+     * Whether it may be drawn smaller and scaled up when a box is too slow for it
+     * ([AdaptiveScale]). Not the ones that read their own last frame, nor those drawn to the
+     * screen's own pixels (letters, scanlines); the copper bars only have faint lines behind.
+     */
+    val scalable: Boolean = !feedback && (label == "Copper bars" || ("gl_FragCoord" !in body && "uPx" !in body))
 }
 
 /**
@@ -1011,7 +1018,7 @@ vec3 shade(vec2 p) {
 
     // Tint the walls toward the sleeve's muted colour so bright covers do not blow out.
     col = mix(col, col * uC2 * 1.8, 0.35);
-    col *= 0.55 + 0.6 * uLow;
+    col *= 0.75 + 0.7 * uLow;
 
     // Glowing ring at every quarter of the texture's depth. Highs widen the line, the kick
     // and the bass make it burn.
@@ -1027,7 +1034,7 @@ vec3 shade(vec2 p) {
     // Fog to black at the vanishing point, which sits behind the cover art on screen; a soft
     // glow there swells into each beat.
     col *= smoothstep(0.05, 0.55, r);
-    col += uC1 * (0.10 + 0.35 * uBeat) * (1.0 - smoothstep(0.0, 0.45, r));
+    col += vivid(uC1) * (0.18 + 0.45 * uBeat) * (1.0 - smoothstep(0.0, 0.5, r));
 
     col += uC0 * uKick * 0.06;
     col *= clamp(1.35 - 0.45 * r, 0.0, 1.0);
@@ -1818,6 +1825,15 @@ vec3 shade(vec2 p) {
     vec3 sky = mix(colorAt(0.66) * 0.14, vec3(0.005, 0.005, 0.02), smoothstep(0.3, 1.0, uv.y));
     float st = hash(floor(uv * vec2(180.0, 100.0)));
     sky += vec3(0.9) * step(0.993, st) * smoothstep(0.55, 0.8, uv.y) * (0.6 + 0.4 * sin(st * 60.0 + uTime * PI * 8.0));
+    // A glow over the city that breathes with the bass, and searchlights sweeping up through it.
+    sky += colorAt(0.1 + uPhase * 0.25) * exp(-max(uv.y - ground, 0.0) * 4.5) * (0.12 + 0.35 * uLow);
+    for (int i = 0; i < 3; i++) {
+        float fi = float(i);
+        vec2 sp = vec2((uv.x - 0.2 - 0.3 * fi) * uAspect, uv.y - ground);
+        float lean = 0.5 * sin(uTime * PI * (2.0 + 2.0 * fi) + fi * 2.0);
+        float off = abs(sp.x - sp.y * lean);
+        sky += colorAt(0.3 * fi + uPhase * 0.5) * smoothstep(0.02 + 0.1 * sp.y, 0.0, off) * step(0.0, sp.y) * (0.12 + 0.35 * uBeat) * exp(-sp.y * 1.2);
+    }
     vec3 col;
     if (uv.y >= ground) {
         vec4 b = building(uv);

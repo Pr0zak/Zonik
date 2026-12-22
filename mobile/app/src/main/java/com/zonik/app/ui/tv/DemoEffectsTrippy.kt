@@ -229,7 +229,8 @@ float beam(vec2 p, vec2 o, float ang) {
     float along = dot(d, dir);
     if (along < 0.0) return 0.0;
     float off = abs(d.x * dir.y - d.y * dir.x);
-    return exp(-off * 260.0) * 0.9 + exp(-off * 25.0) * 0.08;
+    if (off > 0.25) return 0.0;
+    return exp(-off * 220.0) + exp(-off * 18.0) * 0.16;
 }
 vec3 shade(vec2 p) {
     p += uCenter;
@@ -237,7 +238,15 @@ vec3 shade(vec2 p) {
     bool refl = p.y < floorY;
     if (refl) p.y = 2.0 * floorY - p.y;
     float haze = 0.6 + 0.4 * sin(p.x * 3.0 + sin(p.y * 4.0 + uTime * PI * 4.0) + uTime * PI * 2.0);
-    vec3 col = colorAt(0.66) * 0.03;
+    // Smoke hanging in the hall, lit by the beams, and a wall of lamps at the back.
+    vec3 col = colorAt(0.66 + 0.2 * p.x) * (0.05 + (0.1 + 0.25 * uLow) * haze * exp(-abs(p.y + 0.35) * 1.6));
+    vec2 lp = vec2(p.x * 6.0, (p.y - 0.62) * 6.0);
+    if (!refl && abs(lp.y) < 1.5) {
+        vec2 lc = floor(lp + 0.5);
+        float on = band(mod(abs(lc.x) * 5.0 + (lc.y + 1.0) * 9.0, 48.0));
+        float ld = length(lp - lc);
+        col += colorAt(lc.x * 0.07 + lc.y * 0.2 + uPhase * 0.5) * (smoothstep(0.3, 0.2, ld) * (0.12 + 1.1 * on) + exp(-ld * 4.0) * 0.25 * on);
+    }
     float spread = 0.35 + 0.5 * uKick + 0.2 * uLow;
     for (int s = 0; s < 2; s++) {
         float side = s == 0 ? -1.0 : 1.0;
@@ -250,7 +259,18 @@ vec3 shade(vec2 p) {
         }
     }
     col *= 0.8 + 0.9 * uKick;
-    if (refl) col *= 0.25;
+    if (refl) {
+        col *= 0.35;
+    } else {
+        // The crowd: heads and raised arms against the light, jumping on the beat.
+        float cx = floor(p.x * 11.0);
+        float hc = hash(vec2(cx, 4.0));
+        float jump = 0.05 * uBeat * (0.4 + 0.6 * hc);
+        vec2 hd = vec2((fract(p.x * 11.0) - 0.5) / 11.0, p.y - floorY - 0.1 - 0.06 * hc - jump);
+        float body = min(length(hd) - 0.028, max(abs(hd.x) - 0.036, hd.y + 0.035));
+        if (hc > 0.6) body = min(body, max(abs(hd.x - 0.03) - 0.007, abs(hd.y - 0.03) - 0.06));
+        col *= smoothstep(-0.002, 0.004, body);
+    }
     return col;
 }
 """
@@ -364,12 +384,25 @@ float jag(float t, float seed) {
 vec3 shade(vec2 p) {
     p += uCenter;
     float frame = floor(uTime * 1200.0);
-    vec3 col = colorAt(0.66) * 0.03;
-    col += colorAt(0.33) * 0.05 * (0.5 + 0.5 * sin(p.x * 3.0 + sin(p.y * 2.0 + uTime * PI * 2.0)));
+    // Storm clouds rolling, dark in the folds, that every bolt lights up from inside.
+    float c1 = sin(p.x * 2.3 + sin(p.y * 3.1 + uTime * PI * 2.0) * 1.4);
+    float c2 = sin(p.y * 3.7 - p.x * 1.6 + c1 * 1.5 - uTime * PI * 2.0);
+    float cloud = 0.5 + 0.25 * c1 + 0.25 * c2;
+    vec3 tint = colorAt(0.33 + 0.2 * cloud);
+    vec3 col = colorAt(0.66) * 0.03 + tint * cloud * cloud * (0.12 + 0.28 * uLow + 0.3 * uKick * uKick);
+    // Rain, driven sideways.
+    vec2 rq = vec2(p.x * 26.0 + p.y * 5.0, p.y * 2.2 + uTime * 12.0);
+    float rh = hash(vec2(floor(rq.x), 2.0));
+    float drop = fract(rq.y + rh * 7.0);
+    col += tint * smoothstep(0.2, 0.0, abs(fract(rq.x) - 0.5)) * smoothstep(0.75, 1.0, drop) * step(0.4, rh) * (0.12 + 0.3 * uHigh);
     for (int i = 0; i < 4; i++) {
         float age = i == 0 ? uRings.x : (i == 1 ? uRings.y : (i == 2 ? uRings.z : uRings.w));
-        if (age < 0.0 || age > 0.6) continue;
+        if (age < 0.0 || age > 1.2) continue;
         vec2 target = uDrops[i] * 1.2;
+        // The cloud round where it struck glows on for a moment.
+        vec2 ct = p - target;
+        col += colorAt(float(i) * 0.25) * cloud * exp(-age * 3.0) * 0.9 / (1.0 + 7.0 * dot(ct, ct));
+        if (age > 0.6) continue;
         float len = length(target);
         vec2 dir = target / max(len, 1e-3);
         float along = dot(p, dir) / len;

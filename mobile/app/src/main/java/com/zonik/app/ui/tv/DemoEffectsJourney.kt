@@ -210,6 +210,15 @@ float jTick() { return mod(uKicks, 12.0) - uKick * uKick; }
 
 float jTun(vec3 q, vec2 off) {
     float r = length(off);
+#if VARIANT == 21 || VARIANT == 22
+    // Clear of the wall's furthest reach in, no need for its shape.
+#if VARIANT == 21
+    float clear0 = 0.81 - r;
+#else
+    float clear0 = 0.56 + 0.08 * uLow - 0.1 * uKick - r;
+#endif
+    if (clear0 > 0.2) return clear0 * 0.9;
+#endif
     float ang = fastAtan2(off.y, off.x);
     float zz = 3.0 * q.z + jCam.y;
 #if VARIANT == 21
@@ -349,11 +358,17 @@ vec3 jSurfaceA(vec3 q, vec3 n, vec3 rd, float hue) {
         vec2 g = abs(fract(jCellPos(q).xz / C * 2.0) - 0.5);
         float line = exp(-min(g.x, g.y) * 40.0);
         float lvl = band(floor(clamp(abs(q.x) * 20.0, 0.0, 63.0)));
-        return colorAt(hue * 2.0 + 0.3) * (0.03 + line * (0.5 + 1.2 * lvl));
+        return colorAt(hue * 2.0 + 0.3) * (0.05 + 0.12 * uLow + line * (0.6 + 1.2 * lvl));
     }
     float bands = smoothstep(0.85, 1.0, sin(wrapA(q.y * 6.0 + uTime * PI * 8.0)));
-    vec3 col = colorAt(hue * 2.0) * (0.02 + 0.22 * facing * facing);
-    col += colorAt(hue * 2.0 + 0.5) * bands * (0.3 + 0.8 * uBeat);
+    // Each pillar its own colour, filled with light from the floor up as its band gets louder.
+    vec2 pc = floor(jCellPos(q).xz / C + 0.5);
+    float hp = hash(vec2(pc.x, jCellZ(pc.y)) + 1.9);
+    vec3 own = colorAt(hue * 2.0 + hp * 0.5);
+    float lit = band(floor(hp * 48.0) + 4.0);
+    float full = smoothstep(0.12, -0.12, (q.y + 1.0) * 0.5 - lit * 1.1);
+    vec3 col = own * (0.06 + 0.3 * facing * facing) + own * full * (0.35 + 0.5 * lit);
+    col += colorAt(hue * 2.0 + 0.5) * bands * (0.4 + 0.8 * uBeat);
     return col;
 #elif VARIANT == 4 || VARIANT == 19 || VARIANT == 20
     // Fractal temple, stone: pale stone lit by the facing, the passage edges carved with light
@@ -452,8 +467,8 @@ vec3 jSurfaceB(vec3 q, vec3 n, vec3 rd, float hue) {
     vec2 cq = jCellPos(q).xz;
     vec2 r2 = abs(cq - floor(cq / C + 0.5) * C);
     float edge = exp(-abs(r2.x - r2.y) * 60.0);
-    vec3 col = colorAt(hue * 2.0 + 0.4) * 0.03;
-    col += colorAt(hue * 2.0 + 0.9) * edge * (0.4 + 1.0 * uBeat);
+    vec3 col = colorAt(hue * 2.0 + 0.4) * (0.06 + 0.2 * facing * (0.3 + uMid));
+    col += colorAt(hue * 2.0 + 0.9) * edge * (0.7 + 1.0 * uBeat);
     return col;
 #elif VARIANT == 4 || VARIANT == 19 || VARIANT == 20
     // Fractal temple, neon: dark halls outlined in light where the faces meet.
@@ -835,10 +850,15 @@ internal const val JOURNEY_BODY_B = """
 #elif VARIANT == 10
 const float JFAR = 8.0;
 #elif VARIANT == 11
+const float JFAR = 10.0;
+#elif VARIANT == 9 || VARIANT == 15
+// Haze closes in sooner here: a ray into open air costs every step to the end of sight.
 const float JFAR = 11.0;
+#elif VARIANT == 28 || VARIANT == 30
+const float JFAR = 13.0;
 #elif VARIANT == 13 || VARIANT == 16 || VARIANT == 27
 const float JFAR = 12.0;
-#elif VARIANT == 9 || VARIANT == 5 || VARIANT == 7 || VARIANT == 8 || VARIANT == 12 || VARIANT == 14 || VARIANT == 18 || VARIANT == 15 || VARIANT == 26 || VARIANT == 29 || VARIANT == 31
+#elif VARIANT == 5 || VARIANT == 7 || VARIANT == 8 || VARIANT == 12 || VARIANT == 14 || VARIANT == 18 || VARIANT == 26 || VARIANT == 29 || VARIANT == 31
 const float JFAR = 14.0;
 #else
 const float JFAR = 17.0;
@@ -896,7 +916,7 @@ vec3 jAurora(vec3 rd, float hue) {
         float lvl = band(floor(fract(az * 0.5 + 0.5 + fk * 0.3) * 48.0) + 4.0);
         float folds = 0.6 + 0.4 * sin(wrapA(az * 40.0 + uTime * PI * 3.0 + fk * 2.0));
         float curtain = smoothstep(-0.02, 0.0, h) * exp(-max(h, 0.0) * (6.0 - 2.0 * lvl)) * folds;
-        col += mix(vec3(0.1, 0.9, 0.5), colorAt(hue * 2.0 + 0.3 + fk * 0.35), 0.5) * curtain * (0.3 + 0.9 * lvl + 0.3 * uBeat);
+        col += mix(vec3(0.1, 0.9, 0.5), colorAt(hue * 2.0 + 0.3 + fk * 0.35), 0.6) * curtain * (0.55 + 1.1 * lvl + 0.35 * uBeat);
     }
     return col;
 }
@@ -917,7 +937,16 @@ vec3 jBack(vec3 ro, vec3 rd, float hue) {
 #elif VARIANT == 8 || VARIANT == 9
     // Space: stars, a nebula, and (for the station) a planet below.
     vec3 col = colorAt(hue * 2.0 + 0.6) * 0.02 + vec3(1.0) * jStars(rd);
+    #if VARIANT == 9
+    // Two crossing clouds of gas, breathing with the bass and the mids.
+    float g1 = max(0.0, 1.0 - abs(rd.y - 0.3 * rd.x + 0.12 * sin(rd.x * 5.0)));
+    float g2 = max(0.0, 1.0 - abs(rd.x * 0.8 + 0.5 * rd.y + 0.15 * sin(rd.y * 6.0)));
+    g1 *= g1 * g1;
+    g2 *= g2 * g2;
+    col += colorAt(hue * 2.0 + 0.3) * g1 * g1 * (0.22 + 0.3 * uLow) + colorAt(hue * 2.0 + 0.75) * g2 * g2 * (0.12 + 0.25 * uMid);
+#else
     col += colorAt(hue * 2.0 + 0.3) * pow(max(0.0, 1.0 - abs(rd.y - 0.3 * rd.x)), 6.0) * 0.08;
+#endif
 #if VARIANT == 8
     vec3 pc = vec3(-0.3, -0.75, 0.6);
     float planet = smoothstep(0.42, 0.40, length(normalize(rd) - normalize(pc)));
@@ -960,6 +989,10 @@ vec3 jBack(vec3 ro, vec3 rd, float hue) {
 #elif VARIANT == 26 || VARIANT == 29 || VARIANT == 31
     // A dark hall with beams of light sweeping across it on the beat.
     vec3 col = colorAt(hue * 2.0 + 0.7) * 0.015;
+#if VARIANT == 31
+    // Light on the horizon between the two floors, swelling with the bass.
+    col += colorAt(hue * 2.0 + 0.2) * exp(-abs(rd.y) * 7.0) * (0.25 + 0.6 * uLow);
+#endif
     float a = fastAtan2(rd.x, rd.y);
     for (int i = 0; i < 3; i++) {
         float fi = float(i);
@@ -970,15 +1003,16 @@ vec3 jBack(vec3 ro, vec3 rd, float hue) {
 #elif VARIANT == 27
     // Night in the forest: deep blue-green, a moon's glow high up.
     vec3 col = mix(vec3(0.0, 0.02, 0.02), colorAt(hue * 2.0 + 0.5) * 0.05 + vec3(0.0, 0.03, 0.05), smoothstep(-0.1, 0.7, rd.y));
-    return col + vec3(0.6, 0.7, 0.8) * exp(-length(rd.xy - vec2(0.35, 0.45)) * 18.0) * 0.6;
+    col += colorAt(hue * 2.0 + 0.8) * exp(-abs(rd.y + 0.02) * 8.0) * (0.16 + 0.35 * uLow);
+    return col + vec3(0.6, 0.7, 0.8) * exp(-length(rd.xy - vec2(0.35, 0.45)) * 12.0) * (0.7 + 0.4 * uBeat);
 #elif VARIANT == 28 || VARIANT == 30
     // Open day sky: the palette washed pale toward the horizon, a sun, and wisps of cloud.
-    vec3 col = mix(mix(vec3(0.9, 0.85, 0.8), colorAt(hue * 2.0 + 0.1), 0.25) * 0.55,
-                   mix(vec3(0.2, 0.4, 0.75), colorAt(hue * 2.0 + 0.6), 0.25) * 0.5, smoothstep(-0.1, 0.6, rd.y));
+    vec3 col = mix(mix(vec3(1.0, 0.6, 0.45), colorAt(hue * 2.0 + 0.1), 0.5) * (0.5 + 0.15 * uLow),
+                   mix(vec3(0.12, 0.25, 0.75), colorAt(hue * 2.0 + 0.6), 0.5) * 0.4, smoothstep(-0.1, 0.55, rd.y));
     col += vec3(1.0, 0.9, 0.7) * pow(max(dot(rd, normalize(vec3(-0.4, 0.3, 1.0))), 0.0), 60.0) * (0.7 + 0.5 * uLow);
     vec2 cp = rd.xz / max(rd.y + 0.25, 0.1) * 2.0;
     float cl = smoothstep(0.55, 0.95, 0.5 + 0.25 * sin(wrapA(cp.x * 1.3 + cp.y * 0.7)) + 0.25 * sin(wrapA(cp.y * 2.1 - cp.x * 0.9 + 1.0)));
-    return mix(col, vec3(0.95), cl * 0.5 * smoothstep(-0.05, 0.2, rd.y));
+    return mix(col, mix(vec3(1.0, 0.85, 0.8), colorAt(hue * 2.0 + 0.2), 0.4), cl * 0.45 * smoothstep(-0.05, 0.2, rd.y));
 #else
     // Open sky above the canyon: dusk, stars, an aurora on the horizon lit by the spectrum.
     vec3 col = mix(colorAt(hue * 2.0 + 0.1) * 0.14, colorAt(hue * 2.0 + 0.6) * 0.02, smoothstep(-0.15, 0.6, rd.y));
@@ -1001,6 +1035,10 @@ vec3 jCellR(vec3 q, out vec3 cell) {
 // The abyss: a channel between walls of boulders (lumps from wrapped sines, the cheapest kind
 // of rock on the Mali-470) over a rippled floor.
 float jRock(vec3 q, vec2 off) {
+    // The lumps and ripples are only worked out near them.
+    float wall0 = 1.55 - abs(off.x);
+    float ground0 = off.y + 1.28;
+    if (min(wall0, ground0) > 0.45) return min(wall0, ground0) * 0.8;
     float lumps = 0.45 * abs(sin(wrapA(2.0 * q.y + 1.3 * q.x)) * sin(wrapA(3.0 * q.z + jCam.y)))
                 + 0.25 * sin(wrapA(4.0 * q.z + jCam.z + 1.7 * q.y));
     float walls = 1.8 + lumps - abs(off.x);
@@ -1021,7 +1059,8 @@ float jKelp(vec3 ro, vec3 rd, float tMax, out vec3 n, out float rise, out float 
     float lean = 0.1 * sin(wrapA(uTime * PI * 3.0));
     for (int k = 0; k < 5; k++) {
         float zc = float(k) * JCELL - jCam.w;
-        if (zc > tMax * rd.z + 0.2) break;
+        // The columns come nearest first, so the first one met is the one seen.
+        if (best < 90.0 || zc > tMax * rd.z + 0.2) break;
         float hk = hash(vec2(jCellZ(float(k)), 3.3));
         vec2 pc = jPath(zc);
         float side = hk > 0.5 ? 1.0 : -1.0;
@@ -1051,13 +1090,14 @@ float jKelp(vec3 ro, vec3 rd, float tMax, out vec3 n, out float rise, out float 
 #endif
 
 #if VARIANT == 18
-// The edges of a box of half-size b, e thick (after Inigo Quilez's box frame).
+// The edges of a box of half-size b, as round bars e thick: the distance to the nearest of its
+// edge lines, less e. One square root, no matter how many edges.
 float jFrame(vec3 p, float b, float e) {
-    p = abs(p) - b;
-    vec3 w = abs(p + e) - e;
-    return min(min(length(max(vec3(p.x, w.y, w.z), 0.0)) + min(max(p.x, max(w.y, w.z)), 0.0),
-                   length(max(vec3(w.x, p.y, w.z), 0.0)) + min(max(w.x, max(p.y, w.z)), 0.0)),
-               length(max(vec3(w.x, w.y, p.z), 0.0)) + min(max(w.x, max(w.y, p.z)), 0.0));
+    vec3 a = abs(p) - b;
+    vec3 a2 = a * a;
+    vec3 m = max(a, 0.0);
+    vec3 m2 = m * m;
+    return sqrt(min(min(m2.x + a2.y + a2.z, a2.x + m2.y + a2.z), a2.x + a2.y + m2.z)) - e;
 }
 
 // The three cubes' turns, the same in every cell, worked out once per pixel (shade()).
@@ -1076,11 +1116,14 @@ vec3 jCubes(vec3 q, vec2 off) {
     float zc = cq.z - floor(cq.z / JCELL + 0.5) * JCELL;
     vec3 p = vec3(off, zc);
     float breathe = 1.0 + 0.04 * uBeat;
-    float big = jFrame(p, 0.95 * breathe, 0.025);
+    float big = jFrame(p, 0.95 * breathe, 0.03);
+    // The turned cubes stay inside a ball round the middle; outside it, the way to the ball.
+    float ball = length(p) - 0.93;
+    if (ball > 0.15) return vec3(big, ball, ball);
     vec3 p1 = jTurnA(p, jTurn1);
-    float mid = jFrame(p1, 0.5 * breathe, 0.018);
+    float mid = jFrame(p1, 0.5 * breathe, 0.022);
     vec3 p2 = jTurnA(p1, jTurn2);
-    float small = jFrame(p2, 0.24 * breathe, 0.012);
+    float small = jFrame(p2, 0.24 * breathe, 0.016);
     return vec3(big, mid, small);
 }
 #endif
@@ -1111,6 +1154,9 @@ float jHexFlip(float z, float h) {
 }
 // Distance to one layer of tiles at height y0 (path-relative).
 float jHexLayer(vec3 q, vec2 off, float y0, out float ang, out float hid) {
+    // Clear of the slab the tiles turn in: the way to the slab, with no tile to work out.
+    float slab = abs(off.y - y0) - 0.6;
+    if (slab > 0.05) { ang = 0.0; hid = 0.0; return slab; }
     vec2 id;
     vec2 g = jHexCell(vec2(q.x, jCellPos(q).z) / HEXS, id);
     hid = jHexId(id);
@@ -1129,6 +1175,9 @@ float jEnv(vec3 q, vec2 off) {
     return jEnvN(q, off);
 #elif VARIANT == 5
     // Canyon: rough walls either side of the path, a floor below, open to the sky above.
+    // The roughness is only worked out near a wall.
+    float smooth0 = 1.22 - abs(off.x);
+    if (smooth0 > 0.45) return min(smooth0, off.y + 1.3) * 0.8;
     float bump = 0.18 * sin(wrapA(3.0 * q.y + 2.0 * q.x)) * sin(wrapA(3.0 * q.z + jCam.y))
                + 0.1 * sin(wrapA(4.0 * q.z + jCam.z + 2.0 * q.y));
     float walls = 1.5 + bump - abs(off.x);
@@ -1167,8 +1216,9 @@ float jEnv(vec3 q, vec2 off) {
     float h = hash(cell.xy * 1.3 + jCellZ(cell.z) * vec2(3.1, 7.7));
     float clear = length(cell.xy * JCELL - (q.xy - off));
     float rad = 0.35 + 0.7 * (h - 0.45);
-    float bumps = 0.07 * sin(wrapA(5.0 * r.x + 2.0 * r.z)) * sin(wrapA(5.0 * r.y + 3.0 * h));
-    float rock = (h > 0.45 && clear > 1.4) ? (length(r) - rad + bumps) * 0.8 : JCELL * 0.5 - max(abs(r.x), max(abs(r.y), abs(r.z))) + 0.3;
+    if (h <= 0.45 || clear <= 1.4) return min(JCELL * 0.5 - max(abs(r.x), max(abs(r.y), abs(r.z))) + 0.3, JCELL * 0.45);
+    float rock = length(r) - rad - 0.07;
+    if (rock < 0.25) rock = (rock + 0.07 + 0.07 * sin(wrapA(5.0 * r.x + 2.0 * r.z)) * sin(wrapA(5.0 * r.y + 3.0 * h))) * 0.8;
     return min(rock, JCELL * 0.45);
 #elif VARIANT == 10
     // Branching caves: a winding tunnel that swells into caverns, with side tunnels branching
@@ -1206,14 +1256,18 @@ float jEnv(vec3 q, vec2 off) {
     return min(c.x, min(c.y, c.z));
 #elif VARIANT == 15
     // Aurora tundra: snow dunes, and ice spires away from the path.
+    // Above the tallest spire, or over the path well clear of the dunes, only air.
+    if (off.y > 1.4) return off.y - 1.2;
+    if (abs(off.x) < 1.0 && off.y > -0.6) return min(off.y + 1.02, 1.15 - abs(off.x) + 0.1);
     float dunes = 0.18 * sin(wrapA(1.5 * q.x + 3.0 * q.z + jCam.y)) + 0.1 * sin(wrapA(2.5 * q.x - 4.0 * q.z - jCam.z));
     // Spires: the peaks of two crossed sines, sharpened, their heights varied by a slow wave.
+    if (abs(off.x) < 1.0) return (off.y + 1.3 - dunes) * 0.85;
     float sp = max(sin(wrapA(2.0 * q.x + 1.0)) * sin(wrapA(3.0 * q.z + jCam.y + 0.7)), 0.0);
     sp *= sp;
     float tall = 0.5 + 0.5 * sin(wrapA(q.z + jCam.x * JZ + 0.8 * q.x));
     float spires = 2.2 * sp * sp * tall * smoothstep(1.0, 2.2, abs(off.x));
     // Careful steps only among the spires; near the path the dunes allow long ones.
-    return (off.y + 1.3 - dunes - spires) * (abs(off.x) < 1.0 ? 0.85 : 0.4);
+    return (off.y + 1.3 - dunes - spires) * 0.4;
 #elif VARIANT == 26
     // Speaker canyon: canyon walls set with speaker cones in rows, each cone pushed out
     // toward the flight on every kick.
@@ -1225,15 +1279,18 @@ float jEnv(vec3 q, vec2 off) {
     return min(walls, off.y + 1.3) * 0.7;
 #elif VARIANT == 27
     // Neon forest: trees in a grid of cells off the path, their crowns lit from within.
+    // Above every crown there is only air.
+    if (q.y > 2.0) return min(q.y - 1.85, off.y + 1.2);
     vec3 cell;
     vec3 r = jCellR(q, cell);
     float h = hash(vec2(cell.x, jCellZ(cell.z)) + 4.1);
     float clear = abs(cell.x * JCELL - (q.x - off.x));
-    float ground = off.y + 1.3 - 0.08 * sin(wrapA(2.0 * q.x + 3.0 * q.z + jCam.y));
+    float ground = off.y + 1.22;
+    if (ground < 0.4) ground += 0.08 - 0.08 * sin(wrapA(2.0 * q.x + 3.0 * q.z + jCam.y));
     if (clear < 1.1) return min(min(JCELL * 0.5 - max(abs(r.x), abs(r.z)) + 0.3, JCELL * 0.45), ground);
     float trunk = max(length(r.xz) - (0.08 + 0.05 * h), q.y - (0.4 + 0.6 * h));
-    float crown = length(vec3(r.x, (q.y - (0.5 + 0.7 * h)) * 1.3, r.z)) - (0.5 + 0.25 * h)
-                + 0.06 * sin(wrapA(9.0 * q.y)) * sin(wrapA(9.0 * r.x + 3.0 * h));
+    float crown = length(vec3(r.x, (q.y - (0.5 + 0.7 * h)) * 1.3, r.z)) - (0.56 + 0.25 * h);
+    if (crown < 0.25) crown += 0.06 + 0.06 * sin(wrapA(9.0 * q.y)) * sin(wrapA(9.0 * r.x + 3.0 * h));
     return min(min(trunk, crown * 0.7), min(JCELL * 0.45, ground));
 #elif VARIANT == 28
     // Floating islands bobbing on the bass, over a sea of cloud.
@@ -1241,7 +1298,10 @@ float jEnv(vec3 q, vec2 off) {
     vec3 r = jCellR(q, cell);
     float h = hash(vec2(cell.x, jCellZ(cell.z)) + 6.3);
     float clear = abs(cell.x * JCELL - (q.x - off.x));
-    float clouds = off.y + 2.6 - 0.2 * sin(wrapA(2.0 * q.x + 3.0 * q.z + jCam.y)) - 0.1 * sin(wrapA(3.0 * q.x - 4.0 * q.z - jCam.z));
+    // The clouds' waves only near them; nothing but sky above the highest island.
+    float clouds = off.y + 2.3;
+    if (clouds < 0.4) clouds += 0.3 - 0.2 * sin(wrapA(2.0 * q.x + 3.0 * q.z + jCam.y)) - 0.1 * sin(wrapA(3.0 * q.x - 4.0 * q.z - jCam.z));
+    if (q.y > 0.85) return min(q.y - 0.6, clouds);
     if (h < 0.3 || clear < 1.25) return min(min(JCELL * 0.5 - max(abs(r.x), abs(r.z)) + 0.3, JCELL * 0.45), clouds);
     float top = -0.5 + 1.4 * (h - 0.5) + 0.15 * (0.4 + uLow) * sin(wrapA(uTime * PI * 2.0 + h * 6.0));
     float rad = 0.6 + 0.4 * h;
@@ -1259,32 +1319,39 @@ float jEnv(vec3 q, vec2 off) {
     float bumper = (h > 0.35 && clear > 0.9) ? max(length(r.xz) - 0.28, off.y + 0.5) : JCELL * 0.5 - max(abs(r.x), abs(r.z)) + 0.3;
     return min(min(floorD, rail), min(bumper, JCELL * 0.45));
 #elif VARIANT == 31
-    float a1; float h1; float a2; float h2;
-    return min(jHexLayer(q, off, -1.1, a1, h1), jHexLayer(q, off, 1.4, a2, h2));
+    // Only the nearer layer: the other is always further than a step from here.
+    float a1; float h1;
+    return jHexLayer(q, off, off.y < 0.15 ? -1.1 : 1.4, a1, h1);
 #elif VARIANT == 30
     // Ribbon sky: three long ribbons of light streaming beside, below and above the flight,
     // waving with the bass, mids and treble.
-    float zz = 3.0 * q.z + jCam.y;
-    float d = 9.0;
-    for (int i = 0; i < 3; i++) {
-        float fi = float(i);
-        float xc = (fi - 1.0) * 1.7;
-        float yc = i == 1 ? -0.95 : 0.35 + 0.3 * fi;
-        float amp = 0.2 + 0.35 * (i == 0 ? uLow : (i == 1 ? uMid : uHigh));
-        float y = yc + amp * sin(wrapA(2.0 * zz + fi * 2.0));
-        d = min(d, max(abs(off.y - y) * 0.6 - 0.02, abs(off.x - xc) - 0.55));
-    }
-    return d;
+    // Outside the box they all wave in: the way to the box.
+    float box = max(abs(off.x) - 2.25, abs(off.y) - 1.55);
+    if (box > 0.1) return box;
+    // One sine and cosine for the three waves, a fixed turn apart (2 and 4 radians).
+    float w = wrapA(3.0 * q.z + jCam.y);
+    float sw = sin(w);
+    float cw = cos(w);
+    vec3 y = vec3(0.35, -0.95, 0.95) + (0.2 + 0.35 * vec3(uLow, uMid, uHigh))
+           * vec3(sw, sw * -0.4161468 + cw * 0.9092974, sw * -0.6536436 - cw * 0.7568025);
+    // The waves' slope reaches 1.65, so half the height above one is a safe step.
+    vec3 d = max(abs(off.y - y) * 0.5 - 0.02, abs(off.x - vec3(-1.7, 0.0, 1.7)) - 0.55);
+    return min(d.x, min(d.y, d.z));
 #else
     return 9.0;
 #endif
 }
 
 vec3 jEnvShade(vec3 q, vec2 off, vec3 ro, vec3 rd, float hue) {
+#if VARIANT == 18
+    // Thin bars of light: which way they face hardly shows, and it would cost four more looks.
+    vec3 n = -rd;
+#else
     const vec2 k = vec2(1.0, -1.0);
     const float h = 0.02;
     vec3 n = normalize(k.xyy * jEnv(q + k.xyy * h, off + k.xy * h) + k.yyx * jEnv(q + k.yyx * h, off + k.yy * h)
                      + k.yxy * jEnv(q + k.yxy * h, off + k.yx * h) + k.xxx * jEnv(q + k.xxx * h, off + k.xx * h));
+#endif
     float facing = clamp(dot(n, -rd), 0.0, 1.0);
 #if VARIANT >= 32
     return jShadeN(q, off, n, rd, hue);
@@ -1338,8 +1405,13 @@ vec3 jEnvShade(vec3 q, vec2 off, vec3 ro, vec3 rd, float hue) {
     vec3 r = jCellR(q, cell);
     float light = clamp(dot(n, normalize(vec3(0.6, 0.5, -0.4))), 0.0, 1.0);
     float crack = exp(-abs(sin(wrapA(7.0 * r.x + 5.0 * r.y)) * sin(wrapA(6.0 * r.z + 4.0 * r.x))) * 12.0);
-    vec3 col = vec3(0.45, 0.42, 0.4) * (0.03 + 0.5 * light) + colorAt(hue * 2.0 + 0.1) * pow(1.0 - facing, 3.0) * 0.15;
-    return col + colorAt(hue * 2.0 + hash(cell.xy) * 0.4) * crack * (0.2 + 1.2 * uKick + 0.5 * band(20.0));
+    // Each rock its own colour and its own band of the spectrum; lit from the other side by the gas.
+    float hc = hash(cell.xy * 1.7 + jCellZ(cell.z) * vec2(1.3, 4.1));
+    float lvl = band(floor(hc * 48.0) + 4.0);
+    vec3 own = colorAt(hue * 2.0 + hc * 0.6);
+    vec3 col = mix(vec3(0.5, 0.46, 0.44), own, 0.55) * (0.05 + 0.6 * light);
+    col += colorAt(hue * 2.0 + 0.3) * pow(1.0 - facing, 2.0) * (0.3 + 0.35 * uLow);
+    return col + own * crack * (0.45 + 1.2 * uKick + 1.1 * lvl);
 #elif VARIANT == 10
     // Wet cave rock with crystal veins that glow with the spectrum.
     float vein = exp(-abs(sin(wrapA(5.0 * q.x + 3.0 * q.y)) * sin(wrapA(4.0 * q.z + jCam.z + 2.0 * q.y))) * 14.0);
@@ -1392,11 +1464,15 @@ vec3 jEnvShade(vec3 q, vec2 off, vec3 ro, vec3 rd, float hue) {
     // from within on the beat.
     float upward = clamp(n.y, 0.0, 1.0);
     // The aurora's light on the snow: its colour, not the whole sky worked out again.
-    vec3 sky = mix(vec3(0.1, 0.9, 0.5), colorAt(hue * 2.0 + 0.3), 0.5) * (0.04 + 0.1 * band(20.0));
+    vec3 sky = mix(vec3(0.1, 0.9, 0.5), colorAt(hue * 2.0 + 0.3), 0.5) * (0.12 + 0.3 * band(20.0) + 0.12 * uBeat);
     float glit = step(0.994, hash(floor(vec2(q.x * 40.0, (q.z + jCam.w) * 40.0)))) * (0.2 + 0.5 * uHigh);
     if (n.y < 0.55) {
         vec3 ice = mix(vec3(0.5, 0.8, 1.0), colorAt(hue * 2.0 + 0.55), 0.35);
-        return ice * (0.06 + 0.25 * facing) + ice * pow(1.0 - facing, 3.0) * (0.3 + 0.6 * uBeat);
+        // Lit from within, the light climbing the spire with the bass.
+        float inner = band(floor(fract(q.x * 0.37) * 40.0) + 4.0);
+        float rise = exp(-max(off.y + 1.2 - 2.4 * uLow, 0.0) * 2.0);
+        return ice * (0.08 + 0.3 * facing) + ice * pow(1.0 - facing, 3.0) * (0.4 + 0.6 * uBeat)
+             + colorAt(hue * 2.0 + 0.4) * rise * (0.25 + 0.9 * inner);
     }
     vec3 col = vec3(0.55, 0.65, 0.8) * (0.06 + 0.3 * upward) + sky * 1.5 * upward;
     return col + vec3(1.0) * glit;
@@ -1429,21 +1505,27 @@ vec3 jEnvShade(vec3 q, vec2 off, vec3 ro, vec3 rd, float hue) {
     if (off.y < -1.2) {
         vec2 g = vec2(q.x * 3.0, jCellPos(q).z / JCELL * 6.0);
         float spot = smoothstep(0.3, 0.0, length(fract(g) - 0.5)) * step(0.8, hash(vec2(floor(g.x), mod(floor(g.y) + jCell * 6.0, JCELLS * 6.0))));
-        return vec3(0.01, 0.03, 0.02) * (0.5 + facing) + colorAt(hue * 2.0 + 0.3) * spot * (0.3 + 0.9 * uBeat);
+        // The moss lights up in rings running out from under the flight.
+        float ringF = pow(0.5 + 0.5 * sin(wrapA(length(vec2(off.x, q.z)) * 3.0 - uTime * PI * 12.0)), 6.0);
+        return colorAt(hue * 2.0 + 0.45) * (0.04 + 0.05 * facing + ringF * (0.08 + 0.35 * uLow)) + colorAt(hue * 2.0 + 0.3) * spot * (0.5 + 0.9 * uBeat);
     }
     float lvl = band(floor(hc * 48.0) + 4.0);
     vec3 leaf = colorAt(hue * 2.0 + hc * 0.6);
     if (q.y > 0.35 + 0.6 * hc) {
         vec2 lg = vec2(r.x * 6.0 + hc * 7.0 + r.z * 3.0, q.y * 6.0);
         float flick = smoothstep(0.3, 0.0, length(fract(lg) - 0.5)) * step(0.55, hash(floor(lg)));
-        return leaf * (0.08 + 0.3 * facing) * (0.5 + 1.2 * lvl) + leaf * flick * (0.2 + 1.0 * lvl) + leaf * pow(1.0 - facing, 3.0) * 0.4;
+        return leaf * (0.16 + 0.35 * facing) * (0.6 + 1.5 * lvl) + leaf * flick * (0.35 + 1.1 * lvl) + leaf * pow(1.0 - facing, 2.0) * 0.5;
     }
     float run = exp(-abs(fract(q.y * 2.0 - uTime * 4.0) - 0.5) * 12.0);
-    return vec3(0.03, 0.025, 0.02) * (0.4 + 0.6 * facing) + leaf * run * (0.2 + 0.7 * uBeat);
+    return vec3(0.03, 0.025, 0.02) * (0.4 + 0.6 * facing) + leaf * run * (0.4 + 0.8 * uBeat);
 #elif VARIANT == 28
     // Grass on top, rock beneath with waterfalls pouring off, the cloud sea lit by the sun.
     if (off.y < -2.3) {
-        return mix(vec3(0.85, 0.85, 0.9), colorAt(hue * 2.0 + 0.1), 0.2) * (0.35 + 0.4 * facing);
+        // Light from below shows through the cloud in patches, each with its band of the spectrum.
+        float patch0 = 0.5 + 0.5 * sin(wrapA(1.7 * q.x + 1.0)) * sin(wrapA(3.0 * q.z + jCam.y));
+        float lb = band(6.0 + floor(patch0 * 5.0) * 8.0);
+        return mix(vec3(0.95, 0.75, 0.75), colorAt(hue * 2.0 + 0.1), 0.45) * (0.25 + 0.35 * facing)
+             + colorAt(hue * 2.0 + 0.45 + 0.3 * patch0) * patch0 * (0.1 + 0.8 * lb);
     }
     vec3 cell;
     vec3 r = jCellR(q, cell);
@@ -1451,10 +1533,13 @@ vec3 jEnvShade(vec3 q, vec2 off, vec3 ro, vec3 rd, float hue) {
     float sun = clamp(dot(n, normalize(vec3(-0.4, 0.8, -0.3))), 0.0, 1.0);
     if (n.y > 0.55) {
         float flower = step(0.92, hash(floor(vec2(r.x, r.z) * 14.0 + hc * 9.0)));
-        vec3 grass = mix(vec3(0.15, 0.5, 0.15), colorAt(hue * 2.0 + 0.3), 0.3);
+        vec3 grass = mix(vec3(0.12, 0.6, 0.18), colorAt(hue * 2.0 + 0.3), 0.4);
         return grass * (0.35 + 0.8 * sun) * (0.8 + 0.4 * uLow) + colorAt(hue * 2.0 + hc) * flower * (0.3 + 0.8 * uBeat);
     }
-    vec3 rock = mix(vec3(0.5, 0.4, 0.32), colorAt(hue * 2.0 + 0.6), 0.2) * (0.3 + 0.6 * sun);
+    vec3 rock = mix(vec3(0.6, 0.4, 0.3), colorAt(hue * 2.0 + 0.6), 0.35) * (0.3 + 0.6 * sun);
+    // Veins of crystal in the underside, glowing with the island's own band.
+    float vein = exp(-abs(sin(wrapA(6.0 * r.x + 4.0 * q.y)) * sin(wrapA(6.0 * r.z - 3.0 * q.y))) * 10.0);
+    rock += colorAt(hue * 2.0 + hc) * vein * (0.2 + 1.3 * band(floor(hc * 40.0) + 4.0));
     if (hc > 0.55) {
         float fall = step(0.45, fract(fastAtan2(r.z, r.x) * 3.0)) * (0.5 + 0.5 * step(0.5, fract(q.y * 4.0 + uTime * 8.0)));
         rock = mix(rock, vec3(0.7, 0.85, 1.0) * (0.5 + 0.3 * uLow), fall * 0.8);
@@ -1495,9 +1580,11 @@ vec3 jEnvShade(vec3 q, vec2 off, vec3 ro, vec3 rd, float hue) {
     vec2 g = jHexCell(vec2(q.x, jCellPos(q).z) / HEXS, id);
     vec2 ka = abs(g);
     float edge = exp(-(0.5 - max(ka.y, dot(ka, vec2(0.8660254, 0.5)))) * 30.0);
-    vec3 col = face * (0.14 + 0.45 * facing) * (0.55 + 1.2 * lvl);
+    vec3 col = face * (0.22 + 0.45 * facing) * (0.6 + 1.6 * lvl);
     col += face * pow(1.0 - facing, 3.0) * 0.4;
-    return col + vec3(1.0) * edge * (0.15 + 0.6 * uBeat) * abs(n.y);
+    // A ring of light runs out over the tiles from below the flight on each kick.
+    float wave0 = exp(-abs(length(vec2(off.x, q.z)) - (1.0 - uKick) * 8.0) * 1.5) * uKick;
+    return col + face * wave0 * 1.5 + mix(vec3(1.0), face, 0.4) * edge * (0.3 + 0.7 * uBeat) * abs(n.y);
 #elif VARIANT == 30
     // Ribbons: each its own colour, bright edges, light flowing along them with the music.
     float zz = 3.0 * q.z + jCam.y;
@@ -1511,7 +1598,11 @@ vec3 jEnvShade(vec3 q, vec2 off, vec3 ro, vec3 rd, float hue) {
     float flow = pow(0.5 + 0.5 * sin(wrapA(zz * 2.0 - uTime * PI * 8.0 + fi)), 6.0);
     float lvl = band(8.0 + fi * 18.0);
     vec3 c = colorAt(hue * 2.0 + fi * 0.33);
-    return c * (0.12 + 0.35 * facing) * (0.6 + 0.8 * lvl) + c * edge * (0.4 + 0.8 * uBeat) + vec3(1.0) * flow * (0.15 + 0.4 * lvl);
+    // Bars of light across each ribbon, its spectrum running down it.
+    float bar = floor(fract(zz * 0.31830989) * 12.0);
+    float bl = band(4.0 + bar * 3.0 + fi * 6.0) * smoothstep(0.5, 0.3, abs(fract(fract(zz * 0.31830989) * 12.0) - 0.5));
+    return c * (0.25 + 0.4 * facing) * (0.7 + 0.9 * lvl) + colorAt(hue * 2.0 + fi * 0.33 + 0.2) * bl * 0.9
+         + c * edge * (0.7 + 0.9 * uBeat) + vec3(1.0) * flow * (0.2 + 0.4 * lvl);
 #else
     return vec3(0.0);
 #endif
@@ -1688,7 +1779,8 @@ vec3 shade(vec2 p) {
     for (int i = 0; i < 22; i++) {
         vec3 q = ro + rd * t;
         float d = jEnv(q, q.xy - jPath(q.z));
-        if (d < JEPS + JEPS * t) { hit = true; break; }
+        // Within about a pixel of the surface counts as on it: the last small steps show nothing.
+        if (d < JEPS + 0.005 * t) { hit = true; break; }
         t += d;
         steps += 1.0;
         if (t > tMax) break;
@@ -1713,19 +1805,15 @@ vec3 shade(vec2 p) {
         for (int i = 0; i < 28; i++) {
             vec3 q = ro + rd * to;
             d = jMarks(q, q.xy - jPath(q.z), idx);
-            if (d < JEPS + JEPS * to) { objHit = true; break; }
+            if (d < JEPS + 0.005 * to) { objHit = true; break; }
             to += d;
             if (to > tEnv || to * rd.z > jFar) break;
         }
         if (!objHit && to < tEnv && to * rd.z < jFar && d < 0.02 + 0.015 * to) objHit = true;
     }
     float hue = jCam.x + uSeed.x + uMood.x;
-#if VARIANT == 35 || VARIANT == 36
     // Nothing of the sky shows through something near (the fog below starts at 0.55 of JFAR).
-    vec3 back = hit && t < JFAR * 0.55 ? vec3(0.0) : jBack(ro, rd, hue);
-#else
-    vec3 back = jBack(ro, rd, hue);
-#endif
+    vec3 back = tEnv < JFAR * 0.55 ? vec3(0.0) : jBack(ro, rd, hue);
     vec3 col = back;
     float tHit = JFAR;
     if (objHit && to < tEnv) {
@@ -1819,6 +1907,18 @@ vec3 shade(vec2 p) {
         if (t > 5.0) break;
     }
     vec3 haze = colorAt(0.66) * 0.025;
+#if VARIANT == 4 || VARIANT >= 19
+    // A light at the far end of the tunnel, where the path is lost from sight: it breathes with
+    // the bass, swells into the beat, and its middle burns white on the kick.
+    float fz = rd.z < 0.0 ? -5.0 : 5.0;
+    vec2 fo = ro.xy + rd.xy * (5.0 / max(abs(rd.z), 0.2)) - jPath(fz);
+    float glow0 = 1.0 / (1.0 + 5.0 * dot(fo, fo));
+    float farHue = (jCam.x + uSeed.x + uMood.x) * 2.0;
+    haze = colorAt(farHue + 0.15) * (0.04 + glow0 * (0.3 + 0.5 * uLow + 0.3 * uBeat))
+         + vec3(1.0, 0.95, 0.85) * glow0 * glow0 * glow0 * (0.2 + 0.7 * uKick);
+#elif VARIANT == 3
+    haze = colorAt((jCam.x + uSeed.x + uMood.x) * 2.0 + 0.15) * (0.06 + 0.22 * uLow);
+#endif
     vec3 col = haze;
     vec3 q = ro + rd * t;
     float hue = jCam.x + q.z / JZ + uSeed.x + uMood.x;

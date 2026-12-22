@@ -96,4 +96,21 @@ class MomentsTest {
         val long = meanSec(2)
         assertTrue("short $short s, long $long s", long > short * 2.5f && long > 10f)
     }
+
+    @Test
+    fun `a look that spoils the scene never comes, and stops when such a scene starts`() {
+        val clock = grid()
+        val m = Moments()
+        val avoid = Moments.spoiling(DemoEffect.PINBALL)
+        assertEquals(setOf(Moments.CRUNCH), avoid)
+        assertEquals(setOf(Moments.COMIC), Moments.spoiling(DemoEffect.GALAXYORBIT))
+        assertTrue(Moments.spoiling(DemoEffect.GYROID).isEmpty())
+        var t = 0L
+        while (t < 1_800_000) {
+            m.update(0.016f, clock, t, 0.5f, 0f, world = true, mode = 3, rate = 2, glimpses = true, busy = false, avoid = avoid)
+            t += 16
+        }
+        assertEquals(0, m.started[Moments.CRUNCH])
+        assertTrue(m.started.sum() > 20)
+    }
 }

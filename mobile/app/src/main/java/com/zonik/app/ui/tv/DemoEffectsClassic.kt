@@ -109,14 +109,15 @@ vec3 shade(vec2 p) {
         for (int i = -1; i <= 1; i++) {
             vec2 c = base + vec2(float(i), float(j));
             float h = hash(c);
-            vec2 seed = c + 0.5 + 0.35 * vec2(sin(uTime * PI * 2.0 * (1.0 + floor(h * 3.0)) + h * 6.3),
-                                              cos(uTime * PI * 2.0 * (1.0 + floor(h * 3.0)) + h * 4.1));
-            float d = length(q - seed);
+            float turn = uTime * PI * 2.0 * (1.0 + floor(h * 3.0));
+            vec2 seed = c + 0.5 + 0.35 * vec2(sin(turn + h * 6.3), cos(turn + h * 4.1));
+            vec2 to = q - seed;
+            float d = dot(to, to);
             if (d < d1) { d2 = d1; d1 = d; best = seed; } else if (d < d2) { d2 = d; }
         }
     }
     vec2 centre = best * S;
-    float edge = 0.5 - clamp((d2 - d1) * 1.2, 0.0, 0.5);
+    float edge = 0.5 - clamp((sqrt(d2) - sqrt(d1)) * 1.2, 0.0, 0.5);
 #else
     const float S = 0.075;
     vec2 r = vec2(1.0, 1.7320508);
@@ -187,13 +188,16 @@ vec3 shade(vec2 p) {
     vec2 s = vec2(abs(q.x) - 1.0, q.y);
     s = rot(uSpin * PI) * s;
     float size = 0.32 + 0.18 * uLow + 0.1 * uKick;
-    float d = 1e9;
-    vec2 prev = vec2(wave(0.0), wave(0.06)) * size;
-    for (int i = 1; i <= 16; i++) {
-        float t = float(i) / 16.0 * 0.6;
-        vec2 cur = vec2(wave(t), wave(t + 0.06)) * size;
-        d = min(d, segDist(s, prev, cur));
-        prev = cur;
+    float d = 9.0;
+    // The plot stays inside this square; the rest of the screen has no line to look for.
+    if (max(abs(s.x), abs(s.y)) < size + 0.12) {
+        vec2 prev = vec2(wave(0.0), wave(0.06)) * size;
+        for (int i = 1; i <= 16; i++) {
+            float t = float(i) / 16.0 * 0.6;
+            vec2 cur = vec2(wave(t), wave(t + 0.06)) * size;
+            d = min(d, segDist(s, prev, cur));
+            prev = cur;
+        }
     }
     vec3 hue = colorAt(0.05 + uPhase * 0.5);
     col += hue * (exp(-d * 260.0) * 1.0 + exp(-d * 40.0) * 0.15) * (0.8 + 0.6 * uKick);

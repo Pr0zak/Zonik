@@ -281,16 +281,10 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
     /** The camera's cruising speed (no kicks, no portal surge), in world units per second. */
     private var cruiseUnits = 0f
 
-    // Adaptive resolution for the Journey worlds: the fraction of the surface they are drawn
-    // at, lowered when frames run slow and raised again after a stretch at full rate.
-    private var worldScale = 0.5f
-    private var scaleFrames = 0
-    private var scaleSeconds = 0f
-    private var scaleSteadySeconds = 0f
-    /** Seconds since the scale last went up, and a ceiling set when that step failed. */
-    private var sinceScaleUp = 99f
-    private var scaleCeiling = 0.5f
-    private var scaleCeilingUntil = 0.0
+    /** How sharp the Journey worlds are drawn; they share one, being much alike in cost. */
+    private val worldScale = AdaptiveScale.forWorlds()
+    /** The same for every other effect that can be drawn smaller, made when it first shows. */
+    private val effectScales = HashMap<DemoEffect, AdaptiveScale?>()
     private var pathTexture = 0
     /** The flight path, turns included; uploaded again whenever it changes. */
     private val path = JourneyPath(PATH_SIZE)
@@ -671,6 +665,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
             mode = o.moments, rate = o.momentRate, glimpses = o.glimpses, length = o.momentLength,
             noFlash = o.noFlash,
             busy = next != null || journey.gate > 0f || sincePortal < 1.5f,
+            avoid = Moments.spoiling(next ?: current),
         )
         if (moments.kind != momentKind) {
             momentKind = moments.kind
@@ -699,7 +694,10 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
             wipeKind = kindBefore
         } else if (incoming == null) {
             TvEffectStats.frame(current, dt)
-            if (current.world) adaptWorldScale(dt)
+            scaleOf(current)?.let { sharpness ->
+                val slow = sharpness.frame(dt)
+                if (slow > 0f) DebugLog.d("DemoRenderer", "${current.name} %.1f fps: scale -> %.2f".format(slow, sharpness.value))
+            }
             draw(current, wipe = -1f, incomingSide = false)
         } else {
             // Each pixel belongs to exactly one of the two effects, so a transition costs the
@@ -781,10 +779,10 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         val scaler = blit
         val trailsPass = trailsProgram
         val trailed = trails || e.trails
-        if (e.halfRes && !e.feedback && !trailed && pass != null && scaler != null) {
+        val scale = scaleOf(e)?.value ?: if (e.halfRes) 0.5f else 1f
+        if ((e.halfRes || scale < 1f) && !e.feedback && !trailed && pass != null && scaler != null) {
             // Into the lower-left corner of the scratch buffer, then scaled up by the blit:
-            // a quarter of the pixels, or fewer for a Journey world on a slow box.
-            val scale = if (e.world) worldScale else 0.5f
+            // a quarter of the pixels, or whatever this box can draw in time.
             val w = (surfaceWidth * scale).roundToInt().coerceAtLeast(1)
             val h = (surfaceHeight * w / surfaceWidth.toFloat()).roundToInt().coerceAtLeast(1)
             // An iris depends only on where a pixel is, not on the buffer's size, so the small
@@ -804,7 +802,8 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
             drawWith(prog, e, passWipe, incomingSide, 1f, prevTex = 0, srcTex = 0)
             depthOut = false
             blitScale = w / surfaceWidth.toFloat()
-            val glow = makeGlow(e, incomingSide, pass.tex)
+            // An effect that is only small because the box is slow looks as it does whole: no glow.
+            val glow = if (e.halfRes) makeGlow(e, incomingSide, pass.tex) else 0
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
             GLES20.glViewport(0, 0, surfaceWidth, surfaceHeight)
             drawWith(scaler, e, wipe, incomingSide, fade, prevTex = glow, srcTex = pass.tex)
@@ -835,10 +834,9 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
             drawWith(prog, e, -1f, false, 1f, prevTex = slot.prev.tex, srcTex = 0)
         } else {
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, pass.fbo)
-            // A half-resolution effect still draws small (lower-left corner); the trails pass
-            // scales it up as it lays it over the last frame.
-            if (e.halfRes) {
-                val scale = if (e.world) worldScale else 0.5f
+            // One drawn small still is (lower-left corner); the trails pass scales it up as it
+            // lays it over the last frame.
+            if (scale < 1f) {
                 val w = (surfaceWidth * scale).roundToInt().coerceAtLeast(1)
                 val h = (surfaceHeight * w / surfaceWidth.toFloat()).roundToInt().coerceAtLeast(1)
                 GLES20.glViewport(0, 0, w, h)
@@ -1563,46 +1561,9 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         )
     }
 
-    /**
-     * Lowers a Journey world's resolution while frames run slow (under [SCALE_DOWN_FPS] over
-     * two seconds) and raises it again after [SCALE_UP_AFTER_SEC] at full rate, so each box
-     * runs the worlds as sharp as it can hold 60 fps. A step up that drops the rate straight
-     * away is taken back and not tried again for [SCALE_CEILING_SEC].
-     */
-    private fun adaptWorldScale(dt: Float) {
-        scaleFrames++
-        scaleSeconds += dt
-        sinceScaleUp += dt
-        if (scaleSeconds < 2f) return
-        val fps = scaleFrames / scaleSeconds
-        scaleFrames = 0
-        scaleSeconds = 0f
-        when {
-            fps < SCALE_DOWN_FPS && worldScale > MIN_WORLD_SCALE -> {
-                if (sinceScaleUp < 4f) {
-                    // The last step up cost the frame rate: take it back and stay below it
-                    // for a while rather than trying it again every few seconds.
-                    worldScale = (worldScale - SCALE_UP_STEP).coerceAtLeast(MIN_WORLD_SCALE)
-                    scaleCeiling = worldScale
-                    scaleCeilingUntil = clock + SCALE_CEILING_SEC
-                } else {
-                    worldScale = (worldScale - SCALE_DOWN_STEP).coerceAtLeast(MIN_WORLD_SCALE)
-                }
-                scaleSteadySeconds = 0f
-                DebugLog.d("DemoRenderer", "${current.name} %.1f fps: world scale -> %.2f".format(fps, worldScale))
-            }
-            fps >= SCALE_UP_FPS -> {
-                scaleSteadySeconds += 2f
-                val ceiling = if (clock < scaleCeilingUntil) scaleCeiling else 0.5f
-                if (scaleSteadySeconds >= SCALE_UP_AFTER_SEC && worldScale < ceiling) {
-                    worldScale = (worldScale + SCALE_UP_STEP).coerceAtMost(ceiling)
-                    scaleSteadySeconds = 0f
-                    sinceScaleUp = 0f
-                }
-            }
-            else -> scaleSteadySeconds = 0f
-        }
-    }
+    /** What keeps [e] fast enough by drawing it smaller, or null when it is always drawn whole. */
+    private fun scaleOf(e: DemoEffect): AdaptiveScale? =
+        if (e.world) worldScale else effectScales.getOrPut(e) { AdaptiveScale.forEffect(e) }
 
     /**
      * The Journey's flight path over one wrap (6π of z), as a 256x1 texture the worlds read
@@ -1782,8 +1743,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
             val fps = fpsFrames * 1e9f / elapsed
             val extra = when {
                 current == DemoEffect.MANDELBROT -> " (skip $skipCount, |λ| %.1f)".format(zoomTarget.lambdaMag)
-                current.world -> " (scale %.2f)".format(worldScale)
-                else -> ""
+                else -> scaleOf(current)?.let { " (scale %.2f)".format(it.value) } ?: ""
             }
             DebugLog.d("DemoRenderer", "${current.name} %.1f fps, %d kicks$extra".format(fps, kicksLogged))
             kicksLogged = 0
@@ -1927,15 +1887,6 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         /** Journey worlds travel 3π of z per unit of uPhase (see JOURNEY_BODY). */
         val GATE_UNITS_PER_PHASE = (3.0 * Math.PI).toFloat()
         const val PATH_SIZE = 256
-        const val MIN_WORLD_SCALE = 0.27f
-        /** Below this over two seconds the worlds draw smaller: 60 fps is the aim, not "fast enough". */
-        const val SCALE_DOWN_FPS = 56f
-        const val SCALE_UP_FPS = 58.5f
-        const val SCALE_UP_AFTER_SEC = 12f
-        const val SCALE_DOWN_STEP = 0.06f
-        const val SCALE_UP_STEP = 0.03f
-        /** How long a failed step up stays off limits. */
-        const val SCALE_CEILING_SEC = 300.0
         const val ATTACK_RATE = 30f
         const val RELEASE_RATE = 11f
         const val KICK_DECAY = 6f

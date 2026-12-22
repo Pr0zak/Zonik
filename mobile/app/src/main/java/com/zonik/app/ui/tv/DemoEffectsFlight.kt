@@ -195,6 +195,16 @@ vec3 shade(vec2 p) {
     float r = length(p);
     float a = fastAtan2(p.y, p.x) / (2.0 * PI) + 0.5;
     vec3 col = colorAt(0.66) * 0.02;
+#if VARIANT == 1
+    // The tube itself: soft bands of rainbow winding inward, each ring lit by its own band of the
+    // spectrum and rushing out with the speed.
+    float deep = 0.35 / (r + 0.12);
+    float ringN = deep * 4.0 + uPhase * 4.0;
+    float ringL = band(mod(floor(ringN), 8.0) * 6.0 + 3.0);
+    float ringS = smoothstep(0.5, 0.25, abs(fract(ringN) - 0.5));
+    vec3 wall = 0.5 + 0.5 * cos(2.0 * PI * (a * 2.0 + deep * 0.5 + uPhase * 0.5 + vec3(0.0, 0.33, 0.67)));
+    col += wall * smoothstep(0.03, 0.5, r) * (0.1 + 0.12 * uLow + ringS * (0.06 + 0.4 * ringL));
+#endif
     for (int l = 0; l < 2; l++) {
 #if VARIANT == 1
         float n = l == 0 ? 200.0 : 320.0;
@@ -230,8 +240,8 @@ internal const val OCEAN_BODY = """
 vec3 sky(float y) {
 #if VARIANT == 1
     // Moonlight: a deep blue night, the cover's colour only a hint at the horizon.
-    vec3 top = vec3(0.01, 0.015, 0.04);
-    vec3 low = mix(vec3(0.08, 0.12, 0.25), colorAt(0.05), 0.2);
+    vec3 top = mix(vec3(0.015, 0.03, 0.09), colorAt(0.66) * 0.1, 0.4);
+    vec3 low = mix(vec3(0.12, 0.2, 0.42), colorAt(0.05) * 0.6, 0.4) * (1.0 + 0.4 * uLow);
 #else
     vec3 top = colorAt(0.66) * 0.18;
     vec3 low = mix(colorAt(0.05), vec3(1.0, 0.55, 0.3), 0.4);
@@ -247,7 +257,15 @@ vec3 shade(vec2 p) {
         col = sky(p.y - hz);
         float sd = length(p - sun);
 #if VARIANT == 1
-        col += vec3(0.95, 0.95, 1.0) * (1.0 - smoothstep(0.045, 0.05, sd)) + vec3(0.6, 0.7, 1.0) * exp(-sd * 8.0) * (0.15 + 0.3 * uBeat);
+        // The moon with its seas, and rings of light round it that open on the kick.
+        float seas = 0.82 + 0.18 * sin((p.x - sun.x) * 38.0 + 1.0) * sin((p.y - sun.y) * 31.0);
+        col += vec3(0.95, 0.95, 1.0) * seas * (1.0 - smoothstep(0.108, 0.113, sd));
+        col += mix(vec3(0.6, 0.7, 1.0), colorAt(0.3), 0.3) * exp(-max(sd - 0.11, 0.0) * 5.0) * (0.25 + 0.35 * uBeat);
+        col += colorAt(0.3) * exp(-abs(sd - 0.2 - 0.5 * (1.0 - uKick)) * 30.0) * uKick * 0.3;
+        // Long clouds crossing, their edges silver.
+        float cl = 0.5 + 0.3 * sin(p.x * 2.1 + p.y * 9.0 + uTime * PI * 2.0) + 0.2 * sin(p.x * 4.7 - p.y * 17.0 - uTime * PI * 2.0);
+        float bank = smoothstep(0.55, 0.85, cl) * smoothstep(0.0, 0.15, p.y - hz);
+        col = mix(col, mix(vec3(0.16, 0.2, 0.34), colorAt(0.05) * 0.3, 0.3) + vec3(0.4, 0.45, 0.6) * exp(-sd * 3.0), bank * 0.6);
 #else
         col += vivid(uC1) * (exp(-sd * 40.0) * 1.5 + exp(-sd * 5.0) * (0.25 + 0.4 * uBeat));
 #endif
@@ -270,7 +288,10 @@ vec3 shade(vec2 p) {
         col *= 0.5 + 0.5 * exp(-d * 0.05);
         float glint = exp(-abs(p.x - sun.x + g.x * 0.6) * (3.0 + d * 0.3)) * exp(-abs(g.y) * 2.0);
 #if VARIANT == 1
-        col += vec3(0.8, 0.85, 1.0) * pow(max(g.y * 4.0 + 0.6, 0.0), 3.0) * glint * 0.5;
+        col += vec3(0.8, 0.85, 1.0) * pow(max(g.y * 4.0 + 0.6, 0.0), 3.0) * glint * 0.8;
+        // Glowing plankton on the wave tops, each stretch of sea with its band of the spectrum.
+        float pl = band(4.0 + floor(clamp(d * 5.0, 0.0, 40.0)));
+        col += colorAt(0.4 + d * 0.05) * smoothstep(0.02, 0.16, g.y) * (0.08 + 0.7 * pl) * exp(-d * 0.12);
 #else
         col += vivid(uC1) * pow(max(g.y * 4.0 + 0.6, 0.0), 3.0) * glint * 0.6;
 #endif

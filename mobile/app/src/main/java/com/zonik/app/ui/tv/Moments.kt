@@ -71,7 +71,7 @@ class Moments(seed: Int = 61) {
     fun update(
         dt: Float, beats: BeatClock?, nowMs: Long, low: Float, kick: Float, world: Boolean,
         mode: Int, rate: Int, glimpses: Boolean, busy: Boolean, length: Int = 1,
-        noFlash: Boolean = false,
+        noFlash: Boolean = false, avoid: Set<Int> = emptySet(),
     ) {
         lengthScale = when (length) { 0 -> 0.5f; 2 -> 2f; else -> 1f }
         clock += dt
@@ -102,7 +102,7 @@ class Moments(seed: Int = 61) {
         // The one under way.
         if (kind != NONE) {
             t += dt
-            if (mode == 0 || (busy && kind in WORLD_ONLY) || (!world && kind in WORLD_ONLY)) t = maxOf(t, len - release)
+            if (mode == 0 || kind in avoid || (busy && kind in WORLD_ONLY) || (!world && kind in WORLD_ONLY)) t = maxOf(t, len - release)
             env = envelope()
             if (t >= len) {
                 if (kind in STRIKING) sinceStriking = 0f
@@ -117,7 +117,7 @@ class Moments(seed: Int = 61) {
         if (mode == 0) return
         val scale = when (rate) { 0 -> 2f; 2 -> 0.5f; else -> 1f }
         val canStrike = mode >= 2 && sinceStriking > 12f * scale
-        fun ok(k: Int) = (world || k !in WORLD_ONLY) && (glimpses || (k != GLIMPSE && k != GHOST)) && !(busy && k in WORLD_ONLY) && !(noFlash && k in FLASHING)
+        fun ok(k: Int) = (world || k !in WORLD_ONLY) && (glimpses || (k != GLIMPSE && k != GHOST)) && !(busy && k in WORLD_ONLY) && !(noFlash && k in FLASHING) && k !in avoid
 
         // Music first: a drop, a breakdown or a run of kicks.
         if (sinceEnd > 1.5f) {
@@ -309,6 +309,18 @@ class Moments(seed: Int = 61) {
         val FLASHING = setOf(BLUEPRINT, THERMAL, XRAY, GHOST, STUTTER, GLITCH, CRUNCH, COMIC, HALFTONE, HYPER)
         /** Timed to a hit: their length never stretches. */
         private val TIMED = setOf(STUTTER, HYPER, GHOST, GLITCH, SLOWMO)
+        /**
+         * The looks that make an effect unreadable, left out while it shows: big pixels lose
+         * scenes made of thin bars and small lights, and few colours turns the galaxy's soft
+         * glow into blotches.
+         */
+        fun spoiling(e: DemoEffect): Set<Int> = when (e) {
+            DemoEffect.STATION, DemoEffect.CYBER, DemoEffect.PINBALL -> BLOCKY
+            DemoEffect.GALAXYORBIT -> FEW_COLOURS
+            else -> emptySet()
+        }
+        private val BLOCKY = setOf(CRUNCH)
+        private val FEW_COLOURS = setOf(COMIC)
         val LENGTH_LABELS = listOf("Short", "Normal", "Long")
         private val SNAP = setOf(BLUEPRINT, THERMAL, XRAY, CRUNCH, KALEIDO, STUTTER, GLITCH, SPLIT4, COMIC, HALFTONE, DOUBLE)
 
