@@ -24,8 +24,8 @@ DEFAULT_TASKS = [
     {"task_name": "playlist_weekly_discover", "interval_hours": 168, "run_at": "06:30", "day_of_week": 0, "count": 30},
     {"task_name": "playlist_favorites", "interval_hours": 24, "run_at": "01:00"},
     {"task_name": "playlist_unfavorites", "interval_hours": 24, "run_at": "01:30"},
-    {"task_name": "audio_analysis", "interval_hours": 24, "run_at": "02:30"},
-    {"task_name": "vibe_embeddings", "interval_hours": 24, "run_at": "02:45", "count": 300},
+    {"task_name": "audio_analysis", "interval_hours": 12, "run_at": "02:30", "count": 450},
+    {"task_name": "vibe_embeddings", "interval_hours": 24, "run_at": "02:45", "count": 1000},
 
     {"task_name": "recommendation_refresh", "interval_hours": 24, "run_at": "05:30"},
     {"task_name": "upgrade_scan", "interval_hours": 168, "run_at": "06:00", "day_of_week": 0, "count": 50},
@@ -106,7 +106,7 @@ TASK_DESCRIPTIONS = {
     "playlist_favorites": "Rebuild the Favorites playlist from all currently starred tracks.",
     "playlist_unfavorites": "Rebuild the Non-Favorites playlist from all tracks that are not starred.",
     "audio_analysis": "Analyzes tracks not yet analyzed with Essentia: BPM, key, energy, danceability.",
-    "vibe_embeddings": "Generates CLAP vibe embeddings for tracks without one, most recently played first. Used by vibe search and the Sound Atlas.",
+    "vibe_embeddings": "Generates CLAP vibe embeddings for tracks without one, most recently played first. Used by vibe search and the sound atlas, which is laid out again after each run.",
 
     "recommendation_refresh": "Builds a taste profile from the library (genres, artists, audio features, play history), then finds and scores new tracks from ListenBrainz similar tracks and genre picks, Deezer and ListenBrainz similar artists, and the Deezer and Apple Music charts. Re-ranks with Claude AI when enabled.",
     "upgrade_scan": "Finds low-bitrate and lossy tracks and searches Soulseek for better copies.",

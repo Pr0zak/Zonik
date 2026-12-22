@@ -179,6 +179,7 @@ export const api = {
 	// Music Map
 	getMapGraph: (params = {}) => request(buildUrl('/map/graph', params)),
 	getSoundscape: () => request('/map/soundscape'),
+	getMapRegions: () => request('/map/regions'),
 	recomputeSoundscape: () => request('/map/soundscape/recompute', { method: 'POST' }),
 	locateSoundscape: (query, k = 12) => request('/map/soundscape/locate', { method: 'POST', body: JSON.stringify({ query, k }) }),
 	getListeningClock: () => request('/map/listening-clock'),

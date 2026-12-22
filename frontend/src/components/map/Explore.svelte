@@ -3,7 +3,7 @@
 	// loudness, sound atlas). Filters, colouring and the current selection are
 	// shared, so a selection made on one layout can be checked on another before
 	// it's saved as a playlist.
-	import { onMount, onDestroy } from 'svelte';
+	import { onMount, onDestroy, untrack } from 'svelte';
 	import { api } from '$lib/api.js';
 	import { addToast } from '$lib/stores.js';
 	import Button from '../ui/Button.svelte';
@@ -13,12 +13,13 @@
 	import ExploreTempo from './ExploreTempo.svelte';
 	import ExploreAtlas from './ExploreAtlas.svelte';
 	import TrackCard from './TrackCard.svelte';
+	import { findOnMap, pickAlong, pickAround } from './mapPick.js';
 	import { camelot, familyColor, FAMILY_COLORS } from './explore.js';
-	import { Search, X, RefreshCw, TriangleAlert, Loader2, Route, Grid3x3 } from 'lucide-svelte';
+	import { Search, X, RefreshCw, TriangleAlert, Loader2, Route, Grid3x3, User, Music, AudioLines } from 'lucide-svelte';
 
-	const LAYOUTS = [['wheel', 'Key wheel'], ['tempo', 'Tempo × loudness'], ['atlas', 'Sound atlas']];
+	const LAYOUTS = [['atlas', 'Sound atlas'], ['wheel', 'Key wheel'], ['tempo', 'Tempo × loudness']];
 
-	let layout = $state(load('zonik.map.layout', 'wheel'));
+	let layout = $state(load('zonik.map.view', 'atlas'));
 	let colorMode = $state(load('zonik.map.color', 'family')); // family | plays
 	let unplayedOnly = $state(false);
 	let weight = $state(load('zonik.map.weight', 'tracks')); // wheel shading: tracks | plays
@@ -43,9 +44,20 @@
 	let vibeBusy = $state(false);
 	let pin = $state(null);
 
+	let regions = $state([]);
+	let fly = $state(null);
+	let foundName = $state(''); // the artist or song the current selection came from
+
+	// A playlist from a place or a drawn line: kept so the length and taste can still change.
+	let spot = $state(null); // { x, y, name }
+	let route = $state([]);
+	let picking = $state(''); // '' | 'spot' | 'route'
+	let pickSize = $state(Number(load('zonik.map.size', '50')) || 50);
+	let taste = $state(0); // -1 familiar … 1 never played
+
 	function load(k, d) { try { return localStorage.getItem(k) || d; } catch { return d; } }
 	function save(k, v) { try { localStorage.setItem(k, v); } catch {} }
-	$effect(() => save('zonik.map.layout', layout));
+	$effect(() => save('zonik.map.view', layout));
 	$effect(() => save('zonik.map.color', colorMode));
 	$effect(() => save('zonik.map.weight', weight));
 	$effect(() => save('zonik.map.trail', trailRange));
@@ -59,6 +71,7 @@
 			api.getMapHealth().catch(() => null),
 		]);
 		health = h;
+		api.getMapRegions().then((r) => (regions = r?.levels || [])).catch(() => {});
 		if (atlas?.computing) { rebuilding = true; poll(); }
 		const byId = new Map();
 		const get = (id) => {
@@ -155,6 +168,7 @@
 
 	// --- selection ---
 	function onselect(idxs, name, { add = false, toggle = false } = {}) {
+		endPick();
 		if (toggle && idxs.length === 1) {
 			const i = idxs[0];
 			sel = selected.has(i)
@@ -169,11 +183,70 @@
 			sel = { idxs, name };
 		}
 	}
+	function clearSelection() { endPick(); sel = { idxs: [], name: '' }; }
+
+	// --- playlists from a place or a line ---
+	function endPick() { picking = ''; spot = null; route = []; foundName = ''; if (!vibeBusy) pin = null; }
+	function repick() {
+		if (picking === 'spot' && spot) {
+			sel = { idxs: pickAround(points, visible, spot, pickSize, taste), name: spot.name ? `Around ${spot.name}` : 'Around here' };
+		} else if (picking === 'route' && route.length > 1) {
+			sel = { idxs: pickAlong(points, visible, route, pickSize), name: 'Route across the map' };
+		}
+	}
+	function onspot(s) { endPick(); picking = 'spot'; spot = s; pin = { x: s.x, y: s.y, still: true }; repick(); }
+	function onroute(line, done) {
+		if (picking !== 'route') { endPick(); picking = 'route'; sel = { idxs: [], name: '' }; }
+		route = line;
+		if (done) { if (line.length > 1) repick(); else endPick(); }
+	}
+	function around(id) {
+		const p = points[indexById.get(id)];
+		if (p?.x == null) { addToast('This song isn’t on the sound atlas yet', 'info'); return; }
+		layout = 'atlas'; focus = null;
+		onspot({ x: p.x, y: p.y, name: p.title });
+		fly = { xs: sel.idxs.map((i) => points[i].x), ys: sel.idxs.map((i) => points[i].y) };
+	}
+	$effect(() => save('zonik.map.size', String(pickSize)));
+	// A genre filter changed while picking: choose again from what still shows.
+	$effect(() => { visible; untrack(repick); });
+
+	// --- find a song or artist ---
+	let findOpen = $state(false);
+	const found = $derived(findOpen ? findOnMap(points, vibe) : { artists: [], songs: [] });
+	const options = $derived(vibe.trim().length < 2 ? [] : [
+		...found.artists.map((a) => ({ kind: 'artist', label: a.name, note: `${a.idxs.length} ${a.idxs.length === 1 ? 'song' : 'songs'}`, idxs: a.idxs })),
+		...found.songs.map((p) => ({ kind: 'song', label: p.title, note: p.artist || '', idxs: [p.i] })),
+		{ kind: 'sound', label: `Sounds like “${vibe.trim()}”`, note: '' },
+	]);
+	let active = $state(0);
+	$effect(() => { vibe; active = 0; });
+
+	function choose(o) {
+		if (!o) return;
+		findOpen = false;
+		if (o.kind === 'sound') { findVibe(); return; }
+		endPick();
+		sel = { idxs: o.idxs, name: o.label };
+		foundName = o.label;
+		const placed = o.idxs.map((i) => points[i]).filter((p) => p.x != null);
+		if (o.kind === 'song') focus = points[o.idxs[0]].id;
+		if (placed.length) fly = { xs: placed.map((p) => p.x), ys: placed.map((p) => p.y) };
+		else if (layout === 'atlas') addToast(`${o.label} isn’t on the sound atlas yet`, 'info');
+	}
+	function findKey(ev) {
+		if (ev.key === 'Escape') { findOpen = false; return; }
+		if (!options.length || !['ArrowDown', 'ArrowUp'].includes(ev.key)) return;
+		ev.preventDefault(); findOpen = true;
+		active = (active + (ev.key === 'ArrowDown' ? 1 : options.length - 1)) % options.length;
+	}
+
 	const selTracks = $derived(sel.idxs.map((i) => points[i]).filter(Boolean));
 
 	async function findVibe() {
 		const q = vibe.trim();
 		if (!q) return;
+		endPick();
 		vibeBusy = true;
 		try {
 			const r = await api.locateSoundscape(q, 40);
@@ -285,12 +358,28 @@
 				class="px-2.5 py-1 rounded-md whitespace-nowrap transition-colors {layout === v ? 'bg-[#22d3ee] text-black font-semibold' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}">{label}</button>
 		{/each}
 	</div>
-	<form class="relative flex-1 min-w-[180px] max-w-xs" onsubmit={(e) => { e.preventDefault(); findVibe(); }}>
+	<form class="relative flex-1 min-w-[180px] max-w-xs" onsubmit={(e) => { e.preventDefault(); findOpen ? choose(options[active]) : findVibe(); }}>
 		<Search class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
-		<input type="text" bind:value={vibe} placeholder="Select by sound… e.g. “rainy lo-fi jazz”" aria-label="Select tracks by describing their sound"
+		<input type="text" bind:value={vibe} placeholder="Find an artist, a song or a sound" aria-label="Find an artist or song, or describe a sound"
+			role="combobox" aria-expanded={findOpen && options.length > 0} aria-controls="map-find" aria-activedescendant={findOpen && options.length ? `map-find-${active}` : undefined} autocomplete="off"
+			oninput={() => (findOpen = true)} onfocus={() => (findOpen = true)} onblur={() => (findOpen = false)} onkeydown={findKey}
 			class="pl-8 pr-7 py-1 text-xs rounded-lg bg-[var(--surface-lowest)] ghost-border text-[var(--text-primary)] placeholder:text-[var(--text-disabled)] w-full focus:outline-none focus:ring-1 focus:ring-[#22d3ee]/40" />
 		{#if vibeBusy}<Loader2 class="w-3.5 h-3.5 absolute right-2 top-1/2 -translate-y-1/2 animate-spin text-[var(--text-muted)]" />
-		{:else if vibe}<button type="button" onclick={clearVibe} class="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)]" aria-label="Clear the description"><X class="w-3.5 h-3.5" /></button>{/if}
+		{:else if vibe}<button type="button" onclick={clearVibe} class="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)]" aria-label="Clear the search"><X class="w-3.5 h-3.5" /></button>{/if}
+		{#if findOpen && options.length}
+			<!-- mousedown, not click: the field loses focus first and would close the list -->
+			<ul id="map-find" role="listbox" class="absolute z-30 left-0 top-full mt-1 w-[min(340px,86vw)] max-h-80 overflow-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-container)] shadow-xl p-1 text-xs">
+				{#each options as o, k (o.kind + k)}
+					<li id="map-find-{k}" role="option" aria-selected={k === active}
+						onmousedown={(e) => { e.preventDefault(); choose(o); }} onmouseenter={() => (active = k)}
+						class="flex items-center gap-2 px-2 py-2 md:py-1.5 rounded cursor-pointer {k === active ? 'bg-[var(--surface-container-high)]' : ''}">
+						{#if o.kind === 'artist'}<User class="w-3.5 h-3.5 flex-shrink-0 text-[var(--text-muted)]" />{:else if o.kind === 'song'}<Music class="w-3.5 h-3.5 flex-shrink-0 text-[var(--text-muted)]" />{:else}<AudioLines class="w-3.5 h-3.5 flex-shrink-0 text-[var(--text-muted)]" />{/if}
+						<span class="truncate text-[var(--text-primary)]">{o.label}</span>
+						<span class="ml-auto truncate max-w-[45%] text-[var(--text-muted)]">{o.note}</span>
+					</li>
+				{/each}
+			</ul>
+		{/if}
 	</form>
 	{#if layout === 'wheel'}
 		<div class="flex rounded-lg overflow-hidden bg-[var(--surface-lowest)] p-0.5 text-xs items-center">
@@ -341,7 +430,23 @@
 
 <div class="mt-2">
 	{#if selTracks.length}
-		<SelectionBar tracks={selTracks} name={sel.name} onclear={() => (sel = { idxs: [], name: '' })} />
+		<SelectionBar tracks={selTracks} name={sel.name} onclear={clearSelection}>
+			{#if picking}
+				<label class="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">Songs
+					<select value={pickSize} onchange={(e) => { pickSize = Number(e.currentTarget.value); repick(); }}
+						class="min-h-[36px] md:min-h-[28px] rounded-md bg-[var(--surface-lowest)] border border-[var(--control-edge)] px-1.5 text-base md:text-xs text-[var(--text-primary)]">
+						{#each [15, 25, 50, 100] as n}<option value={n}>{n}</option>{/each}
+					</select>
+				</label>
+				{#if picking === 'spot'}
+					<label class="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">Familiar
+						<input type="range" min="-1" max="1" step="0.25" value={taste} aria-label="Familiar to never played"
+							oninput={(e) => { taste = Number(e.currentTarget.value); repick(); }} class="w-24 accent-[#22d3ee]" />
+						Never played
+					</label>
+				{/if}
+			{/if}
+		</SelectionBar>
 	{:else}
 		<div class="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)] py-1 px-1">
 			<span><strong class="text-[var(--text-secondary)] font-mono">{visibleCount.toLocaleString()}</strong> of {points.length.toLocaleString()} tracks shown. Select or drag on the map to build a playlist.</span>
@@ -360,10 +465,10 @@
 	{:else if layout === 'tempo'}
 		<ExploreTempo {points} {visible} {selected} {colorOf} {onselect} {onfocus} {heat} />
 	{:else}
-		<ExploreAtlas {points} {visible} {selected} {colorOf} {onselect} {onfocus} {heat} {pin} {trail} {territory} />
+		<ExploreAtlas {points} {visible} {selected} {colorOf} {onselect} {onfocus} {heat} {pin} {trail} {territory} {regions} {fly} {route} soft={!!foundName} {onspot} {onroute} />
 	{/if}
 	{#if focus}
-		<TrackCard id={focus} onclose={() => (focus = null)} onpick={(id) => (focus = id)}
+		<TrackCard id={focus} onclose={() => (focus = null)} onpick={(id) => (focus = id)} onaround={around}
 			onselect={(ids, name) => { const idxs = ids.map((id) => indexById.get(id)).filter((i) => i != null); if (idxs.length) sel = { idxs, name }; }} />
 	{/if}
 </div>

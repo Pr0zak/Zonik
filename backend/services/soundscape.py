@@ -41,10 +41,43 @@ async def _ensure_table(db: AsyncSession) -> None:
     ))
 
 
-def _project_sync(mat: np.ndarray) -> np.ndarray:
-    """PCA→t-SNE to 2D, normalized to [0,1] per axis. Runs in a worker thread."""
+def _start_from(mat: np.ndarray, prev: np.ndarray) -> np.ndarray | None:
+    """Starting positions for t-SNE from the last layout, so a rebuild with a few hundred
+    new tracks leaves every area where it was. A new track starts among the three known
+    tracks it sounds most like. None when too little of the library has a position."""
+    known = ~np.isnan(prev[:, 0])
+    if known.sum() < max(10, 0.2 * len(prev)):
+        return None
+    start = prev.astype(np.float64).copy()
+    new = np.flatnonzero(~known)
+    base, base_xy = mat[known], start[known]
+    k = min(3, len(base))
+    for i in range(0, len(new), 1000):
+        part = new[i:i + 1000]
+        # Squared distances without the per-row constant: only the order matters.
+        d = (base ** 2).sum(axis=1)[None, :] - 2 * mat[part] @ base.T
+        start[part] = base_xy[np.argpartition(d, k - 1, axis=1)[:, :k]].mean(axis=1)
+    start -= start.mean(axis=0)
+    return (start / (start[:, 0].std() or 1.0) * 1e-4).astype(np.float32)
+
+
+def _turn_to_match(xy: np.ndarray, prev: np.ndarray) -> np.ndarray:
+    """Rotate or mirror a layout onto the last one (t-SNE may turn it as a whole)."""
+    known = ~np.isnan(prev[:, 0])
+    a, b = xy[known], prev[known]
+    u, _, vt = np.linalg.svd((a - a.mean(axis=0)).T @ (b - b.mean(axis=0)))
+    return (xy - a.mean(axis=0)) @ (u @ vt)
+
+
+def _project_sync(mat: np.ndarray, prev: np.ndarray | None = None) -> np.ndarray:
+    """PCA→t-SNE to 2D, normalized to [0,1] per axis. Runs in a worker thread.
+    ``prev`` holds each track's last position (NaN for a new one)."""
     from sklearn.manifold import TSNE
     n = mat.shape[0]
+    # scikit-learn's t-SNE crashes the whole process on data with no spread or with NaN in it.
+    mat = np.nan_to_num(mat)
+    if not np.ptp(mat, axis=0).any():
+        return np.full((n, 2), 0.5)
     # L2-normalize rows (CLAP lives in cosine space), then PCA-reduce to denoise + speed up.
     norms = np.linalg.norm(mat, axis=1, keepdims=True)
     mat = mat / np.where(norms == 0, 1.0, norms)
@@ -52,13 +85,17 @@ def _project_sync(mat: np.ndarray) -> np.ndarray:
         from sklearn.decomposition import PCA
         mat = PCA(n_components=50, random_state=42).fit_transform(mat)
     perplexity = float(min(40, max(5, n // 100)))
+    start = _start_from(mat, prev) if prev is not None else None
     try:
-        xy = TSNE(n_components=2, perplexity=perplexity, init="pca", random_state=42).fit_transform(mat)
+        xy = TSNE(n_components=2, perplexity=perplexity, init="pca" if start is None else start,
+                  random_state=42).fit_transform(mat)
     except Exception as e:
         log.warning("[soundscape] t-SNE failed (%s) — falling back to PCA", e)
         from sklearn.decomposition import PCA
         xy = PCA(n_components=2, random_state=42).fit_transform(mat)
     xy = np.asarray(xy, dtype=np.float64)
+    if start is not None:
+        xy = _turn_to_match(xy, prev)
     # Scale to the 0.5–99.5th percentile, not the extremes: a handful of stray
     # points otherwise shrink everything else into a clump in the middle.
     mn, mx = np.percentile(xy, 0.5, axis=0), np.percentile(xy, 99.5, axis=0)
@@ -74,14 +111,19 @@ async def compute_soundscape(db: AsyncSession) -> dict:
     _computing = True
     try:
         rows = (await db.execute(select(TrackEmbedding.track_id, TrackEmbedding.embedding))).all()
+        await _ensure_table(db)
+        last = {r[0]: (r[1], r[2]) for r in
+                (await db.execute(text("SELECT track_id, x, y FROM track_projection"))).all()}
+        await db.commit()  # no transaction stays open while the layout is worked out
         if len(rows) < 10:
             return {"points": 0, "error": "Not enough embedded tracks to map"}
         ids = [r[0] for r in rows]
         mat = np.stack([np.frombuffer(r[1], dtype=np.float32).astype(np.float32) for r in rows])
         log.info("[soundscape] projecting %d embeddings…", len(ids))
-        xy = await asyncio.to_thread(_project_sync, mat)
+        nan = (np.nan, np.nan)
+        prev = np.array([last.get(tid, nan) for tid in ids], dtype=np.float64)
+        xy = await asyncio.to_thread(_project_sync, mat, prev)
 
-        await _ensure_table(db)
         await db.execute(text("DELETE FROM track_projection"))
         now = datetime.now(timezone.utc).isoformat()
         params = [

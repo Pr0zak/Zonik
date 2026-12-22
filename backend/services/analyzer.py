@@ -95,6 +95,24 @@ def shutdown_analysis_pool():
         log.info("Analysis pool shut down")
 
 
+# A file is held in memory whole while it's analysed. An 80-minute podcast took more than the
+# container has, so a long file is judged by its middle 15 minutes.
+LONG_FILE_SECONDS = 20 * 60
+LONG_FILE_SAMPLE_SECONDS = 15 * 60
+
+
+def _excerpt_args(abs_path: Path) -> list[str]:
+    """ffmpeg input options that pick the middle of a long file; empty for any other."""
+    try:
+        import mutagen
+        length = float(mutagen.File(str(abs_path)).info.length)
+    except Exception:
+        return []
+    if length <= LONG_FILE_SECONDS:
+        return []
+    return ["-ss", str(int((length - LONG_FILE_SAMPLE_SECONDS) / 2)), "-t", str(LONG_FILE_SAMPLE_SECONDS)]
+
+
 def _pre_validate(abs_path: Path) -> str | None:
     """Quick validation before sending to Essentia. Returns error string or None."""
     try:
@@ -137,7 +155,8 @@ def analyze_track(file_path: str) -> dict | None:
     # Convert opus (and other unsupported codecs) to temp wav via ffmpeg
     tmp_wav = None
     analysis_path = abs_path
-    if ext in _NEEDS_CONVERSION:
+    excerpt = _excerpt_args(abs_path)
+    if ext in _NEEDS_CONVERSION or excerpt:
         import subprocess
         import tempfile
         try:
@@ -145,7 +164,7 @@ def analyze_track(file_path: str) -> dict | None:
             os.close(tmp_fd)
             tmp_wav = Path(tmp_path)
             result = subprocess.run(
-                ["ffmpeg", "-y", "-i", str(abs_path), "-ar", "44100", "-ac", "1", str(tmp_wav)],
+                ["ffmpeg", "-y", *excerpt, "-i", str(abs_path), "-ar", "44100", "-ac", "1", str(tmp_wav)],
                 capture_output=True, timeout=30,
             )
             if result.returncode != 0 or not tmp_wav.exists() or tmp_wav.stat().st_size == 0:

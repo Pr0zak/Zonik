@@ -110,7 +110,7 @@ async def run_task(task_name: str, db: AsyncSession, job_id: str | None = None):
         elif task_name == "vibe_embeddings":
             from backend.services.embeddings import generate_embedding_async
             from backend.models.embedding import TrackEmbedding
-            batch_limit = count or 200
+            batch_limit = count or 1000
             embedded_ids = select(TrackEmbedding.track_id)
             # Recently-played first. Coverage stalled at roughly half the library, and the
             # missing half skews towards what is actually being listened to — so filling the
@@ -130,6 +130,8 @@ async def run_task(task_name: str, db: AsyncSession, job_id: str | None = None):
             await db.commit()
             pending: list = []
             for i, (track_id, file_path) in enumerate(tracks):
+                if _tick_is_over():
+                    break
                 try:
                     emb_bytes = await generate_embedding_async(file_path)
                     if emb_bytes:
@@ -162,21 +164,26 @@ async def run_task(task_name: str, db: AsyncSession, job_id: str | None = None):
             remaining = (await db.execute(
                 select(func.count(Track.id)).where(Track.id.notin_(select(TrackEmbedding.track_id)))
             )).scalar() or 0
+            await db.commit()
+            atlas = await _rebuild_atlas()
             job.result = json.dumps({
                 "embedded": embedded_count,
                 "failed": failed_count,
                 "batch": len(tracks),
                 "remaining": remaining,
+                "atlas": atlas,
                 "errors": failed_files[:5],
             })
 
         elif task_name == "audio_analysis":
             from backend.services.analyzer import analyze_track_async
             from backend.models.analysis import TrackAnalysis
-            batch_limit = count or 200
-            analyzed_ids = (await db.execute(select(TrackAnalysis.track_id))).scalars().all()
+            batch_limit = count or 450
             tracks = (await db.execute(
-                select(Track.id, Track.file_path).where(Track.id.notin_(analyzed_ids)).limit(batch_limit)
+                select(Track.id, Track.file_path)
+                .where(Track.id.notin_(select(TrackAnalysis.track_id)))
+                .order_by(Track.last_played_at.desc().nullslast(), Track.created_at.desc())
+                .limit(batch_limit)
             )).all()
             analyzed_count = 0
             skipped_count = 0
@@ -185,6 +192,8 @@ async def run_task(task_name: str, db: AsyncSession, job_id: str | None = None):
             await db.commit()
             pending: list = []
             for i, (track_id, file_path) in enumerate(tracks):
+                if _tick_is_over():
+                    break
                 try:
                     analysis = await analyze_track_async(file_path)
                     if analysis:
@@ -568,6 +577,28 @@ def start_tick() -> None:
 
 def tick_deadline() -> float | None:
     return _tick_deadline.get()
+
+
+def _tick_is_over() -> bool:
+    """Time for a long task to save what it has: the worker stops the whole tick soon."""
+    deadline = _tick_deadline.get()
+    return deadline is not None and time.monotonic() >= deadline
+
+
+async def _rebuild_atlas() -> int | None:
+    """Lay the sound atlas out again when tracks with sound data aren't on it yet. Returns
+    how many it shows, or None when nothing was new or it failed (the task goes on)."""
+    from backend.services.map_health import map_health
+    from backend.services.soundscape import compute_soundscape
+    try:
+        async with async_session() as db:
+            if not (await map_health(db))["unprojected"]:
+                return None
+        async with async_session() as db:
+            return (await compute_soundscape(db)).get("points")
+    except Exception as e:
+        log.error(f"[scheduler] Sound atlas rebuild failed: {e}")
+        return None
 
 
 async def _auto_download_missing(missing: list[dict], source: str, batch_id: str | None = None) -> list[dict]:

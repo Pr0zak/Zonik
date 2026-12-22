@@ -82,6 +82,13 @@ async def _overlay_caller_heat(db: AsyncSession, data: dict, user_id: str | None
     data["play_count"], data["skip_count"], data["recency_days"] = plays, skips, recency
 
 
+@router.get("/regions")
+async def regions(db: AsyncSession = Depends(get_db)):
+    """Named areas of the sound atlas, from a few broad ones to many small ones."""
+    from backend.services.map_regions import get_regions
+    return await get_regions(db)
+
+
 @router.post("/soundscape/recompute")
 async def soundscape_recompute(background_tasks: BackgroundTasks):
     """Kick off a (re)projection in the background (~1-2 min). Poll GET /soundscape."""

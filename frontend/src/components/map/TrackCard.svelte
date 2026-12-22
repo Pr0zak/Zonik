@@ -4,9 +4,9 @@
 	// from the Rotation board.
 	import { api } from '$lib/api.js';
 	import { familyColor, ago, sourceLabel } from './explore.js';
-	import { X, Loader2, ListChecks } from 'lucide-svelte';
+	import { X, Loader2, ListChecks, LocateFixed } from 'lucide-svelte';
 
-	let { id, onclose, onpick = null, onselect = null, floating = true } = $props();
+	let { id, onclose, onpick = null, onselect = null, onaround = null, floating = true } = $props();
 
 	let data = $state(null);
 	let error = $state('');
@@ -52,6 +52,11 @@
 		</div>
 		<button onclick={onclose} class="p-1 -m-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)]" aria-label="Close track card"><X class="w-4 h-4" /></button>
 	</div>
+
+	{#if data && onaround}
+		<button onclick={() => onaround(data.track_id)}
+			class="mt-2 flex items-center gap-1 text-[#22d3ee] hover:underline"><LocateFixed class="w-3.5 h-3.5" /> Songs around this one</button>
+	{/if}
 
 	{#if data}
 		<div class="grid grid-cols-4 gap-2 mt-3">

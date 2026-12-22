@@ -1,14 +1,22 @@
 <script>
 	// Sound atlas: every embedded track placed so that tracks that sound alike
-	// sit close together (CLAP embeddings → t-SNE). Scroll to zoom. In Select
-	// mode dragging draws a box; in Pan mode it moves the map.
-	import { onMount, onDestroy } from 'svelte';
+	// sit close together (CLAP embeddings → t-SNE). Scroll to zoom. What a drag does
+	// depends on the mode: Select draws a box, Route draws a line, Pan moves the map.
+	// Spot picks the tracks round the place you click.
+	import { onMount, onDestroy, untrack } from 'svelte';
 	import * as d3 from 'd3';
 	import { ACCENT, flowOrder, fitCanvas, frameScheduler, pointerPos, familyColor, heatRadius, drawHeat } from './explore.js';
+	import { areaLevel, areaMembers, areaName } from './mapPick.js';
 	import HoverCard from './HoverCard.svelte';
-	import { MousePointerSquareDashed, Hand, Tag } from 'lucide-svelte';
+	import { MousePointerSquareDashed, Hand, Tag, LocateFixed, Spline } from 'lucide-svelte';
 
-	let { points, visible, selected, colorOf, onselect, onfocus = () => {}, heat = false, pin = null, trail = null, territory = false } = $props();
+	let { points, visible, selected, colorOf, onselect, onfocus = () => {}, heat = false, pin = null, trail = null, territory = false,
+		regions = [], // named areas per level, broad to small
+		fly = null, // { xs, ys }: move the view to these places
+		soft = false, // keep the unselected tracks readable round a found artist
+		route = [], // the drawn line, in map units
+		onspot = () => {}, onroute = () => {},
+	} = $props();
 
 	// Explored territory: the atlas cut into a G×G grid, each cell holding its
 	// visible tracks and how many of them have been played.
@@ -41,10 +49,10 @@
 	let scale = 1, offX = 0, offY = 0;
 	let transform = d3.zoomIdentity;
 	let zoom;
-	let mode = $state('select'); // select | pan
+	let mode = $state('select'); // select | spot | route | pan
 	let showLabels = $state(true);
 	let hover = $state({ i: -1, x: 0, y: 0 });
-	let box = null, drag = null;
+	let box = null, drag = null, drawing = null;
 
 	const onMap = (p) => p.x != null && p.y != null;
 	const bx = (x) => offX + x * scale;
@@ -52,26 +60,15 @@
 	const sx = (x) => transform.applyX(bx(x));
 	const sy = (y) => transform.applyY(by(y));
 
-	// One label per genre family, placed on the family's densest patch of the
-	// map rather than its average position (averages all land in the middle).
-	const labels = $derived.by(() => {
-		const G = 16, cells = new Map(), totals = new Map();
-		for (const p of points) {
-			if (!onMap(p) || !visible[p.i] || p.family === 'Unknown' || p.family === 'Other') continue;
-			const key = p.family + '|' + Math.min(G - 1, Math.floor(p.x * G)) + '|' + Math.min(G - 1, Math.floor(p.y * G));
-			cells.set(key, (cells.get(key) || 0) + 1);
-			totals.set(p.family, (totals.get(p.family) || 0) + 1);
-		}
-		const best = new Map();
-		for (const [key, n] of cells) {
-			const [fam, gx, gy] = key.split('|');
-			if (!best.has(fam) || best.get(fam).n < n) best.set(fam, { n, x: (+gx + 0.5) / G, y: (+gy + 0.5) / G });
-		}
-		return [...best.entries()]
-			.map(([family, b]) => ({ family, x: b.x, y: b.y, total: totals.get(family) }))
-			.filter((l) => l.total >= 15)
-			.sort((a, b) => b.total - a.total);
-	});
+	// Named areas, broad when the whole map shows and smaller as you zoom in. A filter that
+	// hides most of an area's tracks hides its name too.
+	let zoomK = $state(1);
+	const level = $derived(regions.length ? areaLevel(zoomK, regions.length) : -1);
+	const members = $derived(level < 0 ? [] : areaMembers(points, visible, regions[level]));
+	const labels = $derived(level < 0 ? [] : regions[level]
+		.map((a, k) => ({ ...a, idxs: members[k] }))
+		.filter((a) => (a.style || a.artists.length) && a.idxs.length >= Math.max(5, a.n * 0.25)));
+	let labelBoxes = []; // where the names were last drawn, for clicks
 
 	function fit() {
 		const s = Math.max(40, Math.min(width, height) - PAD * 2);
@@ -153,6 +150,7 @@
 		if (!ctx) return;
 		ctx.clearRect(0, 0, width, height);
 		if (cells) drawTerritory();
+		labelBoxes = [];
 		const dim = selected.size > 0;
 		const quiet = trail && (trail.steps.length || trail.now != null);
 		const r = Math.max(1.6, 2.1 * Math.sqrt(transform.k));
@@ -166,7 +164,7 @@
 		if (heat && !dim) for (const [p, x, y] of vis) drawHeat(ctx, p, x, y, heatRadius(p, r), colorOf(p), true);
 		for (const [p, x, y] of vis) {
 			const sel = selected.has(p.i), hov = p.i === hover.i;
-			ctx.globalAlpha = hov ? 1 : dim ? (sel ? 0.95 : 0.08) : quiet ? 0.3 : cells ? 0.55 : 0.75;
+			ctx.globalAlpha = hov ? 1 : dim ? (sel ? 0.95 : soft ? 0.3 : 0.08) : quiet ? 0.3 : cells ? 0.55 : 0.75;
 			ctx.fillStyle = hov ? '#fff' : colorOf(p);
 			const pr = heat ? heatRadius(p, r) : r;
 			ctx.beginPath(); ctx.arc(x, y, hov ? pr + 3 : sel ? pr + 0.8 : pr, 0, 6.2832); ctx.fill();
@@ -176,23 +174,33 @@
 		if (quiet) drawTrail();
 
 		if (showLabels) {
-			// Greedy placement: biggest families first, skip a label that would overlap one already drawn.
-			const placed = [];
+			// Biggest areas first; a name that would cover one already drawn is left out.
 			ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
 			for (const l of labels) {
 				const x = sx(l.x), y = sy(l.y);
-				const size = Math.min(17, 10 + Math.log2(l.total));
-				ctx.font = `700 ${size}px Inter, sans-serif`;
-				const w = ctx.measureText(l.family).width + 12, h = size + 8;
+				const title = l.style || l.artists[0];
+				const sub = (l.style ? l.artists : l.artists.slice(1)).join(', ');
+				const font = `700 ${level === 0 ? 14 : 12}px Inter, sans-serif`, small = '500 11px Inter, sans-serif';
+				ctx.font = font; let w = ctx.measureText(title).width;
+				ctx.font = small; if (sub) w = Math.max(w, ctx.measureText(sub).width);
+				w += 14; const h = sub ? 34 : 21;
 				const rect = { x0: x - w / 2, x1: x + w / 2, y0: y - h / 2, y1: y + h / 2 };
 				if (rect.x1 < 0 || rect.x0 > width || rect.y1 < 0 || rect.y0 > height) continue;
-				if (placed.some((q) => !(rect.x1 < q.x0 || rect.x0 > q.x1 || rect.y1 < q.y0 || rect.y0 > q.y1))) continue;
-				placed.push(rect);
-				ctx.fillStyle = 'rgba(8,12,20,0.72)';
-				ctx.fillRect(rect.x0, rect.y0, w, h);
-				ctx.fillStyle = familyColor(l.family);
-				ctx.fillText(l.family, x, y + 1);
+				if (labelBoxes.some((q) => !(rect.x1 + 3 < q.x0 || rect.x0 - 3 > q.x1 || rect.y1 + 3 < q.y0 || rect.y0 - 3 > q.y1))) continue;
+				labelBoxes.push({ ...rect, area: l });
+				ctx.fillStyle = 'rgba(8,12,20,0.78)';
+				ctx.beginPath(); ctx.roundRect(rect.x0, rect.y0, w, h, 5); ctx.fill();
+				ctx.font = font; ctx.fillStyle = familyColor(l.family);
+				ctx.fillText(title, x, sub ? y - 7 : y + 1);
+				if (sub) { ctx.font = small; ctx.fillStyle = 'rgba(203,213,225,0.9)'; ctx.fillText(sub, x, y + 8); }
 			}
+		}
+
+		if (route.length > 1) {
+			ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 2.5; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.globalAlpha = 0.85;
+			ctx.beginPath(); route.forEach((q, k) => (k ? ctx.lineTo(sx(q.x), sy(q.y)) : ctx.moveTo(sx(q.x), sy(q.y)))); ctx.stroke();
+			ctx.globalAlpha = 1; ctx.fillStyle = '#f59e0b';
+			ctx.beginPath(); ctx.arc(sx(route[0].x), sy(route[0].y), 5, 0, 6.2832); ctx.fill();
 		}
 
 		if (pin) {
@@ -210,14 +218,28 @@
 	}
 
 	const requestDraw = frameScheduler(draw);
-	$effect(() => { points; visible; selected; colorOf; labels; showLabels; pin; heat; trail; cells; hoverCell; requestDraw(); });
+	$effect(() => { points; visible; selected; colorOf; labels; showLabels; pin; route; soft; heat; trail; cells; hoverCell; requestDraw(); });
 
 	// Fly to a new vibe pin.
 	$effect(() => {
-		if (!pin || !zoom || !width) return;
+		if (!pin || pin.still || !zoom || !width) return;
 		const t = d3.zoomIdentity.translate(width / 2, height / 2).scale(4).translate(-bx(pin.x), -by(pin.y));
 		d3.select(canvas).transition().duration(600).call(zoom.transform, t);
 	});
+
+	// Frame the given places: a found song or artist, or an area picked by its name.
+	function frame(xs, ys) {
+		if (!zoom || !width || !xs.length) return;
+		// Leave out the far tenth at each end, so one stray song doesn't zoom the view out.
+		const span = (v) => { const s = [...v].sort((a, b) => a - b), c = s.length > 9 ? Math.floor(s.length / 10) : 0; return [s[c], s[s.length - 1 - c]]; };
+		const [x0, x1] = span(xs), [y0, y1] = span(ys);
+		const k = Math.max(1, Math.min(7, (0.7 * Math.min(width, height)) / (scale * Math.max(x1 - x0, y1 - y0, 0.02))));
+		const t = d3.zoomIdentity.translate(width / 2, height / 2).scale(k).translate(-bx((x0 + x1) / 2), -by((y0 + y1) / 2));
+		d3.select(canvas).transition().duration(600).call(zoom.transform, t);
+	}
+	$effect(() => { if (fly && width) untrack(() => frame(fly.xs, fly.ys)); });
+
+	const toMap = (x, y) => ({ x: (transform.invertX(x) - offX) / scale, y: 1 - (transform.invertY(y) - offY) / scale });
 
 	function nearest(x, y) {
 		let best = -1, bd = 144;
@@ -230,13 +252,19 @@
 	}
 
 	function onDown(ev) {
-		if (mode !== 'select' || ev.button !== 0) return;
+		if (mode === 'pan' || ev.button !== 0) return;
 		const { x, y } = pointerPos(canvas, ev);
+		if (mode === 'route') { canvas.setPointerCapture?.(ev.pointerId); drawing = [toMap(x, y)]; onroute(drawing, false); return; }
 		drag = { x, y, moved: false };
 	}
 	function onMove(ev) {
 		const { x, y } = pointerPos(canvas, ev);
-		if (drag) {
+		if (drawing) {
+			const q = toMap(x, y), last = drawing.at(-1);
+			if (Math.hypot(q.x - last.x, q.y - last.y) * scale * transform.k > 4) { drawing = [...drawing, q]; onroute(drawing, false); }
+			return;
+		}
+		if (drag && mode === 'select') {
 			if (Math.abs(x - drag.x) + Math.abs(y - drag.y) > 4) drag.moved = true;
 			if (drag.moved) { box = { x0: drag.x, y0: drag.y, x1: x, y1: y }; requestDraw(); return; }
 		}
@@ -250,7 +278,13 @@
 		return cells.get(Math.floor(bxv * G) * G + Math.floor(byv * G)) || null;
 	}
 	function onUp(ev) {
-		if (mode !== 'select' || !drag) { drag = null; return; }
+		if (drawing) { const line = drawing; drawing = null; onroute(line.length > 1 ? line : [], true); return; }
+		if (!drag) return;
+		if (mode === 'spot') {
+			const p = pointerPos(canvas, ev), i = nearest(p.x, p.y);
+			onspot(i >= 0 ? { x: points[i].x, y: points[i].y, name: points[i].title } : { ...toMap(p.x, p.y), name: '' });
+			drag = null; return;
+		}
 		const { x, y } = pointerPos(canvas, ev);
 		if (drag.moved && box) {
 			const xa = Math.min(box.x0, box.x1), xb = Math.max(box.x0, box.x1);
@@ -265,8 +299,12 @@
 				onselect(ordered, `Sound region: ${dominantFamily(idxs)}`, { add: ev.shiftKey });
 			}
 		} else {
-			const i = nearest(x, y);
-			if (i >= 0) { onselect([i], points[i].title, { toggle: true }); onfocus(i); }
+			const named = labelBoxes.find((b) => x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1)?.area;
+			const i = named ? -1 : nearest(x, y);
+			if (named) {
+				onselect(flowOrder(named.idxs, (k) => points[k].x, (k) => points[k].y), areaName(named), { add: ev.shiftKey });
+				if (!ev.shiftKey) frame(named.idxs.map((k) => points[k].x), named.idxs.map((k) => points[k].y));
+			} else if (i >= 0) { onselect([i], points[i].title, { toggle: true }); onfocus(i); }
 			else if (cells) {
 				const c = cellAt(x, y);
 				if (c?.unplayed.length) {
@@ -289,7 +327,7 @@
 		zoom = d3.zoom().scaleExtent([0.7, 24])
 			// In select mode only the wheel zooms; dragging draws the selection box.
 			.filter((ev) => ev.type === 'wheel' || ev.type === 'dblclick' || mode === 'pan')
-			.on('zoom', (ev) => { transform = ev.transform; requestDraw(); });
+			.on('zoom', (ev) => { transform = ev.transform; zoomK = transform.k; requestDraw(); });
 		d3.select(canvas).call(zoom);
 		cleanup = fitCanvas(container, canvas, (w, h, c) => { width = w; height = h; ctx = c; fit(); requestDraw(); });
 	});
@@ -299,20 +337,26 @@
 </script>
 
 <div bind:this={container} class="relative w-full h-full">
-	<canvas bind:this={canvas} onmousedown={onDown} onmousemove={onMove} onmouseup={onUp}
-		onmouseleave={() => { drag = null; box = null; hover = { i: -1, x: 0, y: 0 }; hoverCell = null; requestDraw(); }}
+	<canvas bind:this={canvas} onpointerdown={onDown} onpointermove={onMove} onpointerup={onUp}
+		onpointercancel={() => { if (drawing) { drawing = null; onroute([], true); } drag = null; box = null; requestDraw(); }}
+		style:touch-action={mode === 'pan' || mode === 'route' ? 'none' : 'pan-y'}
+		onpointerleave={() => { if (drawing) return; drag = null; box = null; hover = { i: -1, x: 0, y: 0 }; hoverCell = null; requestDraw(); }}
 		class="block select-none {mode === 'pan' ? 'cursor-grab' : 'cursor-crosshair'}"></canvas>
 
 	<div class="absolute top-3 right-3 flex items-center gap-1 rounded-md bg-[var(--surface-container)]/90 backdrop-blur p-0.5 text-xs">
 		<button onclick={() => (mode = 'select')} title="Drag to select" aria-pressed={mode === 'select'}
 			class="flex items-center gap-1 px-2 py-1 rounded {mode === 'select' ? 'bg-[#22d3ee] text-black' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"><MousePointerSquareDashed class="w-3.5 h-3.5" /> Select</button>
+		<button onclick={() => (mode = 'spot')} title="Pick the songs around a place" aria-pressed={mode === 'spot'}
+			class="flex items-center gap-1 px-2 py-1 rounded {mode === 'spot' ? 'bg-[#22d3ee] text-black' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"><LocateFixed class="w-3.5 h-3.5" /> Spot</button>
+		<button onclick={() => (mode = 'route')} title="Draw a line to pick the songs along it" aria-pressed={mode === 'route'}
+			class="flex items-center gap-1 px-2 py-1 rounded {mode === 'route' ? 'bg-[#22d3ee] text-black' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"><Spline class="w-3.5 h-3.5" /> Route</button>
 		<button onclick={() => (mode = 'pan')} title="Drag to move the map" aria-pressed={mode === 'pan'}
 			class="flex items-center gap-1 px-2 py-1 rounded {mode === 'pan' ? 'bg-[#22d3ee] text-black' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}"><Hand class="w-3.5 h-3.5" /> Pan</button>
-		<button onclick={() => (showLabels = !showLabels)} title="Genre labels" aria-pressed={showLabels}
+		<button onclick={() => (showLabels = !showLabels)} title="Area names" aria-pressed={showLabels}
 			class="flex items-center gap-1 px-2 py-1 rounded {showLabels ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}"><Tag class="w-3.5 h-3.5" /> Labels</button>
 	</div>
-	<p class="absolute top-3 left-3 text-xs text-[var(--text-muted)] max-w-[260px] leading-snug pointer-events-none">
-		Close together = sounds alike. Scroll to zoom. {mode === 'select' ? 'Drag a box to select; Shift adds.' : 'Drag to move.'}
+	<p class="absolute top-14 lg:top-3 left-3 text-xs text-[var(--text-muted)] max-w-[260px] leading-snug pointer-events-none">
+		Close together = sounds alike. Scroll to zoom. {{ select: 'Drag a box or select an area’s name; Shift adds.', spot: 'Select a place to pick the songs around it.', route: 'Draw a line to pick the songs along it.', pan: 'Drag to move.' }[mode]}
 		{#if unmapped}<br /><span class="text-amber-400/80">{unmapped.toLocaleString()} matching tracks aren't on the atlas yet.</span>{/if}
 		{#if explored != null}<br /><span class="text-[#22d3ee]">{explored}% of these tracks played.</span> Brighter cells are better explored; select a cell's empty space to pick its unplayed tracks.{/if}
 	</p>

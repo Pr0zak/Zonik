@@ -39,7 +39,7 @@
 		playlist_weekly_top: 'Playlist length', playlist_weekly_discover: 'Playlist length',
 	};
 	// Tasks whose batch size the worker reads even when the stored count is empty, and its default.
-	const COUNT_DEFAULT = { audio_analysis: 200 };
+	const COUNT_DEFAULT = { audio_analysis: 450 };
 	// Task-specific fields match ScheduleControl's: 44 px tall and 16 px text on phones.
 	const FIELD = 'min-h-[44px] md:min-h-[32px] bg-[var(--surface-lowest)] border border-[var(--control-edge)] rounded-md px-2 text-base md:text-sm text-[var(--text-body)] focus:outline-none focus:border-[var(--s1)]';
 
