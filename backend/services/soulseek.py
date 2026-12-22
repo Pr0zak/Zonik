@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import difflib
+import itertools
 import logging
 import re
 import unicodedata
@@ -177,6 +178,67 @@ def artist_named_in(artist: str, *texts: str | None) -> bool:
     return False
 
 
+# What introduces another artist's name inside a song title.
+_CREDIT_WORD = re.compile(r"\b(?:feat|ft|featuring|with|by|vs|prod)\b\.?|[&+]", re.IGNORECASE)
+_BRACKETED = re.compile(r"[(\[{]([^()\[\]{}]*)[)\]}]")
+# What separates artist, album, number and title in a file name.
+_NAME_PARTS = re.compile(r"\s+[-\u2010-\u2015]\s+|-{2,}|-\d{1,3}-|\s*[_\u2022;|]\s*|\.\s{2,}")
+
+
+def artist_credited(artist: str, title: str, name: str) -> bool:
+    """Is the artist named in this file name or title tag as an artist, and not just
+    as a word of another song's title? "The Cheerful Thief Marino" is not "Thief" by
+    Marino, but "Marino - Thief", "Thief (Marino Remix)", "Thief feat. Marino" and
+    "Marino Thief" are."""
+    if not artist_named_in(artist, name):
+        return False
+    if not title or any(artist_named_in(artist, b) for b in _BRACKETED.findall(name)):
+        return True
+    bare = re.sub(r"^\W*\d[\d.x-]*(?=[\W_])[\s._-]*", "", _BRACKETED.sub(" ", name)).strip()
+    if " " in bare:
+        parts = _NAME_PARTS.split(bare)
+        parts += bare.split("-")  # "James Iha-Sound Of Love"
+        if len(parts) > 2:
+            # "Prodigy, Tom Morello-One Man Army", but not "Marino, The Mysterious Thief"
+            parts += bare.split(",")
+    else:
+        # "david_foster-carol_of_the_bells", "b-front_-_the_unknown_galaxy"
+        words = bare.replace("_", " ")
+        parts = [*_NAME_PARTS.split(words), *words.split("-")]
+    return any(_credited_in_part(artist, title, part) for part in parts)
+
+
+def _credited_in_part(artist: str, title: str, part: str) -> bool:
+    if not artist_named_in(artist, part):
+        return False
+    if not title_matches(title, part + ".x"):
+        return True  # a part of its own: "Marino - Thief"
+    for credit in _CREDIT_WORD.finditer(part):
+        before, after = part[:credit.start()], part[credit.end():]
+        if artist_named_in(artist, after) or (
+                artist_named_in(artist, before) and not title_matches(title, before + ".x")):
+            return True
+    artist_words = set(_spaced_words(artist)) | set(_spaced_words(artist.translate(_STYLED)))
+    title_words = set(_spaced_words(title))
+    words = [w for w in _spaced_words(part) if not w.isdigit()]
+    if not artist_words & set(words):
+        return True  # written in another form ("DaftPunk"): can't tell the words apart
+    # The name, then straight away the title, or the other way round: "Marino Thief
+    # live in Rome", "Thief Marino, Lil Story".
+    for first, second in ((artist_words, title_words), (title_words, artist_words)):
+        rest = list(itertools.dropwhile(lambda w: w in first, words))
+        if len(rest) < len(words) and rest and rest[0] in second:
+            return True
+    return all(w in artist_words or w in title_words or w in TITLE_STOPWORDS for w in words)
+
+
+def path_names_artist(artist: str, title: str, path: str) -> bool:
+    """Does a peer's path name the artist: any folder, or the file name as a credit?"""
+    folders, _, base = path.replace("\\", "/").rpartition("/")
+    base = re.sub(r"\.[A-Za-z0-9]{1,5}$", "", base)
+    return artist_named_in(artist, folders) or artist_credited(artist, title, base)
+
+
 def title_only_in_album(track_title: str, filename: str) -> bool:
     """True for "Artist - Death of a Bachelor - 01 - Victorious.flac" when the title
     asked for is "Death of a Bachelor": the words are there, but only as the album
@@ -210,7 +272,10 @@ def is_requested_song(artist: str, title: str, tag_artist: str | None, tag_title
     was asked for? The artist may be named in the tags or in the peer's path (the
     credit on a collaboration or a cover differs between releases); the title has
     to be in the title tag. Missing tags are not held against a file."""
-    if not is_generic_artist(artist) and not artist_named_in(artist, tag_artist, tag_title, source_path):
+    if not is_generic_artist(artist) and not (
+            artist_named_in(artist, tag_artist)
+            or artist_credited(artist, title, tag_title or "")
+            or path_names_artist(artist, title, source_path)):
         return False
     if not title or not (tag_title or "").strip():
         return True
@@ -298,7 +363,7 @@ def pick_best_results(results: list[dict], artist: str, track: str) -> list[dict
         # in the path.
         if not title_matches(track, filename) or title_only_in_album(track, filename):
             continue
-        if not is_generic_artist(artist) and not artist_named_in(artist, full_path):
+        if not is_generic_artist(artist) and not path_names_artist(artist, track, full_path):
             continue
 
         score = 0

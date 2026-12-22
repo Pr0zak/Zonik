@@ -9,7 +9,7 @@ from backend.config import get_settings
 from backend.soulseek.protocol.types import SearchResult
 from backend.services.soulseek import (
     normalize_text, words_match, strip_track_extras, clean_track_name,
-    clean_artist_name, title_matches, title_only_in_album, artist_named_in, is_generic_artist,
+    clean_artist_name, title_matches, title_only_in_album, path_names_artist, is_generic_artist,
     PREFERRED_EXTENSIONS,
 )
 
@@ -119,7 +119,7 @@ async def pick_best_results_native(
             # HARD GATE: the path must name the artist. The title-only query finds
             # everyone's song of that name; in the month before this gate, about one
             # download in fifteen was another artist's song.
-            if check_artist and not artist_named_in(artist, filename):
+            if check_artist and not path_names_artist(artist, track, filename):
                 rejected_artist += 1
                 continue
 
