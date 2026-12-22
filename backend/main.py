@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import inspect as sa_inspect, select
 
+from backend import log_redact
 from backend.api.config_api import _get_version
 from backend.auth.resolve import SubsonicAuthRequired, api_gate
 from backend.config import get_settings
@@ -27,6 +28,7 @@ STATS_RETENTION_HOURS = 168  # 7 days
 
 # Configure logging for backend modules (uvicorn only configures its own loggers)
 logging.basicConfig(level=logging.INFO, format="%(message)s")
+log_redact.install()
 logging.getLogger("backend.soulseek").setLevel(logging.INFO)
 
 

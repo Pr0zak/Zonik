@@ -7,10 +7,12 @@ from datetime import datetime
 from arq import cron
 from arq.connections import RedisSettings
 
+from backend import log_redact
 from backend.config import get_settings
 from backend.database import async_session
 
 log = logging.getLogger(__name__)
+log_redact.install()
 
 # Written into a reaped job's empty result: is_infra_error treats it as unknown.
 INTERRUPTED_RESULT = '{"error": "Interrupted by restart or job timeout"}'
