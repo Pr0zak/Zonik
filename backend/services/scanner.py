@@ -82,6 +82,16 @@ ORPHAN_GUARD_MIN = 50
 ORPHAN_GUARD_FRACTION = 0.02
 
 
+def orphan_limit(files_present: int) -> int:
+    """How many missing files may be removed from the library in one go."""
+    return max(ORPHAN_GUARD_MIN, int(files_present * ORPHAN_GUARD_FRACTION))
+
+
+def find_audio_files(music_dir: Path) -> list[Path]:
+    """Every audio file under music_dir, whatever the case of its extension (.mp3, .MP3)."""
+    return [f for f in music_dir.rglob("*") if f.suffix.lower() in AUDIO_EXTENSIONS and f.is_file()]
+
+
 def _get_tag(audio, keys: list[str], default=None):
     """Extract a tag value trying multiple key names."""
     for key in keys:
@@ -311,10 +321,8 @@ async def scan_library(db: AsyncSession, progress_callback=None) -> dict:
 
     stats = {"scanned": 0, "added": 0, "updated": 0, "errors": 0}
 
-    # Count total audio files first for progress tracking — use targeted globs per extension
-    audio_files = []
-    for ext in AUDIO_EXTENSIONS:
-        audio_files.extend(f for f in music_dir.rglob(f"*{ext}") if f.is_file())
+    # Count total audio files first for progress tracking
+    audio_files = find_audio_files(music_dir)
     total_files = len(audio_files)
 
     # Collect existing file paths
@@ -339,9 +347,16 @@ async def scan_library(db: AsyncSession, progress_callback=None) -> dict:
 
     for file_path in audio_files:
         stats["scanned"] += 1
-        parsed = parse_audio_file(file_path, music_dir)
+        try:
+            parsed = parse_audio_file(file_path, music_dir)
+        except OSError as e:  # vanished or unreadable between the listing and now
+            log.warning(f"Failed to read {file_path}: {e}")
+            parsed = None
         if not parsed:
             stats["errors"] += 1
+            # The file is there, only unreadable just now (a NAS hiccup, a bad tag). Left in
+            # existing_paths, its track would be removed below as missing.
+            existing_paths.discard(str(file_path.relative_to(music_dir)))
             continue
 
         rel_path = parsed["file_path"]
@@ -464,7 +479,7 @@ async def scan_library(db: AsyncSession, progress_callback=None) -> dict:
 
     # Remove orphaned tracks (DB entries whose files no longer exist)
     stats["orphans_removed"] = 0
-    guard = max(ORPHAN_GUARD_MIN, int(len(on_disk) * ORPHAN_GUARD_FRACTION))
+    guard = orphan_limit(len(on_disk))
     if len(existing_paths) > guard:
         stats["orphans_skipped"] = len(existing_paths)
         log.warning(

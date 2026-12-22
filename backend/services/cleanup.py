@@ -67,10 +67,26 @@ async def find_orphaned_tracks(db: AsyncSession) -> list[dict]:
 
 
 async def remove_orphaned_tracks(db: AsyncSession) -> dict:
-    """Remove DB entries for tracks whose files no longer exist."""
+    """Remove DB entries for tracks whose files no longer exist.
+
+    Refuses when many are missing at once, by the same limit as the library scan: an
+    unmounted share looks exactly like a deleted library, and removing the rows also
+    removes their favorites, playlist entries and play history."""
     orphans = await find_orphaned_tracks(db)
     if not orphans:
         return {"removed": 0}
+
+    from backend.services.scanner import orphan_limit
+    total = (await db.execute(select(func.count(Track.id)))).scalar() or 0
+    limit = orphan_limit(total - len(orphans))
+    if len(orphans) > limit:
+        log.warning("%d tracks are missing from disk (more than %d); not removing any", len(orphans), limit)
+        return {
+            "removed": 0,
+            "skipped": len(orphans),
+            "error": f"{len(orphans)} files are missing, more than the limit of {limit}. "
+                     "Nothing was removed. The music folder may not be mounted.",
+        }
 
     orphan_ids = [o["id"] for o in orphans]
 
@@ -296,7 +312,10 @@ async def find_duplicates_enriched(db: AsyncSession) -> dict:
 
 
 async def remove_duplicates(db: AsyncSession, remove_ids: list[str], delete_files: bool = False) -> dict:
-    """Remove specified duplicate tracks."""
+    """Remove specified duplicate tracks.
+
+    Files are deleted only after the database commit: a failed commit then leaves both the
+    rows and the files, where the other order lost the files and kept the rows."""
     settings = get_settings()
     music_dir = Path(settings.library.music_dir)
 
@@ -305,6 +324,8 @@ async def remove_duplicates(db: AsyncSession, remove_ids: list[str], delete_file
     tracks = result.scalars().all()
     if not tracks:
         return {"removed": 0}
+    removed = len(tracks)
+    paths = [music_dir / t.file_path for t in tracks]
 
     # Delete related records
     from backend.models.favorite import Favorite
@@ -329,19 +350,21 @@ async def remove_duplicates(db: AsyncSession, remove_ids: list[str], delete_file
         await db.execute(text("DELETE FROM tracks_fts WHERE track_id = :tid"), {"tid": rid})
     await db.execute(delete(Track).where(Track.id.in_(remove_ids)))
 
-    files_deleted = 0
-    if delete_files:
-        for track in tracks:
-            full_path = music_dir / track.file_path
-            if full_path.exists():
-                try:
-                    full_path.unlink()
-                    files_deleted += 1
-                except OSError as e:
-                    log.warning(f"Failed to delete {full_path}: {e}")
-
     await db.commit()
-    return {"removed": len(tracks), "files_deleted": files_deleted}
+
+    files_deleted = files_failed = 0
+    if delete_files:
+        for full_path in paths:
+            try:
+                full_path.unlink()
+                files_deleted += 1
+            except FileNotFoundError:
+                pass
+            except OSError as e:
+                files_failed += 1
+                log.warning(f"Failed to delete {full_path}: {e}")
+
+    return {"removed": removed, "files_deleted": files_deleted, "files_failed": files_failed}
 
 
 # --- File Organization (Rename & Sort) ---

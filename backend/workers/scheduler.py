@@ -930,16 +930,33 @@ async def _owned_auto_playlist(db: AsyncSession, name: str) -> Playlist | None:
     )).scalars().first()
 
 
-async def _run_auto_playlist(db: AsyncSession, name: str, source: str, count: int = 50):
-    """Create/replace an auto-generated playlist."""
-    # Delete existing playlist with same name
+async def _replace_auto_playlist(db: AsyncSession, name: str, track_ids: list[str]):
+    """Swap the owner's auto-generated playlist for one holding track_ids, in one transaction:
+    a failure leaves the old playlist in place. An empty list just removes it. Owned by the
+    owner, shared read-only with everyone (multi-user P2)."""
     from sqlalchemy import delete
-    existing = await _owned_auto_playlist(db, name)
-    if existing:
-        await db.execute(delete(PlaylistTrack).where(PlaylistTrack.playlist_id == existing.id))
-        await db.execute(delete(Playlist).where(Playlist.id == existing.id))
+    from backend.services.user_data import owner_id
+    owner = await owner_id(db)
+    try:
+        existing = await _owned_auto_playlist(db, name)
+        if existing:
+            await db.execute(delete(PlaylistTrack).where(PlaylistTrack.playlist_id == existing.id))
+            await db.execute(delete(Playlist).where(Playlist.id == existing.id))
+        if track_ids:
+            playlist = Playlist(id=str(uuid.uuid4()), name=name, is_public=True, user_id=owner)
+            db.add(playlist)
+            await db.flush()
+            for i, tid in enumerate(track_ids):
+                db.add(PlaylistTrack(id=str(uuid.uuid4()), playlist_id=playlist.id, track_id=tid, position=i))
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise
 
-    # Get track IDs based on source
+
+async def _run_auto_playlist(db: AsyncSession, name: str, source: str, count: int = 50):
+    """Create/replace an auto-generated playlist. The tracks are found first; the old playlist
+    stays when the chart cannot be fetched or nothing in it is in the library."""
     track_ids = []
     if source == "top_charts":  # the Deezer + Apple Music chart
         from backend.services.music_data import chart_tracks
@@ -961,29 +978,14 @@ async def _run_auto_playlist(db: AsyncSession, name: str, source: str, count: in
 
     if not track_ids:
         return
-
-    # Owned by the owner, shared read-only with everyone (multi-user P2).
-    from backend.services.user_data import owner_id
-    playlist = Playlist(id=str(uuid.uuid4()), name=name, is_public=True, user_id=await owner_id(db))
-    db.add(playlist)
-    await db.flush()
-    for i, tid in enumerate(track_ids):
-        db.add(PlaylistTrack(id=str(uuid.uuid4()), playlist_id=playlist.id, track_id=tid, position=i))
-    await db.commit()
+    await _replace_auto_playlist(db, name, track_ids)
 
 
 async def _run_favorites_playlist(db: AsyncSession):
     """Create/replace the owner's Favorites playlist from their starred tracks (each
     user's own stars are their Starred list; this scheduled copy is the owner's)."""
-    from sqlalchemy import delete
     from backend.services.user_data import owner_id
     owner = await owner_id(db)
-    existing = await _owned_auto_playlist(db, "Favorites")
-    if existing:
-        await db.execute(delete(PlaylistTrack).where(PlaylistTrack.playlist_id == existing.id))
-        await db.execute(delete(Playlist).where(Playlist.id == existing.id))
-        await db.commit()
-
     # Join with Track to exclude stale favorite references to deleted tracks
     fav_query = (
         select(Favorite.track_id)
@@ -993,30 +995,13 @@ async def _run_favorites_playlist(db: AsyncSession):
     if owner:
         fav_query = fav_query.where(Favorite.user_id == owner)
     favorites = (await db.execute(fav_query)).scalars().all()
-
-    if not favorites:
-        return
-
-    playlist = Playlist(id=str(uuid.uuid4()), name="Favorites", is_public=True, user_id=owner)
-    db.add(playlist)
-    await db.flush()
-    for i, tid in enumerate(favorites):
-        db.add(PlaylistTrack(id=str(uuid.uuid4()), playlist_id=playlist.id, track_id=tid, position=i))
-    await db.commit()
+    await _replace_auto_playlist(db, "Favorites", favorites)
 
 
 async def _run_unfavorites_playlist(db: AsyncSession):
     """Create/replace the owner's Unfavorites playlist: every track they have NOT starred."""
-    from sqlalchemy import delete
     from backend.services.user_data import owner_id
     owner = await owner_id(db)
-
-    existing = await _owned_auto_playlist(db, "Unfavorites")
-    if existing:
-        await db.execute(delete(PlaylistTrack).where(PlaylistTrack.playlist_id == existing.id))
-        await db.execute(delete(Playlist).where(Playlist.id == existing.id))
-        await db.commit()
-
     fav_query = select(Favorite.track_id).where(Favorite.track_id.isnot(None))
     if owner:
         fav_query = fav_query.where(Favorite.user_id == owner)
@@ -1026,16 +1011,7 @@ async def _run_unfavorites_playlist(db: AsyncSession):
     if fav_ids:
         query = query.where(Track.id.notin_(fav_ids))
     unfav_tracks = (await db.execute(query)).scalars().all()
-
-    if not unfav_tracks:
-        return
-
-    playlist = Playlist(id=str(uuid.uuid4()), name="Unfavorites", is_public=True, user_id=owner)
-    db.add(playlist)
-    await db.flush()
-    for i, tid in enumerate(unfav_tracks):
-        db.add(PlaylistTrack(id=str(uuid.uuid4()), playlist_id=playlist.id, track_id=tid, position=i))
-    await db.commit()
+    await _replace_auto_playlist(db, "Unfavorites", unfav_tracks)
 
 
 async def _run_upgrade_scan(db: AsyncSession, job: Job, count: int = 50, config: dict | None = None):
