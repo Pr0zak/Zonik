@@ -1,8 +1,7 @@
 <script>
 	/**
 	 * A block marked by where its data comes from (DESIGN.md "Sections"): a neutral card with
-	 * a thin source-colour edge,
-	 * round icon, a small "From X" line, the title, and a chevron when a fuller view opens.
+	 * a round icon in the source colour, a small "From X" line, the title, and a chevron when a fuller view opens.
 	 * source: slsk | lib | sched | fm | an | sys
 	 */
 	import { ChevronRight } from 'lucide-svelte';
@@ -30,11 +29,10 @@
 	.zsec {
 		border-radius: 18px;
 		padding: 14px 14px 12px;
-		/* Look C (2026-12): one neutral card everywhere; the source shows as the round icon
-		   and a thin edge, so status colours (warn, crit) are the only loud colour. */
+		/* One neutral card everywhere; the source shows only as the round icon, so status
+		   colours (warn, crit) are the only loud colour. */
 		background: var(--surface);
 		border: 1px solid var(--grid);
-		border-left: 3px solid var(--src);
 		min-width: 0;
 	}
 	.zsec-h { display: flex; align-items: center; gap: 12px; margin: 0 0 10px; min-height: 44px; }
