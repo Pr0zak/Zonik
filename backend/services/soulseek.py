@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import difflib
 import logging
 import re
 import unicodedata
@@ -130,6 +131,105 @@ def title_matches(track_title: str, filename: str) -> bool:
     return matched >= max(2, math.ceil(len(sig) * 0.8))
 
 
+# Words that say nothing about which artist is meant.
+_ARTIST_FILLER = {"the", "and", "a", "of", "dj", "mc", "feat", "ft", "with", "x", "vs", "y"}
+_ARTIST_SPLIT = re.compile(
+    r"\s*(?:[,;&/+\u29f8\uff0f]|\b(?:feat|ft|featuring|with|vs|and|x)\b\.?)\s*", re.IGNORECASE)
+_STYLED = str.maketrans({"$": "s", "!": "i"})
+
+
+def _spaced_words(text: str) -> list[str]:
+    """normalize_text() words, with every kind of path separator, dash and quote
+    treated as a word break or dropped (normalize_text alone glues the folders of
+    a Windows path together: "media\\Beck\\Sea Change" -> "mediabecksea change")."""
+    text = unicodedata.normalize("NFKC", text)
+    text = re.sub(r"[\\/|:;,+&\u2010-\u2015\u29f8\uff0f]", " ", text)
+    return normalize_text(text).split()
+
+
+def artist_named_in(artist: str, *texts: str | None) -> bool:
+    """Is this artist, or one of the artists in a "A & B feat. C" credit, named in
+    any of the texts (a file path, an artist tag, a title with a "(X remix)")?
+
+    Whole words only, so "Hui" is not found inside "Shui"; a name of five or more
+    letters may also be written without its spaces ("DaftPunk"). Styled letters
+    count as plain ones too ("Ke$ha" = "Kesha")."""
+    names = [artist, clean_artist_name(artist), *_ARTIST_SPLIT.split(artist or "")]
+    wanted: list[tuple[list[str], str]] = []
+    for name in dict.fromkeys(n for n in names if n):
+        for form in {name, name.translate(_STYLED)}:
+            words = _spaced_words(form)
+            sig = [w for w in words if w not in _ARTIST_FILLER] or words
+            if sig:
+                wanted.append((sig, "".join(words)))
+    if not wanted:
+        return True  # nothing to check against
+    for text in texts:
+        for form in {text or "", (text or "").translate(_STYLED)}:
+            words = _spaced_words(form)
+            hay, joined = set(words), "".join(words)
+            for sig, squashed in wanted:
+                if sum(w in hay for w in sig) * 3 >= len(sig) * 2:
+                    return True
+                long_enough = len(squashed) >= 5 or (len(squashed) >= 2 and not squashed.isascii())
+                if long_enough and squashed in joined:
+                    return True
+    return False
+
+
+def title_only_in_album(track_title: str, filename: str) -> bool:
+    """True for "Artist - Death of a Bachelor - 01 - Victorious.flac" when the title
+    asked for is "Death of a Bachelor": the words are there, but only as the album
+    name, and another song's name follows. False when in doubt."""
+    base = re.sub(r"\.[A-Za-z0-9]{1,5}$", "", filename.replace("\\", "/").rsplit("/", 1)[-1])
+    # "[FLAC 24bit - 48kHz]" is not part of the name.
+    base = re.sub(r"[(\[][^()\[\]]*(?:flac|\d\s*k?bit|khz|kbps)[^()\[\]]*[)\]]", "", base, flags=re.IGNORECASE)
+    segments = [seg for seg in re.split(r"\s+-\s+|_-_", base) if seg.strip()]
+    # The song's name starts at the last track number: "01", "A2", "1-04", "01x04",
+    # alone or in front of the name. Without one there is no telling the parts apart.
+    number = r"\W*(?:[A-D]\d{1,2}|\d{1,4}|\d{1,2}[-.x]\d{1,3})"
+    start = None
+    for i, seg in enumerate(segments):
+        if i and i < len(segments) - 1 and re.fullmatch(number + r"\W*", seg):
+            start = i + 1
+        elif i and re.match(r"(?!\W*(?:19|20)\d\d\b)" + number + r"[\s._)\]-]+\S", seg):  # not "2012 Remaster"
+            start = i
+    if start is None or start < 2 or title_matches(track_title, " ".join(segments[start:])):
+        return False
+    return any(title_matches(track_title, seg) for seg in segments[:start])
+
+
+def is_generic_artist(artist: str | None) -> bool:
+    """No artist to check a file against ("", "Various Artists", "Unknown Artist")."""
+    return normalize_text(artist or "") in {"", "various artists", "various", "va", "unknown artist", "unknown"}
+
+
+def is_requested_song(artist: str, title: str, tag_artist: str | None, tag_title: str | None,
+                      source_path: str) -> bool:
+    """Final check on a finished download, from its own tags: is it the song that
+    was asked for? The artist may be named in the tags or in the peer's path (the
+    credit on a collaboration or a cover differs between releases); the title has
+    to be in the title tag. Missing tags are not held against a file."""
+    if not is_generic_artist(artist) and not artist_named_in(artist, tag_artist, tag_title, source_path):
+        return False
+    if not title or not (tag_title or "").strip():
+        return True
+    # Some files have the two tags swapped, or both in the title.
+    tags = f"{tag_artist or ''} {tag_title}"
+    if title_matches(title, tag_title.replace("/", " ")) or title_matches(title, tags.replace("/", " ")):
+        return True
+
+    def squash(t: str) -> str:
+        bare = re.sub(r"[(\[][^()\[\]]*[)\]]", " ", t)
+        return "".join(_spaced_words(bare)) or "".join(_spaced_words(t))
+
+    want, got = squash(title), squash(tag_title)
+    if not want or not got:
+        return True  # symbols only: nothing to compare
+    # Spelling differs between releases ("Colours of You" / "Colors of You").
+    return want == got or difflib.SequenceMatcher(None, want, got).ratio() >= 0.8
+
+
 def search_relevance_matches(artist: str, track: str, filename: str) -> bool:
     """Relevance gate for Soulseek search results.
 
@@ -194,8 +294,11 @@ def pick_best_results(results: list[dict], artist: str, track: str) -> list[dict
         if not ext:
             continue
 
-        # HARD GATE: the candidate filename must actually contain the target title.
-        if not title_matches(track, filename):
+        # HARD GATES, as in the native search: the title in the file name, the artist
+        # in the path.
+        if not title_matches(track, filename) or title_only_in_album(track, filename):
+            continue
+        if not is_generic_artist(artist) and not artist_named_in(artist, full_path):
             continue
 
         score = 0

@@ -423,7 +423,7 @@ def test_infra_error_unchanged_and_reexported():
 async def test_internal_run_without_wait(db_ready, fake_slsk, monkeypatch, no_lookup):
     import backend.services.scanner as scanner
 
-    async def fake_import(sess, path, artist_hint=None, target_track_id=None, reasons=None, existing_ids=None):
+    async def fake_import(sess, path, artist_hint=None, target_track_id=None, reasons=None, existing_ids=None, wanted=None):
         return "track-9"
     monkeypatch.setattr(scanner, "import_downloaded_file", fake_import)
     fake_slsk.results = [result("alpha", "Music\\Test Artist\\01 - Test Song.flac")]

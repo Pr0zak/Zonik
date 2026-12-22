@@ -642,6 +642,7 @@ async def import_downloaded_file(
     target_track_id: str | None = None,
     reasons: list[str] | None = None,
     existing_ids: list[str] | None = None,
+    wanted: tuple[str, str, str] | None = None,
 ) -> str | None:
     """Move a downloaded file into the music library and index it.
 
@@ -658,6 +659,10 @@ async def import_downloaded_file(
     when the file is rejected because the library already has that song at
     equal or better quality, its id is appended, so the caller can hand the
     listener the track they asked for instead of a failure.
+
+    Pass `wanted` = (artist, title, the peer's path) when Zonik chose the file itself:
+    a file whose tags name another song is refused. Leave it out when a person picked
+    the file. An upgrade (`target_track_id`) is compared with its own track instead.
     """
     import shutil
 
@@ -689,6 +694,16 @@ async def import_downloaded_file(
 
     new_fmt = parsed["format"] or ""
     new_size = parsed["file_size"] or src.stat().st_size
+
+    if wanted and not target_track_id:
+        from backend.services.soulseek import is_requested_song
+        want_artist, want_title, peer_path = wanted
+        if not is_requested_song(want_artist, want_title, parsed["artist_name"], parsed["title"], peer_path):
+            log.warning(f"[import] Asked for '{want_artist} - {want_title}', got "
+                        f"'{parsed['artist_name']} - {parsed['title']}' — discarding")
+            src.unlink(missing_ok=True)
+            _why(f"got '{parsed['title']}' by {parsed['artist_name'] or 'an unknown artist'}, not the song asked for")
+            return None
 
     # --- Resolve the track to match/replace ---
     if target_track_id:

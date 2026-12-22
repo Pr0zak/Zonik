@@ -932,7 +932,7 @@ async def _do_download_inner(db_ignored, job, job_id, desc, req, search_slot: "_
     # our search's fault and must not count against the peer.
     _PEER_FAULT_REASONS = ("empty file from peer", "not readable audio")
 
-    async def _import_or_fail(path):
+    async def _import_or_fail(path, cand):
         """Import a finished transfer. Returns (track_id, file_size, error, peer_fault).
 
         A peer can report a transfer COMPLETED while delivering an empty or
@@ -941,12 +941,15 @@ async def _do_download_inner(db_ignored, job, job_id, desc, req, search_slot: "_
         peer_fault is True only when the rejection was the file's fault.
         """
         fsize = _file_size(path)
+        # A file the user chose on the search page is theirs to judge.
+        picked_by_hand = bool(req.filename) and cand["filename"] == req.filename
         reasons: list[str] = []
         existing_ids: list[str] = []
         async with async_session() as import_sess:
             track_id = await import_downloaded_file(
                 import_sess, path, artist_hint=req.artist, target_track_id=req.target_track_id,
                 reasons=reasons, existing_ids=existing_ids,
+                wanted=None if picked_by_hand else (req.artist, req.track, cand["filename"]),
             )
         if not track_id and existing_ids:
             # The library already has this song at equal or better quality. The
@@ -1244,7 +1247,7 @@ async def _do_download_inner(db_ignored, job, job_id, desc, req, search_slot: "_
                     await _set_stage(job, job_id, desc, req, stage="importing", sources=len(batch), event="importing",
                                      event_fields={"user": cand["username"], "bytes": _file_size(save_path)},
                                      description=many_desc)
-                    track_id, fsize, import_err, peer_fault = await _import_or_fail(save_path)
+                    track_id, fsize, import_err, peer_fault = await _import_or_fail(save_path, cand)
                     if import_err:
                         log.warning(f"[download] {cand['username']} / {short}: {import_err}")
                         if peer_fault:
@@ -1304,7 +1307,7 @@ async def _do_download_inner(db_ignored, job, job_id, desc, req, search_slot: "_
                     # and then delivers 0 bytes sorts first — fall through to
                     # the next-best source instead of trusting the winner.
                     for cand, path in completed:
-                        track_id, fsize, import_err, peer_fault = await _import_or_fail(path)
+                        track_id, fsize, import_err, peer_fault = await _import_or_fail(path, cand)
                         if not import_err:
                             best_cand, best_path = cand, path
                             break
@@ -1441,7 +1444,7 @@ async def _do_download_inner(db_ignored, job, job_id, desc, req, search_slot: "_
                     await _set_stage(job, job_id, desc, req, stage="importing", event="importing",
                                      event_fields={"user": dl_username, "bytes": _file_size(save_path)},
                                      description=live_desc)
-                    track_id, fsize, import_err, peer_fault = await _import_or_fail(save_path)
+                    track_id, fsize, import_err, peer_fault = await _import_or_fail(save_path, {"filename": dl_filename})
                     if import_err:
                         # The transfer "succeeded" but produced nothing usable. Blame
                         # the peer only for a broken file — a wrong song or a file no

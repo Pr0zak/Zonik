@@ -39,8 +39,8 @@ async def test_duration_gate_rejects_wrong_length_keeps_unknown():
 @pytest.mark.asyncio
 async def test_duration_gate_tolerance_is_three_seconds():
     results = [
-        result("plus3", "A\\Song.flac", duration=183),
-        result("minus4", "B\\Song.flac", duration=176),
+        result("plus3", "Artist\\A\\Song.flac", duration=183),
+        result("minus4", "Artist\\B\\Song.flac", duration=176),
     ]
     picked = await pick_best_results_native(results, "Artist", "Song", target_duration=180)
     assert [c["username"] for c in picked] == ["plus3"]
@@ -48,7 +48,7 @@ async def test_duration_gate_tolerance_is_three_seconds():
 
 @pytest.mark.asyncio
 async def test_no_target_duration_keeps_everything():
-    results = [result("a", "A\\Song.flac", duration=100), result("b", "B\\Song.flac", duration=300)]
+    results = [result("a", "Artist\\A\\Song.flac", duration=100), result("b", "Artist\\B\\Song.flac", duration=300)]
     picked = await pick_best_results_native(results, "Artist", "Song")
     assert {c["username"] for c in picked} == {"a", "b"}
 
@@ -79,7 +79,7 @@ async def test_first_variant_alone_when_it_finds_candidates():
 
     async def search(q):
         asked.append(q)
-        return [result("alice", "X\\Song Title.flac")]
+        return [result("alice", "The Artist\\Song Title.flac")]
 
     client = SimpleNamespace(search=search, reputation=None)
     stats, events = {}, []
@@ -127,7 +127,7 @@ async def test_fallback_variants_run_concurrently_and_merge():
         await asyncio.sleep(0.05)
         running -= 1
         # each fallback finds a different peer; one peer shows up in every response
-        return [result(f"peer{len(asked)}", "X\\Song Title.flac"), result("shared", "X\\Song Title.flac")]
+        return [result(f"peer{len(asked)}", "The Artist\\Song Title.flac"), result("shared", "The Artist\\Song Title.flac")]
 
     client = SimpleNamespace(search=search, reputation=None)
     stats, events = {}, []
@@ -226,7 +226,7 @@ async def test_album_fallback_skipped_when_lookup_fails(monkeypatch):
 @pytest.mark.asyncio
 async def test_on_event_exception_does_not_break_search():
     async def search(q):
-        return [result("alice", "X\\Song Title.flac")]
+        return [result("alice", "The Artist\\Song Title.flac")]
 
     async def on_event(ev):
         raise RuntimeError("boom")

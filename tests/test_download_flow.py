@@ -30,7 +30,7 @@ def imported(monkeypatch):
     """Stub the importer (it moves files into /music): every file becomes track-1."""
     calls = []
 
-    async def fake_import(sess, path, artist_hint=None, target_track_id=None, reasons=None, existing_ids=None):
+    async def fake_import(sess, path, artist_hint=None, target_track_id=None, reasons=None, existing_ids=None, wanted=None):
         calls.append(path)
         return "track-1"
 

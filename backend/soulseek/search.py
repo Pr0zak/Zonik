@@ -9,7 +9,8 @@ from backend.config import get_settings
 from backend.soulseek.protocol.types import SearchResult
 from backend.services.soulseek import (
     normalize_text, words_match, strip_track_extras, clean_track_name,
-    clean_artist_name, title_matches, PREFERRED_EXTENSIONS,
+    clean_artist_name, title_matches, title_only_in_album, artist_named_in, is_generic_artist,
+    PREFERRED_EXTENSIONS,
 )
 
 if TYPE_CHECKING:
@@ -81,7 +82,9 @@ async def pick_best_results_native(
     rejected_size = 0
     rejected_ext = 0
     rejected_score = 0
+    rejected_artist = 0
     files_seen = 0
+    check_artist = not is_generic_artist(artist)
     want_duration = int(target_duration) if target_duration and target_duration > 0 else None
     for search_result in results:
         for file_info in search_result.files:
@@ -109,8 +112,15 @@ async def pick_best_results_native(
             # HARD GATE: the candidate filename must actually contain the target
             # track title, else skip it — a pristine FLAC of a *different* song must
             # never win on format/peer points alone (was grabbing wrong songs).
-            if not title_matches(track, filename):
+            if not title_matches(track, filename) or title_only_in_album(track, filename):
                 rejected_title += 1
+                continue
+
+            # HARD GATE: the path must name the artist. The title-only query finds
+            # everyone's song of that name; in the month before this gate, about one
+            # download in fifteen was another artist's song.
+            if check_artist and not artist_named_in(artist, filename):
+                rejected_artist += 1
                 continue
 
             duration_match = False
@@ -130,7 +140,7 @@ async def pick_best_results_native(
                 score += 6
             elif duration_miss:
                 score -= 4
-            # Artist match — strong signal, not required (often only in the path).
+            # The full credit in the path beats one name out of several.
             if words_match(clean_artist_name(artist), filename) or words_match(artist, filename):
                 score += 12
             # Track match strength (gate already passed; grade full vs extras-stripped)
@@ -207,6 +217,8 @@ async def pick_best_results_native(
 
     if rejected_title:
         log.info(f"[native] title gate skipped {rejected_title} file(s) not matching '{track}'")
+    if rejected_artist:
+        log.info(f"[native] artist gate skipped {rejected_artist} file(s) not naming '{artist}'")
     if rejected_quality:
         log.info(f"[native] upgrade gate skipped {rejected_quality} file(s) no better than {better_than[0]}")
     if rejected_duration:
@@ -216,7 +228,8 @@ async def pick_best_results_native(
     if stats is not None:
         rejected = _empty_rejected()
         rejected.update(size=rejected_size, ext=rejected_ext, quality=rejected_quality,
-                        title=rejected_title, duration=rejected_duration, score=rejected_score)
+                        title=rejected_title, duration=rejected_duration, score=rejected_score,
+                        artist_path=rejected_artist)
         stats["peers_seen"] = len(results)
         stats["files_seen"] = files_seen
         stats["rejected"] = rejected
@@ -257,10 +270,8 @@ def build_query_variants(artist: str, track: str, album: str | None = None) -> l
         queries.append(f"{cleaned_artist} {' '.join(track_words[-2:])}")
     # Title-only query: the Soulseek server returns nothing for searches that contain
     # some major-label artist names (e.g. "Rihanna"), so the title alone is the only
-    # way to find those tracks. One-word titles used to be excluded here, which made
-    # "Rihanna - Disturbia" unfindable; their results are filtered to files whose path
-    # names the artist (see search_multi_strategy_native), so a one-word title can't
-    # pull in a different artist's song.
+    # way to find those tracks. Ranking keeps only files whose path names the artist,
+    # so this can't pull in a different artist's song.
     if cleaned_track:
         queries.append(cleaned_track)
     first_artist = artist.split()[0] if artist.split() else artist
@@ -384,20 +395,9 @@ async def search_multi_strategy_native(
         merged = merge_search_results(responses)
         if not merged:
             return []
-        found = await pick_best_results_native(merged, artist, track, reputation=client.reputation,
-                                               better_than=better_than, target_duration=target_duration,
-                                               strict_duration=strict_duration, stats=stats)
-        if len(strip_track_extras(track).split()) == 1:
-            # A one-word title matches many unrelated songs; keep files whose path
-            # names the artist.
-            artist_name = clean_artist_name(artist)
-            before = len(found)
-            found = [c for c in found if words_match(artist_name, c["filename"]) or words_match(artist, c["filename"])]
-            dropped = before - len(found)
-            if stats is not None and dropped:
-                stats["rejected"]["artist_path"] = stats["rejected"].get("artist_path", 0) + dropped
-                stats["kept"] = max(0, stats.get("kept", 0) - dropped)
-        return found
+        return await pick_best_results_native(merged, artist, track, reputation=client.reputation,
+                                              better_than=better_than, target_duration=target_duration,
+                                              strict_duration=strict_duration, stats=stats)
 
     def finish(candidates: list[dict]) -> list[dict]:
         if stats is not None:
