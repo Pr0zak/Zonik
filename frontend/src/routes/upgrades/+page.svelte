@@ -1,6 +1,6 @@
 <script>
 	import { onMount } from 'svelte';
-	import { addToast } from '$lib/stores.js';
+	import { addToast, confirmAction } from '$lib/stores.js';
 	import { jobTypeLabel, formatSize } from '$lib/utils.js';
 	import { api } from '$lib/api.js';
 	import FormatBadge from '../../components/ui/FormatBadge.svelte';
@@ -122,6 +122,12 @@
 	}
 
 	async function startAll() {
+		const n = stats?.pending || 0;
+		if (!(await confirmAction({
+			title: `Start ${n.toLocaleString()} upgrade${n !== 1 ? 's' : ''}?`,
+			body: 'Every pending upgrade is searched for and downloaded, including the ones the current filter hides. Each better copy replaces the file in the library.',
+			confirm: 'Start all', danger: false,
+		}))) return;
 		starting = true;
 		try {
 			const result = await api.startUpgrades({});
@@ -172,6 +178,13 @@
 	}
 
 	async function clearByStatus(status) {
+		const n = stats?.[status] || 0;
+		if (!(await confirmAction({
+			title: `Clear ${n.toLocaleString()} ${status} upgrade${n !== 1 ? 's' : ''}?`,
+			body: 'They are removed from this list. Music files are not touched.'
+				+ (status === 'failed' ? ' Their failed attempts are forgotten, so the next scan can try these tracks again.' : ''),
+			confirm: `Clear ${status}`,
+		}))) return;
 		try {
 			const result = await api.clearUpgrades(status);
 			addToast(`Cleared ${result.deleted} ${status} upgrades`, 'success');

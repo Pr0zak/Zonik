@@ -82,7 +82,7 @@
 
 	function selectAllInferior() {
 		selected = new Set(
-			(data?.groups || []).flatMap(g => g.tracks.filter(t => !t.is_best && !t.is_favorite).map(t => t.id))
+			displayGroups.flatMap(g => g.tracks.filter(t => !t.is_best && !t.is_favorite).map(t => t.id))
 		);
 	}
 
@@ -91,9 +91,11 @@
 	}
 
 	function autoResolve() {
-		const ids = (data?.groups || []).flatMap(g =>
+		// Only the groups on screen: with a filter or search on, the rest must not be touched.
+		const ids = displayGroups.flatMap(g =>
 			g.tracks.filter(t => !t.is_best && !t.is_favorite).map(t => t.id)
 		);
+		if (!ids.length) { addToast('Nothing to remove in the groups shown', 'info'); return; }
 		selected = new Set(ids);
 		confirmModal = 'auto';
 	}
@@ -190,6 +192,7 @@
 		executing = true;
 		try {
 			const result = await api.removeDuplicates(removeIds, deleteFiles);
+			if (result.files_failed) addToast(`${result.files_failed} file${result.files_failed !== 1 ? 's' : ''} couldn't be deleted from disk`, 'error');
 			addToast(
 				`Removed ${result.removed} duplicate${result.removed !== 1 ? 's' : ''}${deleteFiles ? `, deleted ${result.files_deleted} file${result.files_deleted !== 1 ? 's' : ''}` : ''}`,
 				'success'
@@ -294,6 +297,12 @@
 		return allTracks.filter(t => selected.has(t.id) && t.is_favorite).length;
 	});
 
+	// Selected earlier, then hidden by the filter or search: still removed, so say so.
+	let selectedHiddenCount = $derived.by(() => {
+		const shown = new Set(displayGroups.flatMap(g => g.tracks.map(t => t.id)));
+		return [...selected].filter(id => !shown.has(id)).length;
+	});
+
 	let selectedTotalSize = $derived.by(() => {
 		if (!data?.groups) return 0;
 		const allTracks = data.groups.flatMap(g => g.tracks);
@@ -353,7 +362,7 @@
 				</select>
 			{/snippet}
 			{#snippet row2Left()}
-				<span class="text-xs text-[var(--ink-2)] tabular-nums font-medium mr-1">{selected.size} selected</span>
+				<span class="text-xs text-[var(--ink-2)] tabular-nums font-medium mr-1">{selected.size} selected{selectedHiddenCount ? ` (${selectedHiddenCount} not shown)` : ''}</span>
 				<button onclick={selectAllInferior} class="px-2.5 py-1 rounded-md text-xs font-medium bg-[var(--color-accent)]/15 text-[var(--color-accent-light)] hover:bg-[var(--color-accent)]/25 transition-colors whitespace-nowrap">Select lower-quality copies</button>
 				<button onclick={deselectAll} class="px-2.5 py-1 rounded-md text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] bg-[var(--surface-container-high)] hover:bg-[var(--surface-container-highest)] transition-colors whitespace-nowrap">Deselect</button>
 				<button onclick={expandAll} class="px-2.5 py-1 rounded-md text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] bg-[var(--surface-container-high)] hover:bg-[var(--surface-container-highest)] transition-colors flex items-center gap-1 whitespace-nowrap">
@@ -583,7 +592,7 @@
 				<div>
 					{#if confirmModal === 'auto'}
 						<p class="text-sm text-[var(--text-primary)]">
-							This will remove <span class="font-bold">{selected.size}</span> non-best track{selected.size !== 1 ? 's' : ''} across all groups, keeping the best quality version{selectedFavCount > 0 ? '' : ' and all favorited tracks'}.
+							This will remove <span class="font-bold">{selected.size}</span> non-best track{selected.size !== 1 ? 's' : ''} in {displayGroups.length === (data?.groups?.length || 0) ? 'all' : 'the'} {displayGroups.length} group{displayGroups.length !== 1 ? 's' : ''}{displayGroups.length === (data?.groups?.length || 0) ? '' : ' shown'}, keeping the best quality version{selectedFavCount > 0 ? '' : ' and all favorited tracks'}.
 						</p>
 					{:else}
 						<p class="text-sm text-[var(--text-primary)]">
@@ -591,6 +600,9 @@
 								? `This will remove ${selected.size} track${selected.size !== 1 ? 's' : ''} from the library and delete their files from disk.`
 								: `This will remove ${selected.size} track${selected.size !== 1 ? 's' : ''} from the library. The files stay on disk.`}
 						</p>
+					{/if}
+					{#if selectedHiddenCount > 0}
+						<p class="text-xs text-amber-400 mt-1">Includes {selectedHiddenCount} not shown with the current filter</p>
 					{/if}
 					{#if selectedFavCount > 0}
 						<p class="text-xs text-amber-400 mt-1 flex items-center gap-1">
