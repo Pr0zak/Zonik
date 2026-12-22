@@ -62,6 +62,25 @@ class MixTest {
         assertEquals(1, pick(listOf(track("Beyoncé"), track("Mahalia")), MixRequest(artists = listOf("beyonce"))).size)
     }
 
+    @Test fun `a misheard artist is still found`() {
+        val charli = List(14) { track("Charli xcx", genre = "Pop") }
+        val tracks = charli + List(40) { track("Other $it", genre = "Pop") } + track("Slowdive", genre = "Pop")
+        for (said in listOf("Charlie XCX", "Charli X C X", "Charly xcx")) {
+            val got = pick(tracks, MixRequest(artists = listOf(said), genres = listOf("pop")))
+            assertEquals(said, charli.map { it.id }.toSet(), got.map { it.id }.toSet())
+        }
+        // Short names are too easy to mistake for one another.
+        assertTrue(pick(listOf(track("Muse")), MixRequest(artists = listOf("Muso"))).isEmpty())
+    }
+
+    @Test fun `someone who is not in the library is left to the server`() {
+        val pop = List(30) { track("Pop $it", genre = "Pop") }
+        val r = MixRequest(artists = listOf("Saturday Night Live"), genres = listOf("pop"))
+        assertTrue(MixPicker.pick(pop, r, 20, Random(1), "play Saturday Night Live songs").isEmpty())
+        // Artists the model added itself don't stop a mix by genre.
+        assertEquals(20, MixPicker.pick(pop, r, 20, Random(1), "play cheerful pop").size)
+    }
+
     @Test fun `a theme keeps to the theme`() {
         val xmas = List(14) { track("X$it", title = "Christmas $it", genre = "Jazz") }
         val got = pick(xmas + List(50) { track("J$it", genre = "Jazz") },

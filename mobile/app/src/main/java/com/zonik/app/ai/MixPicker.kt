@@ -14,11 +14,18 @@ object MixPicker {
         request: MixRequest,
         size: Int,
         random: Random = Random.Default,
+        query: String = "",
     ): List<TrackEntity> {
         if (request.isEmpty) return emptyList()
-        val artists = request.artists.map(::plain).filter { it.isNotBlank() }
+        val asked = request.artists.map(::plain).filter { it.isNotBlank() }
+        val artists = inLibrary(asked, tracks)
+        // Someone asked for by name who isn't here: genre picks would be a random mix under
+        // their name, so leave it to the server.
+        if (artists.isEmpty() && asked.any { it in plain(query) }) return emptyList()
         val genres = request.genres.map(::plain).filter { it.isNotBlank() }
         val words = request.words.map(::plain).filter { it.isNotBlank() }
+        // Nothing else to go on, and without this the whole library would fit.
+        if (asked.isNotEmpty() && artists.isEmpty() && genres.isEmpty() && words.isEmpty()) return emptyList()
         val byContent = artists.isNotEmpty() || genres.isNotEmpty() || words.isNotEmpty()
 
         class Hit(val track: TrackEntity, val artist: Boolean, val word: Boolean, val score: Double)
@@ -47,6 +54,43 @@ object MixPicker {
         else hits.sortedByDescending { it.score }
         val perArtist = if (artists.isNotEmpty()) size else maxOf(3, size / 10)
         return apart(take(ranked.map { it.track }, size, perArtist))
+    }
+
+    /**
+     * The [asked] names as the library writes them. Speech and the model misspell names
+     * ("Charlie XCX" for Charli xcx), so a name that isn't there takes the closest one.
+     */
+    private fun inLibrary(asked: List<String>, tracks: List<TrackEntity>): List<String> {
+        if (asked.isEmpty()) return emptyList()
+        val known = tracks.mapTo(HashSet()) { plain(it.artist) }
+        return asked.mapNotNull { name ->
+            if (known.any { name in it }) return@mapNotNull name
+            val letters = name.replace(" ", "")
+            val allowed = when {
+                letters.length >= 9 -> 2
+                letters.length >= 5 -> 1
+                else -> 0 // too short to tell a slip from another name
+            }
+            known.filter { it.isNotBlank() }
+                .map { it to distance(letters, it.replace(" ", ""), allowed) }
+                .filter { it.second <= allowed }
+                .minByOrNull { it.second }?.first
+        }.distinct()
+    }
+
+    /** Letters to change, add or drop to get from [a] to [b]; more than [max] is just "more". */
+    private fun distance(a: String, b: String, max: Int): Int {
+        if (kotlin.math.abs(a.length - b.length) > max) return max + 1
+        var row = IntArray(b.length + 1) { it }
+        for (i in a.indices) {
+            val next = IntArray(b.length + 1)
+            next[0] = i + 1
+            for (j in b.indices) {
+                next[j + 1] = minOf(row[j + 1] + 1, next[j] + 1, row[j] + if (a[i] == b[j]) 0 else 1)
+            }
+            row = next
+        }
+        return row[b.length]
     }
 
     /** The first [size], at most [perArtist] by one artist unless there is nothing else; one copy of each song. */

@@ -32,7 +32,7 @@ class PhoneMixer @Inject constructor(
 
     /**
      * Null when the phone can't make one (no Gemini Nano, switched off, blocked because the
-     * app isn't on screen, no answer, or nothing in the library fits): ask the server then.
+     * app isn't on screen, no answer, the named artist isn't in the library, or nothing fits): ask the server then.
      */
     suspend fun mix(query: String, size: Int, timeoutMs: Long = 20_000L): Mix? {
         if (!available()) return null
@@ -42,7 +42,7 @@ class PhoneMixer @Inject constructor(
             val playable = if (isOnline()) all else all.filter { it.offlineCached }
             val request = phoneAi.ask(MixRequest.prompt(query, MixPicker.commonGenres(all)), timeoutMs)
                 ?.let(MixRequest::parse) ?: return@withContext null
-            val picked = MixPicker.pick(playable, request, size)
+            val picked = MixPicker.pick(playable, request, size, query = query)
             DebugLog.d("PhoneMixer", "$request -> ${picked.size} of ${playable.size} tracks")
             if (picked.isEmpty()) null else Mix(request.name.ifBlank { "Your mix" }, picked.map { it.toDomain() })
         }
