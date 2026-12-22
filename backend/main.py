@@ -435,6 +435,21 @@ async def health():
     return JSONResponse(result, status_code=200 if result["ok"] else 503)
 
 
+def _spa_file(build: Path, path: str) -> Path:
+    """The file to serve for a page request: the one named inside the build folder, else
+    index.html. The path comes from an unauthenticated request and can be absolute
+    ("//etc/passwd") or climb out with "..", so anything that resolves outside is refused."""
+    index = build / "index.html"
+    try:
+        root = build.resolve()
+        file = (root / path).resolve()
+        if file.is_relative_to(root) and file.is_file():
+            return file
+    except (OSError, ValueError, RuntimeError):  # over-long name, NUL byte, symlink loop
+        pass
+    return index
+
+
 frontend_build = Path(__file__).parent.parent / "frontend" / "build"
 if frontend_build.exists():
     from fastapi.responses import FileResponse
@@ -449,7 +464,4 @@ if frontend_build.exists():
         # browsers cached the page and tv-shaders.json for hours after a deploy, so new
         # effects and settings did not show up. The hashed files under /_app stay cacheable.
         headers = {"Cache-Control": "no-cache"}
-        file = frontend_build / path
-        if file.is_file():
-            return FileResponse(file, headers=headers)
-        return FileResponse(frontend_build / "index.html", headers=headers)
+        return FileResponse(_spa_file(frontend_build, path), headers=headers)
