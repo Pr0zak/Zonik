@@ -14,7 +14,10 @@ data class TrackBeats(
     companion object {
         fun from(trackId: String, r: TrackBeatsResponse): TrackBeats {
             val grid = if (r.status == "ready" && r.bpm != null && r.downbeatS != null) {
-                BeatGrid(r.bpm, r.downbeatS * 1000f, r.beatsPerBar ?: 4, r.drops, r.barEnergy)
+                BeatGrid(
+                    r.bpm, r.downbeatS * 1000f, r.beatsPerBar ?: 4, r.drops, r.barEnergy,
+                    r.choruses.filter { it.size == 2 && it[1] > it[0] }.map { it[0] until it[1] },
+                )
             } else null
             return TrackBeats(trackId, grid, r.key, r.scale, r.energy)
         }
@@ -91,6 +94,10 @@ val JOURNEY_INTERLUDES: List<DemoEffect> = DemoEffect.entries.filter { !it.world
  * For the last bar before it (1.2 to 3 s), the gate is up and closing in, so the camera
  * passes through it as the portal opens.
  *
+ * With [followSong] and the choruses known, a chorus comes first: the change lands on its start and
+ * goes to the song's own chorus world ([chorusWorld]), the same one each time, which stays until
+ * the chorus ends. It is a detour: the route goes on where it was.
+ *
  * With [interludes], every [INTERLUDE_EVERY]th change stops in one of them for a few bars on the
  * way to the next world. Its gate goes up like a world's, with the scene playing inside it
  * ([LiveScene]), when [showsInGate] says it can; one that cannot has no gate and wipes in.
@@ -118,6 +125,7 @@ class JourneySequencer {
     private var targetMs = 0L
     private var plannedWith: BeatClock? = null
     private var plannedSynced = false
+    private var planFollows = false
     private var planned = false
 
     /** How long each world lasts against normal (JourneyOptions): phrases and minimums scale. */
@@ -125,6 +133,14 @@ class JourneySequencer {
 
     /** How long an interlude stays: 0 a short stop, 1 a proper visit, 2 as long as a world. */
     var sceneLength = 1
+
+    /** Whether choruses set the changes. */
+    var followSong = false
+    /** The change being waited for is a chorus's start. */
+    var toChorus = false
+        private set
+    /** The world on screen is a chorus's, outside the route. */
+    private var detour = false
 
     /** The viewer's more and less votes (EffectVotes), and what decides which tracks skip a "less". */
     var votes: Map<String, Int> = emptyMap()
@@ -144,6 +160,8 @@ class JourneySequencer {
         gate = 0f
         planned = false
         plannedWith = null
+        toChorus = false
+        detour = false
     }
 
     /**
@@ -166,11 +184,13 @@ class JourneySequencer {
         if (w == null || (w !in ws && !inInterlude)) {
             world = if (current.world && current in ws) current else EffectVotes.route(ordered(ws, order), votes, voteSeed).first()
             position = -1
+            detour = false
             leaveNow = false
             planned = false
         }
         // The clock is rebuilt when a track's grid arrives and syncs a moment later: plan again
         // with the better one, unless the gate is already up.
+        if (planned && planFollows != followSong && gate == 0f) planned = false
         val clockChanged = clock !== plannedWith || (clock?.synced == true) != plannedSynced
         if (!planned || (clockChanged && gate == 0f)) plan(clock, nowMs)
         if (transitioning || ws.size < 2) {
@@ -200,14 +220,20 @@ class JourneySequencer {
         // Due. On a tempo the moment is the beat itself; without one, wait for a kick.
         val onBeat = clock?.hasTempo == true || kick > 0.9f || left < -KICK_WAIT_MS
         if (!onBeat) return
+        val asked = leaveNow
         leaveNow = false
         val o = EffectVotes.route(ordered(ws, order), votes, voteSeed)
-        if (inInterlude) {
+        if (toChorus && !asked) {
+            afterInterlude = null
+            detour = true
+            world = chorusWorld(ws)
+        } else if (inInterlude) {
             world = afterInterlude
             afterInterlude = null
         } else {
             // A route that changed under the flight (a new track, a vote) is picked up at this world.
-            if (o.getOrNull(position) != world) position = o.indexOf(world)
+            if (!detour && o.getOrNull(position) != world) position = o.indexOf(world)
+            detour = false
             position = (position + 1) % o.size
             if (o[position] == world) position = (position + 1) % o.size
             val nextWorld = o[position]
@@ -232,6 +258,12 @@ class JourneySequencer {
         plan(clock, nowMs)
     }
 
+    /** The world a song's choruses play in: an open one, for the room, the same all through the song. */
+    private fun chorusWorld(ws: List<DemoEffect>): DemoEffect {
+        val liked = ws.filter { (votes[it.name] ?: 0) >= 0 }.ifEmpty { ws }
+        return ordered(liked.filter { JourneyWorld.of(it).large.isNotEmpty() }.ifEmpty { liked }, voteSeed).first()
+    }
+
     /** The next scene in this track's order, votes included. */
     private fun pickScene(order: Int): DemoEffect? {
         if (interludes.isEmpty()) return null
@@ -253,11 +285,20 @@ class JourneySequencer {
         plannedWith = clock
         plannedSynced = clock?.synced == true
         planned = true
+        planFollows = followSong
         targetBeat = Double.NaN
         val minMs = MIN_WORLD_MS * lengthScale
         val phrase = (PHRASE_BEATS * lengthScale).toInt().coerceAtLeast(8)
         val scene = afterInterlude != null
+        val known = clock?.takeIf { followSong && it.knowsChoruses }
+        val chorus = known?.msToChorus(nowMs, CHORUS_MIN_MS, minMs + DROP_WINDOW_MS * lengthScale)
+        val chorusEnd = if (detour) known?.msToChorusEnd(nowMs)?.takeIf { it in CHORUS_MIN_MS..MAX_PLAN_MS * lengthScale * 0.9f } else null
+        toChorus = chorus != null && chorusEnd == null
+        // A flat effect does not cut in on a chorus; it comes at the change after.
+        if (toChorus) nextScene = null
         val ms = when {
+            chorusEnd != null -> chorusEnd
+            chorus != null -> chorus
             // A scene goes out on the drop if one is near by then, or at the end of its bars.
             scene && clock != null && clock.hasTempo -> {
                 val least = SCENE_MIN_MS[sceneLength]
@@ -287,6 +328,8 @@ class JourneySequencer {
         const val MIN_WORLD_MS = 20_000f
         const val DROP_WINDOW_MS = 30_000f
         const val FALLBACK_WORLD_MS = 24_000f
+        /** A chorus nearer than this leaves no time to arrive for it. */
+        const val CHORUS_MIN_MS = 6_000f
         const val PHRASE_BEATS = 32
         /** Every this many world changes, one goes by way of an interlude. */
         const val INTERLUDE_EVERY = 2
@@ -629,7 +672,12 @@ class JourneyMotion(seed: Int = 1) {
     private var lastPhrase = Long.MIN_VALUE
     private var nextTurnAtMs = 0L
 
-    fun update(clock: BeatClock?, nowMs: Long, dt: Float, camZ: Double, unitsPerSec: Float, path: JourneyPath) {
+    /** In a chorus the colours turn to the far side of the wheel and stay, the same every time. */
+    private var wasChorus = false
+
+    fun update(clock: BeatClock?, nowMs: Long, dt: Float, camZ: Double, unitsPerSec: Float, path: JourneyPath, chorus: Boolean = false) {
+        if (chorus && !wasChorus) hueTarget = kotlin.math.ceil(hue - 0.4f) + 0.5f
+        wasChorus = chorus
         // Phrases: 16 beats with a tempo, 20 s without.
         val phrase = if (clock != null && clock.hasTempo) {
             kotlin.math.floor(clock.beatAt(nowMs) / 16.0).toLong()
@@ -637,7 +685,7 @@ class JourneyMotion(seed: Int = 1) {
             nowMs / 20_000L
         }
         if (phrase != lastPhrase) {
-            if (lastPhrase != Long.MIN_VALUE) hueTarget += 0.12f + random.nextFloat() * 0.2f
+            if (lastPhrase != Long.MIN_VALUE && !chorus) hueTarget += 0.12f + random.nextFloat() * 0.2f
             val m = ((phrase % 4) + 4) % 4
             styleTarget = if (m == 1L || m == 2L) 1f else 0f
             lastPhrase = phrase
@@ -1043,6 +1091,7 @@ data class JourneyWorld(
  * - [skins]: pattern effects covering walls and floors.
  * - [bends]: on a drop the world itself bends for two bars (needs [drops]).
  * - [sceneLength]: how long those flat effects stay, 0 short to 2 long.
+ * - [song]: calm verses, tension before a chorus, bigger and brighter in it (SongShape).
  * - [drums]: snares crack light across the walls, hi-hats glint on them and on the rings.
  */
 data class JourneyOptions(
@@ -1103,6 +1152,8 @@ data class JourneyOptions(
     val drums: Boolean = true,
     /** How long a flat effect on the way stays (JourneySequencer.sceneLength). */
     val sceneLength: Int = 1,
+    /** The flight follows the song's verses and choruses (SongShape). */
+    val song: Boolean = true,
 ) {
     /** What the glow slider means to the blit. */
     val glowAmount: Float get() = GLOW[glow.coerceIn(0, 4)]
@@ -1134,7 +1185,7 @@ data class JourneyOptions(
         listOf(
             length, speed, b(rings), b(fish), b(shuffle), ringPattern, style,
             b(camera), b(drops), b(weather), b(boards), b(mirror), b(kickFx), b(interludes), moments, momentRate, b(glimpses), b(only), momentLength, lyrics, lyricRate, lyricStyle, b(lyricClean),
-            glow, intensity, b(noFlash), b(lightTrails), b(flares), b(shatter), portal, b(skies), b(skins), b(bends), b(drums), sceneLength,
+            glow, intensity, b(noFlash), b(lightTrails), b(flares), b(shatter), portal, b(skies), b(skins), b(bends), b(drums), sceneLength, b(song),
         ).joinToString(",")
 
     private fun b(v: Boolean) = if (v) 1 else 0
@@ -1189,6 +1240,7 @@ data class JourneyOptions(
                 bends = p.getOrNull(32)?.let { it != 0 } ?: d.bends,
                 drums = p.getOrNull(33)?.let { it != 0 } ?: d.drums,
                 sceneLength = p.getOrNull(34)?.takeIf { it in 0..2 } ?: d.sceneLength,
+                song = p.getOrNull(35)?.let { it != 0 } ?: d.song,
             )
         }
     }

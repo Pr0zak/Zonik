@@ -117,6 +117,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
     /** Set while drawing the incoming effect of a transition, so it gets [lookNext]. */
     private var drawingIncoming = false
 
+    /** The look for the world coming up: a chorus's is drawn from the song alone, so it returns the same. */
     private fun newLook(): Look {
         // Mixed never picks the mode on screen again, so every change visibly changes colour.
         val mode = if (colorMode == "MIXED") {
@@ -128,7 +129,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         // at the next portal instead of popping the walls mid-flight. Each world also gets a
         // fresh style and its own turn round the palette (a hue offset), so even with the
         // album's colours every world change brings a new colour theme.
-        val r = kotlin.random.Random
+        val r = if (song.inChorus) kotlin.random.Random(journeyLook.order) else kotlin.random.Random
         return Look(
             mode, randomVividPalette(),
             journeyLook.copy(
@@ -221,8 +222,13 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
 
     /** A drop's freeze and shatter, and the frame it holds. */
     private val shatter = DropShatter()
+    /** Verses and choruses. */
+    private val song = SongShape()
     private var shatterProgram: Program? = null
     private var frozen: Target? = null
+    /** The pieces in flight are drawn at half size: at full size some breaks took the G31 to 12 fps. */
+    private var pieces: Target? = null
+    private var copyProgram: Program? = null
     /** The kick as drawn: scaled by the intensity, and with no flashing eased into a swell. */
     private var kickSwell = 0f
 
@@ -456,6 +462,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         lyricProgram = buildPass(LYRIC_FRAGMENT)
         glowProgram = buildPass(GLOW_FRAGMENT)
         shatterProgram = buildPass(SHATTER_FRAGMENT)
+        copyProgram = buildPass(COPY_FRAGMENT)
         flockProgram = buildPass(FLOCK_FRAGMENT, FLOCK_VERTEX).also {
             flockShape = GLES20.glGetAttribLocation(it.id, "aShape")
             flockFish = GLES20.glGetAttribLocation(it.id, "aFish")
@@ -467,6 +474,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         glowCurrent = null
         glowNext = null
         frozen = null
+        pieces = null
         liveTarget = null
         liveSmall = null
         liveLand = null
@@ -553,6 +561,8 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         glowCurrent = makeGlowSet()
         glowNext = makeGlowSet()
         frozen = makeTarget()
+        pieces?.let { deleteTarget(it) }
+        pieces = makeTarget(alpha = true, width = surfaceWidth / 2, height = surfaceHeight / 2)
         liveTarget = makeTarget(width = LiveScene.WIDTH, height = LiveScene.HEIGHT)
         liveSmall = makeTarget(width = LiveScene.SMALL_WIDTH, height = LiveScene.SMALL_HEIGHT)
         liveLand = makeTarget(alpha = true, width = LiveScene.LAND_WIDTH, height = LiveScene.LAND_HEIGHT)
@@ -645,7 +655,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
             val camZ = phase * 3.0 * Math.PI
             path.easeHills((next ?: current) == DemoEffect.COASTER, dt)
             coaster.update(travel)
-            motion.update(beatClock, now, dt, camZ, cruiseUnits, path)
+            motion.update(beatClock, now, dt, camZ, cruiseUnits, path, chorus = song.inChorus)
             camera.update(dt, camZ, path)
             landmarks.update(JourneyWorld.of(next ?: current), travel, camZ, cruiseUnits, beatClock, now, dt, path)
             roll.update(dt, beatClock, now)
@@ -691,7 +701,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         shown = next ?: current
         val caught = shatter.update(
             dt, beatClock, System.currentTimeMillis(), o.shatter && o.drops && fade >= 1f,
-            dropNow = shown.world && director.dropAge == 0f,
+            dropNow = shown.world && director.dropAge == 0f, noFlash = o.noFlash,
         )
         // The frame already on screen is gone by now, so the one caught is this one, drawn below.
         advanceLyrics(dt)
@@ -743,7 +753,10 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
             draw(current, wipe = transition, incomingSide = false)
             draw(incoming, wipe = transition, incomingSide = true)
         }
-        if (caught) catchFrame()
+        if (caught) {
+            catchFrame()
+            DebugLog.d("DemoRenderer", "Drop break ${shatter.kind}")
+        }
         if (shatter.active) drawShatter()
         // The flying words over everything.
         drawLyrics()
@@ -950,9 +963,28 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
     private fun drawShatter() {
         val prog = shatterProgram ?: return
         val t = frozen ?: return
+        if (shatter.progress <= 0f) {
+            // Held: the whole picture, sharp.
+            drawWith(prog, current, -1f, false, 1f, prevTex = t.tex, srcTex = 0)
+            return
+        }
+        val small = pieces ?: return
+        val copy = copyProgram ?: return
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, small.fbo)
+        GLES20.glViewport(0, 0, surfaceWidth / 2, surfaceHeight / 2)
+        drawWith(prog, current, -1f, false, 1f, prevTex = t.tex, srcTex = 0)
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+        GLES20.glViewport(0, 0, surfaceWidth, surfaceHeight)
+        GLES20.glUseProgram(copy.id)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, small.tex)
+        copy.uniforms["uCur"]?.let { if (it >= 0) GLES20.glUniform1i(it, 0) }
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
-        drawWith(prog, current, -1f, false, 1f, prevTex = t.tex, srcTex = 0)
+        GLES20.glEnableVertexAttribArray(copy.aPos)
+        GLES20.glVertexAttribPointer(copy.aPos, 2, GLES20.GL_FLOAT, false, 0, quad)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        GLES20.glDisableVertexAttribArray(copy.aPos)
         GLES20.glDisable(GLES20.GL_BLEND)
     }
 
@@ -1069,7 +1101,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
     }
 
     /** The director's lens, widened by a hyperspace punch. */
-    private fun lensNow(): Float = director.lens * moments.lens
+    private fun lensNow(): Float = director.lens * moments.lens * song.lens
 
     /** The worlds' camera roll: halls and open worlds with a floor bank gently, lattices roll right round. */
     private fun journeyRoll(e: DemoEffect): Float {
@@ -1173,6 +1205,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
             // The gate belongs to the world being left, never the one arrived in.
             u1("uGate", if (drawingIncoming) 0f else journey.gate)
             u2("uSeed", look.journey.hue, look.journey.density)
+            u2("uSong", song.grey, song.light)
             u1("uStyle", look.journey.style.toFloat())
             setJourneyCamera(e)
             uniforms["uMood"]?.let {
@@ -1252,7 +1285,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         uniforms["uGlowStep"]?.let {
             if (it >= 0) GLES20.glUniform4f(it, glowStep, if (journeyOptions.lightTrails) LIGHT_TRAILS else 0f, 1f / GLOW_W, 1f / GLOW_H)
         }
-        uniforms["uShatter"]?.let { if (it >= 0) GLES20.glUniform2f(it, shatter.progress, shatter.param) }
+        uniforms["uShatter"]?.let { if (it >= 0) GLES20.glUniform3f(it, shatter.progress, shatter.param, shatter.kind.toFloat()) }
         u1("uBeat", beatClock?.anticipation(System.currentTimeMillis()) ?: 0f)
         val c = when (look.mode) {
             "RANDOM" -> look.random
@@ -1378,18 +1411,20 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         }
         lastOnset = target.onset
         hearDrums(dt)
+        song.update(dt, beatClock, System.currentTimeMillis(), on = effect == DemoEffect.JOURNEY && journeyOptions.song)
+        if (song.hit) DebugLog.d("DemoRenderer", "Chorus")
         kick *= exp(-dt * KICK_DECAY)
         kickSwell += (kick * 0.6f - kickSwell) * (1f - exp(-dt * SWELL_RATE))
 
         // Bass is the throttle; the kick is a shove.
         // The open sky flies faster: there is room, and the structures are far apart.
         // The open worlds fly faster: there is room, and their landmarks are far apart.
-        val worldSpeed = if (current.world) lookCurrent.journey.speed * JourneyWorld.of(current).speed * journeyOptions.speedScale else 1f
+        val worldSpeed = if (current.world) lookCurrent.journey.speed * JourneyWorld.of(current).speed * journeyOptions.speedScale * song.speed else 1f
         var speed = (CRUISE + low * 0.55f + kick * 0.9f) * worldSpeed
         if (current.world) {
             // The worlds glide: bass sets the pace, eased, and kicks show as light, not lurches.
             val target = (CRUISE + low * 0.55f) * worldSpeed
-            worldSpeedNow += (target - worldSpeedNow) * (1f - exp(-dt * 1.5f))
+            worldSpeedNow += (target - worldSpeedNow) * (1f - exp(-dt * (if (song.sinceHit < 1f) 5f else 1.5f)))
             speed = worldSpeedNow
         } else {
             worldSpeedNow = speed
@@ -1643,6 +1678,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         }
         journey.lengthScale = journeyOptions.lengthScale
         journey.sceneLength = journeyOptions.sceneLength
+        journey.followSong = journeyOptions.song
         journey.votes = votes
         journey.voteSeed = journeyLook.order
         if (moveOnDue) journey.moveOn()
@@ -2093,7 +2129,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
             "uPre", "uPer", "uCyc0", "uCyc1", "uCyc2", "uSkip", "uA", "uZ0",
             "uSpectrum", "uRings", "uWave", "uTitle", "uTitleAspect", "uPrev", "uPx", "uHeight", "uTunnel", "uBlitScale", "uRainbow", "uDrops", "uKicks",
             "uPath", "uPathOn", "uGate", "uSeed", "uCam", "uCell", "uMood", "uMarks",
-            "uMarkScr", "uCamRo", "uCamFw", "uCamRt", "uCamUp", "uLens", "uHistory", "uSky", "uFall", "uDrop", "uBend", "uHit", "uBoard", "uBoard2", "uKickFx", "uMoment", "uLyric", "uLyric2", "uWordAspect", "uFlip", "uDepthOut", "uHoops", "uFlockStyle", "uStyle", "uCovers", "uTrack", "uLive", "uLiveK",
+            "uMarkScr", "uCamRo", "uCamFw", "uCamRt", "uCamUp", "uLens", "uHistory", "uSky", "uFall", "uDrop", "uBend", "uHit", "uSong", "uBoard", "uBoard2", "uKickFx", "uMoment", "uLyric", "uLyric2", "uWordAspect", "uFlip", "uDepthOut", "uHoops", "uFlockStyle", "uStyle", "uCovers", "uTrack", "uLive", "uLiveK",
             "uC0", "uC1", "uC2", "uTex",
         )
 

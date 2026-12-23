@@ -464,7 +464,9 @@ async def get_track_analysis(track_id: str, db: AsyncSession = Depends(get_db)):
     }
 
 
-def _beat_grid_payload(row: "TrackBeatGrid", analysis: TrackAnalysis | None) -> dict:
+def _beat_grid_payload(row: "TrackBeatGrid", analysis: TrackAnalysis | None, lines: list | None = None) -> dict:
+    from backend.services import song_sections
+
     out: dict = {"status": row.status}
     if row.status == "ready":
         out.update({
@@ -475,6 +477,9 @@ def _beat_grid_payload(row: "TrackBeatGrid", analysis: TrackAnalysis | None) -> 
             "bar_energy": json.loads(row.bar_energy or "[]"),
             "drops": json.loads(row.drops or "[]"),
         })
+        out["choruses"], out["choruses_from"] = song_sections.choruses(
+            lines, row.bpm or 0.0, row.downbeat_s or 0.0, row.beats_per_bar or 4, out["bar_energy"],
+        )
     elif row.error:
         out["error"] = row.error
     if analysis is not None:
@@ -489,6 +494,8 @@ async def get_track_beats(track_id: str, db: AsyncSession = Depends(get_db)):
     `status` is `ready` (grid included), `pending` (being worked out now: ask again in a few
     seconds), `none` (no steady beat, or too short: use the tempo alone) or `failed`. The first
     request for a track starts the work in the background and answers `pending` at once.
+    `choruses` are [start bar, end bar) pairs from the timed lyrics, or the loud stretches without
+    them (`choruses_from`), empty when neither says; see backend/services/song_sections.py.
     `key`, `scale` and `energy` come from the stored analysis, for the visualizer's colours
     and speed.
     """
@@ -496,6 +503,7 @@ async def get_track_beats(track_id: str, db: AsyncSession = Depends(get_db)):
 
     from backend.config import get_settings
     from backend.models.analysis import TrackBeatGrid
+    from backend.models.lyrics import TrackLyrics
     from backend.services import beat_grid
 
     analysis = (await db.execute(
@@ -503,7 +511,9 @@ async def get_track_beats(track_id: str, db: AsyncSession = Depends(get_db)):
     )).scalar_one_or_none()
     row = await db.get(TrackBeatGrid, track_id)
     if row is not None and row.version == beat_grid.VERSION:
-        return _beat_grid_payload(row, analysis)
+        lyrics = await db.get(TrackLyrics, track_id)
+        lines = json.loads(lyrics.lines or "[]") if lyrics is not None and lyrics.synced else None
+        return _beat_grid_payload(row, analysis, lines)
     if beat_grid.in_flight(track_id):
         return {"status": "pending"}
 

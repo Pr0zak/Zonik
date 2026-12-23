@@ -75,6 +75,8 @@ DEFAULTS: dict = {
     "journey_bends": True,
     # Snares crack light across the walls, hi-hats glint on them and on the rings.
     "journey_drums": True,
+    # Calm in the verses, tension before a chorus, bigger and brighter in it.
+    "journey_song": True,
     # Moments: short looks over every effect (Moments in the app).
     "moments": 2,
     "moments_rate": 1,

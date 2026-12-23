@@ -111,6 +111,32 @@ async def test_beats_endpoint_pending_then_cached(db_ready, tmp_path, monkeypatc
     assert none == {"status": "none", "error": "No steady beat"}
     assert unknown["status"] == "failed"
     assert len(calls) == 2  # computed once per track, then served from the cache
+    assert ready["choruses"] == [] and ready["choruses_from"] is None
+
+
+@pytest.mark.asyncio
+async def test_beats_endpoint_gives_the_choruses_of_the_stored_lyrics(db_ready):
+    import json
+
+    from backend.api.analysis import get_track_beats
+    from backend.database import async_session
+    from backend.models.analysis import TrackBeatGrid
+    from backend.models.lyrics import TrackLyrics
+    from backend.models.track import Track
+
+    chorus = ["we go up", "we come down", "turn it round", "and up again"]
+    # 120 BPM: two seconds a bar, a line every two bars, choruses at bars 10 and 30.
+    lines = [[(b + 2 * i) * 2000, w] for b in (10, 30) for i, w in enumerate(chorus)]
+    async with async_session() as s:
+        s.add(Track(id="trk-c", title="Song", file_path="c.mp3", format="mp3", bitrate=320))
+        await s.flush()
+        s.add(TrackBeatGrid(track_id="trk-c", status="ready", bpm=120.0, downbeat_s=0.0, beats_per_bar=4,
+                            confidence=0.9, bar_energy=json.dumps([0.8] * 48), drops="[]", version=bg.VERSION))
+        s.add(TrackLyrics(track_id="trk-c", status="found", source="lrc", synced=True, lines=json.dumps(lines)))
+        await s.commit()
+    async with async_session() as db:
+        got = await get_track_beats("trk-c", db)
+    assert got["choruses"] == [[10, 18], [30, 38]] and got["choruses_from"] == "lyrics"
 
 
 @pytest.mark.asyncio

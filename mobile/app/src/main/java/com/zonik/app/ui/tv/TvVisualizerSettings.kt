@@ -304,7 +304,7 @@ internal fun TvVisualizerSettingsContent(
                     SettingRow("No flashing", if (j.noFlash) "On" else "Off") {
                         actions.setJourney(j.copy(noFlash = !j.noFlash))
                     }
-                    SettingRow("Shatter on the drop", if (j.shatter) "On" else "Off") {
+                    SettingRow("Picture breaks on the drop", if (j.shatter) "On" else "Off") {
                         actions.setJourney(j.copy(shatter = !j.shatter))
                     }
                     SettingRow("Journey only", if (j.only) "On" else "Off") {
@@ -369,6 +369,9 @@ internal fun TvVisualizerSettingsContent(
                     }
                     SettingRow("Journey: snares and hi-hats", if (j.drums) "On" else "Off") {
                         actions.setJourney(j.copy(drums = !j.drums))
+                    }
+                    SettingRow("Journey: verses and choruses", if (j.song) "On" else "Off") {
+                        actions.setJourney(j.copy(song = !j.song))
                     }
                     SettingRow("Moments", Moments.MODE_LABELS[j.moments]) {
                         actions.setJourney(j.copy(moments = (j.moments + 1) % Moments.MODE_LABELS.size))

@@ -95,7 +95,7 @@ object EffectVotes {
  * Times a drop's freeze and shatter. With a beat grid the picture freezes [HOLD_BEATS] before the
  * drop and breaks on it; without one it is caught at the drop itself and breaks straight away.
  * Pure logic: the renderer copies the picture when [update] says so, and draws it over the live
- * one while [active].
+ * one while [active]. Each break is one of the ways in [SECONDS], all of them used before any comes again.
  */
 class DropShatter(seed: Int = 83) {
     private val random = kotlin.random.Random(seed)
@@ -107,18 +107,22 @@ class DropShatter(seed: Int = 83) {
     /** A value per break, so no two crack alike. */
     var param = 0f
         private set
+    /** Which break it is: SHATTER_FRAGMENT draws them by this number. */
+    var kind = 0
+        private set
+    private val bag = ArrayDeque<Int>()
     private var holdMs = 0f
     private var since = 99f
 
     /** One frame; true when the picture now on screen should be caught. [dropNow]: a drop was heard. */
-    fun update(dt: Float, clock: BeatClock?, nowMs: Long, on: Boolean, dropNow: Boolean): Boolean {
+    fun update(dt: Float, clock: BeatClock?, nowMs: Long, on: Boolean, dropNow: Boolean, noFlash: Boolean = false): Boolean {
         since += dt
         if (active) {
             if (holdMs > 0f) {
                 holdMs -= dt * 1000f
                 if (holdMs <= 0f) progress = 0.001f
             } else {
-                progress += dt / BREAK_SEC
+                progress += dt / SECONDS[kind]
             }
             if (progress >= 1f || !on) {
                 active = false
@@ -134,12 +138,29 @@ class DropShatter(seed: Int = 83) {
         holdMs = ahead ?: 0f
         progress = if (ahead == null) 0.001f else 0f
         param = random.nextFloat()
+        kind = pick(noFlash)
         return true
+    }
+
+    private fun pick(noFlash: Boolean): Int {
+        if (bag.isEmpty()) {
+            bag += SECONDS.indices.shuffled(random)
+            // The last of one round and the first of the next are two breaks in a row.
+            if (bag.first() == kind) bag.addLast(bag.removeFirst())
+        }
+        val k = bag.removeFirst()
+        return if (noFlash && k == FLASH) pick(noFlash) else k
     }
 
     companion object {
         const val HOLD_BEATS = 0.5f
-        const val BREAK_SEC = 1.1f
+        /**
+         * How long each break takes: triangles, glass from the middle, tumbling blocks, slices, melting,
+         * sucked in and burst, none (a flash and a ring), burning, hexagons flipping, a tear, pixels
+         * flying, a ripple, a zoom, ink.
+         */
+        val SECONDS = floatArrayOf(1.1f, 1.2f, 1.3f, 0.9f, 1.6f, 1.3f, 0.8f, 1.6f, 1.2f, 1.1f, 1.2f, 1.1f, 0.6f, 1.4f)
+        const val FLASH = 6
         /** A drop heard and the grid's own drop are the same one. */
         const val MIN_GAP_SEC = 4f
     }

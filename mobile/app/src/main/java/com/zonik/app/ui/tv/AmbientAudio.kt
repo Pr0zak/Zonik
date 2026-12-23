@@ -245,6 +245,8 @@ data class BeatGrid(
     val drops: List<Int>,
     /** Loudness of each bar from the first downbeat, 0..1. */
     val barEnergy: List<Float> = emptyList(),
+    /** Bars [first, last + 1) of each chorus, in order. */
+    val choruses: List<IntRange> = emptyList(),
 )
 
 /**
@@ -394,6 +396,31 @@ class BeatClock(bpm: Float, val grid: BeatGrid? = null) {
             if (ms in minMs..maxMs) return ms
         }
         return null
+    }
+
+    /** Whether the song's choruses are known and the clock knows where in the song it is. */
+    val knowsChoruses: Boolean get() = synced && hasTempo && grid?.choruses?.isNotEmpty() == true
+
+    /** Which chorus is playing, or -1. Rounded by a hair, so a chorus begins on its own beat. */
+    fun chorusAt(nowMs: Long): Int {
+        if (!knowsChoruses) return -1
+        val g = grid ?: return -1
+        return kotlin.math.floor((beatAt(nowMs) + 0.02) / g.beatsPerBar).toInt().let { bar -> g.choruses.indexOfFirst { bar in it } }
+    }
+
+    /** Milliseconds until the first chorus that starts between [minMs] and [maxMs] from now, or null. */
+    fun msToChorus(nowMs: Long, minMs: Float, maxMs: Float): Float? {
+        if (!knowsChoruses) return null
+        val g = grid ?: return null
+        val now = beatAt(nowMs)
+        return g.choruses.map { ((it.first * g.beatsPerBar - now) * periodMs).toFloat() }.firstOrNull { it in minMs..maxMs }
+    }
+
+    /** Milliseconds until the chorus playing now ends, or null outside one. */
+    fun msToChorusEnd(nowMs: Long): Float? {
+        val i = chorusAt(nowMs)
+        val g = grid ?: return null
+        return if (i < 0) null else (((g.choruses[i].last + 1) * g.beatsPerBar - beatAt(nowMs)) * periodMs).toFloat()
     }
 
     /** The current bar's loudness (0..1) with a synced grid, or null. */

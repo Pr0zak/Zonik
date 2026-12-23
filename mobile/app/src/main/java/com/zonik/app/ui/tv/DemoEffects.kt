@@ -450,20 +450,42 @@ void main() {
 }
 """
 
+/** The break, drawn small, laid over the finished frame: its texture as it is, premultiplied. */
+internal val COPY_FRAGMENT: String = HEADER + """
+uniform sampler2D uCur;
+void main() { gl_FragColor = texture2D(uCur, vPos * 0.5 + 0.5); }
+"""
+
 /**
- * A drop's shatter (DropShatter): the frozen frame in uPrev over the live one, whole while it is
- * held, then broken into triangles that turn, shrink and fly at the viewer. Premultiplied alpha.
+ * How the picture breaks on a drop (DropShatter): the frozen frame in uPrev over the live one,
+ * whole while it is held, then gone in one of fourteen ways. Premultiplied alpha; colour with no
+ * alpha adds light.
  */
 internal val SHATTER_FRAGMENT: String = HEADER + """
-uniform vec2 uShatter;   // 0..1 through the break (0 while held), a value per break
-void main() {
-    vec2 p = vec2(vPos.x * uAspect, vPos.y);
-    float t = uShatter.x;
-    if (t <= 0.0) { gl_FragColor = vec4(prevAt(vPos * 0.5 + 0.5), 1.0); return; }
+uniform vec3 uShatter;   // 0..1 through the break (0 while held), a value per break, which break
+
+const float B_TAU = 6.2831853;
+
+vec2 turned(vec2 v, float a) { float c = cos(a), s = sin(a); return vec2(v.x * c - v.y * s, v.x * s + v.y * c); }
+
+// The frozen picture at p (y -1..1), and whether p is on it at all.
+vec3 pic(vec2 p) { return prevAt(clamp(p / vec2(uAspect, 1.0) * 0.5 + 0.5, 0.0, 1.0)); }
+float onPic(vec2 p) { return step(abs(p.x), uAspect) * step(abs(p.y), 1.0); }
+
+// Smooth noise, 0..1.
+float soft(vec2 q) {
+    vec2 i = floor(q);
+    vec2 f = fract(q);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+               mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+vec4 triangles(vec2 p, float t, float s) {
     vec2 q = p / (1.0 + 1.6 * t * t);
     const float S = 0.3;
     // A grid of triangles, leaning a different way each time.
-    vec2 g = q / S + uShatter.y * 7.0;
+    vec2 g = q / S + s * 7.0;
     vec2 sk = vec2(g.x - g.y * 0.57735, g.y * 1.1547);
     vec2 cell = floor(sk);
     vec2 f = fract(sk);
@@ -473,20 +495,285 @@ void main() {
     vec2 m = cell + (up > 0.5 ? vec2(0.6667) : vec2(0.3333));
     vec2 mid = vec2(m.x + m.y * 0.5, m.y * 0.8660254);
     float k = clamp((t - h * 0.3) / 0.7, 0.0, 1.0);
-    float a = (h - 0.5) * 5.0 * k;
-    vec2 l = g - mid;
-    l = vec2(l.x * cos(a) - l.y * sin(a), l.x * sin(a) + l.y * cos(a)) / max(1.0 - k, 0.02);
-    vec2 w = mid + l;
-    vec2 s2 = vec2(w.x - w.y * 0.57735, w.y * 1.1547);
-    vec2 f2 = s2 - cell;
+    vec2 w = mid + turned(g - mid, (h - 0.5) * 5.0 * k) / max(1.0 - k, 0.02);
+    vec2 f2 = vec2(w.x - w.y * 0.57735, w.y * 1.1547) - cell;
     float up2 = f2.x + f2.y > 1.0 ? 1.0 : 0.0;
     float inside = step(0.0, f2.x) * step(0.0, f2.y) * step(f2.x, 1.0) * step(f2.y, 1.0) * (1.0 - abs(up2 - up));
-    vec2 at = (w - uShatter.y * 7.0) * S / vec2(uAspect, 1.0) * 0.5 + 0.5;
     // A bright rim on each piece, as on broken glass.
     float rim = min(min(f2.x, f2.y), min(min(1.0 - f2.x, 1.0 - f2.y), abs(f2.x + f2.y - 1.0)));
-    vec3 col = prevAt(clamp(at, 0.0, 1.0)) * (1.0 - 0.3 * k) + vivid(uC0) * exp(-rim * 30.0) * 0.5 * smoothstep(0.0, 0.1, t);
+    vec3 col = pic((w - s * 7.0) * S) * (1.0 - 0.3 * k) + vivid(uC0) * exp(-rim * 30.0) * 0.5 * smoothstep(0.0, 0.1, t);
     float al = inside * (1.0 - smoothstep(0.75, 1.0, k));
-    gl_FragColor = vec4(col * al, al);
+    return vec4(col * al, al);
+}
+
+// The nearest point of a scattered set: its cell in xy, and how much nearer it is than the next.
+vec3 nearest(vec2 q) {
+    vec2 c = floor(q);
+    float d1 = 9.0, d2 = 9.0;
+    vec2 id = c;
+    for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+        vec2 n = c + vec2(float(i), float(j));
+        float d = length(n + 0.15 + 0.7 * vec2(hash(n), hash(n + 19.0)) - q);
+        if (d < d1) { d2 = d1; d1 = d; id = n; } else if (d < d2) d2 = d;
+    }
+    return vec3(id, d2 - d1);
+}
+
+// Glass hit in the middle: cracks run outward, then the shards leave in that order.
+vec4 glass(vec2 p, float t, float s) {
+    vec2 off = vec2(s * 23.0, s * 11.0);
+    vec2 g = p / (1.0 + 0.9 * t * t) * 3.0 + off;
+    vec3 n = nearest(g);
+    vec2 seed = n.xy + 0.15 + 0.7 * vec2(hash(n.xy), hash(n.xy + 19.0));
+    float h = hash(n.xy + 5.0);
+    float k = clamp((t - 0.1 - length((seed - off) / 3.0) * 0.22 - h * 0.12) / 0.5, 0.0, 1.0);
+    vec2 w = seed + turned(g - seed, (h - 0.5) * 4.0 * k) / max(1.0 - k * k, 0.02);
+    vec3 n2 = nearest(w);
+    float inside = step(length(n2.xy - n.xy), 0.5) * (1.0 - smoothstep(0.7, 1.0, k));
+    float cracked = smoothstep(0.0, 0.2, t * 12.0 - length(p));
+    vec3 col = pic((w - off) / 3.0) * (1.0 + (h - 0.4) * 0.8 * k);
+    col += mix(vec3(1.0), vivid(uC1), 0.4) * exp(-n2.z * 34.0) * 0.8 * cracked;
+    return vec4(col * inside, inside);
+}
+
+// Blocks tumble as their columns drop.
+vec4 blocks(vec2 p, float t, float s) {
+    const float S = 0.26;
+    float c = floor(p.x / S);
+    float late = hash(vec2(c, s * 50.0)) * 0.3;
+    float f = max(t - late, 0.0);
+    vec2 q = vec2(p.x, p.y + 4.6 * f * f - 0.5 * f);
+    vec2 cell = floor(q / S);
+    vec2 l = fract(q / S) - 0.5;
+    float h = hash(cell + 3.0);
+    float a = f * (3.0 + 5.0 * h);
+    l = turned(l, (h - 0.5) * f * 3.0);
+    vec2 sq = vec2(max(abs(cos(a)), 0.05), max(abs(cos(a * 0.7 * step(0.5, h))), 0.05)) * (1.0 - 0.25 * min(f * 3.0, 1.0));
+    l /= sq;
+    float inside = step(max(abs(l.x), abs(l.y)), 0.5);
+    vec2 at = (cell + 0.5 + l) * S;
+    inside *= step(abs(cell.y * S + S * 0.5), 1.0 + S * 0.5);
+    float rim = 0.5 - max(abs(l.x), abs(l.y));
+    vec3 col = pic(at) * (0.45 + 0.55 * sq.x) + vivid(uC0) * exp(-rim * 22.0) * 0.5 * min(f * 6.0, 1.0);
+    return vec4(col * inside, inside);
+}
+
+// Strips torn sideways, their colours pulled apart.
+vec4 slices(vec2 p, float t, float s) {
+    float y = p.y * 6.0 + soft(vec2(floor(p.y * 9.0), s * 40.0)) * 2.0;
+    float row = floor(y);
+    float h = hash(vec2(row, s * 90.0));
+    float k = max(t - h * 0.35, 0.0);
+    float jit = (hash(vec2(row, floor(t * 24.0))) - 0.5) * 0.25 * smoothstep(0.0, 0.08, t);
+    float dx = (h > 0.5 ? 1.0 : -1.0) * k * k * 11.0 + jit * (1.0 - k);
+    float rgb = 0.03 + 0.12 * min(k * 3.0, 1.0);
+    vec2 q = vec2(p.x - dx, p.y);
+    float al = onPic(q);
+    vec3 col = vec3(pic(q + vec2(rgb, 0.0)).r, pic(q).g, pic(q - vec2(rgb, 0.0)).b);
+    float edge = min(fract(y), 1.0 - fract(y));
+    col += vivid(uC1) * exp(-edge * 26.0) * 0.6 * min(k * 5.0, 1.0);
+    return vec4(col * al, al);
+}
+
+// The picture runs down in drips.
+vec4 melting(vec2 p, float t, float s) {
+    float lane = p.x * 5.0 + s * 30.0;
+    float drip = 0.55 * soft(vec2(lane, 1.0)) + 0.45 * soft(vec2(lane * 3.1, 7.0));
+    float f = max(t * 1.35 - 0.35 * (1.0 - drip), 0.0);
+    float off = f * f * (2.0 + 2.2 * drip) * (1.0 + 0.35 * (p.y + 1.0) * t);
+    vec2 q = vec2(p.x + 0.05 * sin(p.y * 7.0 + lane) * min(f * 3.0, 1.0), p.y + off);
+    float top = 1.0 - q.y;
+    float al = smoothstep(0.0, 0.012, top);
+    vec3 col = pic(q) * (1.0 - 0.25 * min(f, 1.0));
+    // A wet edge along the top of what is left.
+    col += mix(vec3(1.0), vivid(uC0), 0.5) * exp(-top * 28.0) * 0.8 * smoothstep(0.0, 0.1, f);
+    return vec4(col * al, al);
+}
+
+// Wound into the middle, then flung back out as light.
+vec4 suckedIn(vec2 p, float t, float s) {
+    float r = length(p);
+    float k = clamp(t / 0.55, 0.0, 1.0);
+    if (t < 0.55) {
+        float size = max(1.0 - k * k * k, 0.01);
+        vec2 q = turned(p, (s > 0.5 ? 1.0 : -1.0) * k * k * (1.0 + 5.0 * exp(-r * 1.4))) / size;
+        q *= 1.0 + k * 0.5 * exp(-r * 2.0);
+        float al = onPic(q);
+        vec3 col = pic(q) * (1.0 + k * exp(-r * 3.0) * 2.0);
+        // What is behind stays dark until the burst.
+        float dark = (1.0 - al) * 0.75 * smoothstep(0.0, 0.3, k);
+        return vec4(col * al, al + dark);
+    }
+    float b = (t - 0.55) / 0.45;
+    float a = atan(p.y, p.x);
+    float ray = 0.5 + 0.5 * soft(vec2(a * 7.0 + 30.0, s * 20.0));
+    float ring = exp(-abs(r - b * 2.6) * mix(16.0, 6.0, b));
+    vec3 light = mix(vec3(1.0), vivid(uC0), min(b * 2.0, 1.0)) * (ring * 1.3 + ray * exp(-r * 2.0 - b * 5.0) * 1.6) * (1.0 - b);
+    return vec4(light, 0.75 * smoothstep(0.0, 0.2, r - b * 2.8) * (1.0 - b));
+}
+
+// Nothing breaks: a flash and two rings, and the music has moved on.
+vec4 flashed(vec2 p, float t) {
+    float r = length(p);
+    float e = 1.0 - (1.0 - t) * (1.0 - t);
+    vec3 col = vec3(1.0) * exp(-t * 9.0) * 0.3;
+    col += vivid(uC0) * exp(-abs(r - e * 2.6) * 14.0) * (1.0 - t) * 1.2;
+    col += vivid(uC1) * exp(-abs(r - e * 1.7) * 20.0) * (1.0 - t) * 0.8;
+    return vec4(col, 0.0);
+}
+
+// Holes with glowing edges eat the picture.
+vec4 burning(vec2 p, float t, float s) {
+    vec2 q = p * 2.2 + s * 40.0;
+    float n = 0.6 * soft(q) + 0.28 * soft(q * 2.7 + 9.0) + 0.12 * soft(q * 7.0 + 3.0);
+    float d = n - (0.2 + t * 0.85) * smoothstep(0.0, 0.04, t);
+    float al = smoothstep(0.0, 0.015, d);
+    // Charred, then alight, toward the edge.
+    vec3 col = pic(p) * smoothstep(0.0, 0.16, d);
+    vec3 fire = mix(vec3(1.0, 0.85, 0.5), vivid(uC0), 0.45);
+    float edge = exp(-abs(d) * 45.0) * smoothstep(0.0, 0.08, t) * (1.0 - smoothstep(0.85, 1.0, t));
+    return vec4(col * al + fire * edge * 1.5, al);
+}
+
+// The middle of the hexagon a point is in, one apart.
+vec2 hexMid(vec2 q) {
+    const vec2 R = vec2(1.0, 1.7320508);
+    vec2 a = (floor(q / R) + 0.5) * R;
+    vec2 b = floor(q / R + 0.5) * R;
+    vec2 da = q - a, db = q - b;
+    return dot(da, da) < dot(db, db) ? a : b;
+}
+
+// A wave of hexagons turning over, each showing the new picture once it is edge on.
+vec4 hexagons(vec2 p, float t, float s) {
+    const float S = 0.22;
+    vec2 m = hexMid(p / S + s * 5.0);
+    vec2 mid = (m - s * 5.0) * S;
+    vec2 dir = turned(vec2(1.0, 0.0), s * B_TAU);
+    float k = clamp((t * 2.9 + 0.12 - (dot(mid, dir) * 0.5 + 0.9)) * 1.3, 0.0, 1.0);
+    if (k >= 1.0) return vec4(0.0);
+    vec2 l = p - mid;
+    float along = dot(l, dir);
+    l += dir * along * (1.0 / max(cos(k * PI * 0.5), 0.03) - 1.0);
+    float inside = step(length(hexMid((mid + l) / S + s * 5.0) - m), 0.1);
+    vec2 h = abs(l / S);
+    float rim = 0.5 - max(h.x, dot(h, vec2(0.5, 0.8660254)));
+    vec3 col = pic(mid + l) * (1.0 - 0.5 * k) + vivid(uC1) * exp(-abs(rim) * 24.0) * min(k * 4.0, 1.0) * 0.9;
+    return vec4(col * inside, 1.0 - (1.0 - inside) * smoothstep(0.0, 0.5, k));
+}
+
+// Torn in two along a ragged line, the halves pulled apart.
+vec4 torn(vec2 p, float t, float s) {
+    vec2 n = turned(vec2(1.0, 0.0), (s - 0.5) * 2.2);
+    vec2 along = vec2(-n.y, n.x);
+    // The tear runs down the page, then the halves go.
+    float run = smoothstep(0.0, 0.05, t * 14.0 - 2.1 - dot(p, along));
+    float k = max(t - 0.12, 0.0) / 0.88;
+    vec4 o = vec4(0.0);
+    for (int i = 0; i < 2; i++) {
+        float side = i == 0 ? 1.0 : -1.0;
+        vec2 q = turned(p - n * side * k * k * 2.9, side * k * 0.7);
+        float y = dot(q, along);
+        float line = 0.16 * (soft(vec2(y * 3.0, s * 30.0)) - 0.5) + 0.07 * (soft(vec2(y * 14.0, 5.0)) - 0.5);
+        float d = (dot(q, n) - line) * side;
+        float al = smoothstep(0.0, 0.008, d) * onPic(q);
+        // White paper shows along the tear.
+        float paper = (1.0 - smoothstep(0.0, 0.03 + 0.03 * soft(vec2(y * 20.0, side)), d)) * run;
+        vec3 col = mix(pic(q), vec3(0.95), paper);
+        o = max(o, vec4(col * al, al));
+    }
+    return k > 0.0 ? o : vec4(mix(pic(p), o.rgb, o.a), 1.0);
+}
+
+// The picture as pixels, blown outward.
+vec4 pixels(vec2 p, float t, float s) {
+    const float S = 0.07;
+    float grow = 1.0 + 2.6 * t * t + 0.4 * t;
+    vec2 q = turned(p, (s - 0.5) * t * 1.6) / grow;
+    vec2 cell = floor(q / S);
+    vec2 l = fract(q / S) - 0.5;
+    float h = hash(cell + s * 60.0);
+    float k = clamp(t * 1.5 - h * 0.5, 0.0, 1.0);
+    l -= (vec2(hash(cell + 7.0), hash(cell + 13.0)) - 0.5) * 0.5 * k;
+    float size = 0.5 * (1.0 - k);
+    float al = step(max(abs(l.x), abs(l.y)), size + 0.002) * step(k, 0.98);
+    vec3 c = pic((cell + 0.5) * S);
+    vec3 col = mix(pic(q), c, smoothstep(0.0, 0.12, t)) * (1.0 + 1.2 * k * h);
+    al *= onPic(q);
+    return vec4(col * al, al);
+}
+
+// A ring of water runs out from the middle and leaves the new picture behind it.
+vec4 rippled(vec2 p, float t, float s) {
+    vec2 c = (vec2(s, fract(s * 7.0)) - 0.5) * vec2(1.2, 0.7);
+    vec2 v = p - c;
+    float r = length(v);
+    float d = r - (t * 3.4 - 0.15);
+    float near = exp(-abs(d) * 4.0) * smoothstep(0.0, 0.1, t);
+    vec3 col = pic(p + v / max(r, 0.01) * sin(d * 26.0) * near * 0.1);
+    float al = smoothstep(0.0, 0.05, d);
+    float crest = exp(-abs(d) * 22.0) + 0.35 * exp(-abs(d + 0.2) * 26.0) + 0.2 * near * max(sin(d * 26.0), 0.0);
+    return vec4(col * al + mix(vec3(1.0), vivid(uC0), 0.5) * crest * smoothstep(0.0, 0.06, t), al);
+}
+
+// Straight at the viewer, smeared along the way.
+vec4 zoomed(vec2 p, float t, float s) {
+    vec3 col = vec3(0.0);
+    float size = 1.0 + 5.0 * t * t;
+    vec2 q = turned(p, (s - 0.5) * 0.8 * t) / size;
+    for (int i = 0; i < 6; i++) {
+        float k = 1.0 - float(i) * 0.07 * min(t * 3.0, 1.0);
+        vec3 c = pic(q * k);
+        // Each step leans to one colour, so the smear splits.
+        col += c * (i < 2 ? vec3(1.6, 0.7, 0.7) : i < 4 ? vec3(0.7, 1.6, 0.7) : vec3(0.7, 0.7, 1.6));
+    }
+    float al = 1.0 - smoothstep(0.25, 1.0, t);
+    return vec4(col / 6.0 * al * (1.0 + t), al);
+}
+
+// Drops of the new picture land and spread like ink.
+vec4 inked(vec2 p, float t, float s) {
+    float d = 9.0;
+    vec2 w = p + 0.16 * (vec2(soft(p * 4.0 + s * 20.0), soft(p * 4.0 + 50.0)) - 0.5) + 0.05 * (soft(p * 15.0) - 0.5);
+    for (int i = 0; i < 9; i++) {
+        float f = float(i);
+        vec2 c = (vec2(hash(vec2(f, s * 70.0)), hash(vec2(f + 20.0, s * 70.0))) * 2.0 - 1.0) * vec2(uAspect, 1.0) * 0.95;
+        float land = f * 0.055;
+        float g = max(t - land, 0.0);
+        // Fast at first, then creeping, then on to cover everything.
+        d = min(d, length(w - c) - 0.85 * sqrt(g) * step(0.001, g) - 1.6 * g * g);
+    }
+    float al = smoothstep(0.0, 0.02, d);
+    vec3 col = pic(p);
+    // The picture is stained just ahead of the edge.
+    col = mix(col, col * vivid(uC1) * 0.5, exp(-max(d, 0.0) * 12.0) * smoothstep(0.0, 0.05, t));
+    float rim = exp(-abs(d) * 50.0) * smoothstep(0.0, 0.05, t) * (1.0 - smoothstep(0.8, 1.0, t));
+    return vec4(col * al + vivid(uC1) * rim * 0.7, al);
+}
+
+void main() {
+    vec2 p = vec2(vPos.x * uAspect, vPos.y);
+    float t = uShatter.x;
+    float s = uShatter.y;
+    float k = uShatter.z;
+    if (t <= 0.0) { gl_FragColor = vec4(prevAt(vPos * 0.5 + 0.5), 1.0); return; }
+    vec4 o;
+    if (k < 0.5) o = triangles(p, t, s);
+    else if (k < 1.5) o = glass(p, t, s);
+    else if (k < 2.5) o = blocks(p, t, s);
+    else if (k < 3.5) o = slices(p, t, s);
+    else if (k < 4.5) o = melting(p, t, s);
+    else if (k < 5.5) o = suckedIn(p, t, s);
+    else if (k < 6.5) o = flashed(p, t);
+    else if (k < 7.5) o = burning(p, t, s);
+    else if (k < 8.5) o = hexagons(p, t, s);
+    else if (k < 9.5) o = torn(p, t, s);
+    else if (k < 10.5) o = pixels(p, t, s);
+    else if (k < 11.5) o = rippled(p, t, s);
+    else if (k < 12.5) o = zoomed(p, t, s);
+    else o = inked(p, t, s);
+    // Whatever is left goes in the last moments, so none ends with a jump.
+    gl_FragColor = o * (1.0 - smoothstep(0.9, 1.0, t));
 }
 """
 
@@ -809,6 +1096,8 @@ uniform vec4 uDrop;
 uniform vec4 uBend;
 // Snares and hi-hats (DrumFeed): the light each leaves, 0..1, and a value per hit for each.
 uniform vec4 uHit;
+// Verse and chorus over a world (SongShape): toward grey, or past full colour below 0; brighter.
+uniform vec2 uSong;
 uniform vec4 uBoard;
 uniform vec4 uBoard2;
 // A moment over the finished frame (Moments, drawn by the blit): kind (0 none), 0..1 strength,
@@ -1027,6 +1316,7 @@ void main() {
     gSeam = seam;
     vec3 col = shade(p - uCenter - uFloat);
     col += vivid(uC0) * seam * 0.9;
+    col = max(mix(col, vec3(dot(col, vec3(0.3, 0.59, 0.11))), uSong.x), 0.0) * (1.0 + uSong.y);
 #ifdef J_DEPTH
     // A Journey world leaves the distance to what each pixel shows in alpha, for the fish
     // drawn over it (FLOCK_FRAGMENT) to hide behind.

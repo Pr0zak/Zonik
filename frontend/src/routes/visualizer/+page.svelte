@@ -193,7 +193,7 @@
 		{ key: 'trails', label: 'Motion trails' },
 		{ key: 'light_trails', label: 'Light trails (needs glow)' },
 		{ key: 'lens_flares', label: 'Lens flares (needs glow)' },
-		{ key: 'drop_shatter', label: 'Shatter on the drop' },
+		{ key: 'drop_shatter', label: 'Picture breaks on the drop' },
 		{ key: 'no_flash', label: 'No flashing' },
 		{ key: 'journey_only', label: 'Journey only (no other effects)' },
 		{ key: 'journey_rings', label: 'Journey rings' },
@@ -210,6 +210,7 @@
 		{ key: 'journey_skins', label: 'Journey patterns on walls and floors' },
 		{ key: 'journey_bends', label: 'Journey drops bend the world' },
 		{ key: 'journey_drums', label: 'Journey snares and hi-hats' },
+		{ key: 'journey_song', label: 'Journey follows verses and choruses' },
 		{ key: 'moments_glimpses', label: 'Moments: world glimpses' },
 		{ key: 'lyrics_clean', label: 'Lyrics: clean (no explicit words)' },
 	];
