@@ -69,6 +69,8 @@ DEFAULTS: dict = {
     "journey_skies": True,
     # Pattern effects covering walls and floors.
     "journey_skins": True,
+    # On a drop the world itself bends for two bars (needs journey_drops).
+    "journey_bends": True,
     # Moments: short looks over every effect (Moments in the app).
     "moments": 2,
     "moments_rate": 1,

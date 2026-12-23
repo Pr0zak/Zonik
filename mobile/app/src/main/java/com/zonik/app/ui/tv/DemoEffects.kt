@@ -766,6 +766,8 @@ uniform float uHistory;
 uniform vec4 uSky;
 uniform vec2 uFall;
 uniform vec4 uDrop;
+// On a drop the world bends (WorldBend): kind (0 none), 0..1 strength, seconds in, a random value.
+uniform vec4 uBend;
 uniform vec4 uBoard;
 uniform vec4 uBoard2;
 // A moment over the finished frame (Moments, drawn by the blit): kind (0 none), 0..1 strength,

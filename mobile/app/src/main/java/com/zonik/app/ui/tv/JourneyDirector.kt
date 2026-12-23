@@ -135,6 +135,12 @@ class JourneyDirector(seed: Int = 41) {
         lens = when (to) { SIDE -> 1.55f; BACK -> 1.1f; CRANE -> 0.95f; else -> lens }
     }
 
+    /** Back to the chase camera, unfolded: something else has the picture. */
+    fun straight() {
+        toChase()
+        mirror = 0
+    }
+
     private fun toChase() {
         if (shot != CHASE) {
             shot = CHASE

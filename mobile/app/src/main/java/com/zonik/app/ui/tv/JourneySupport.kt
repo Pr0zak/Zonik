@@ -1036,6 +1036,7 @@ data class JourneyWorld(
  * - [interludes]: every other change flies into a flat effect for a few bars on the way.
  * - [skies]: flat effects playing as the sky of the open worlds.
  * - [skins]: pattern effects covering walls and floors.
+ * - [bends]: on a drop the world itself bends for two bars (needs [drops]).
  */
 data class JourneyOptions(
     val length: Int = 1,
@@ -1089,6 +1090,8 @@ data class JourneyOptions(
     val skies: Boolean = true,
     /** Pattern effects covering walls and floors (LiveScene). */
     val skins: Boolean = true,
+    /** On a drop the world bends for two bars (WorldBend). */
+    val bends: Boolean = true,
 ) {
     /** What the glow slider means to the blit. */
     val glowAmount: Float get() = GLOW[glow.coerceIn(0, 4)]
@@ -1120,7 +1123,7 @@ data class JourneyOptions(
         listOf(
             length, speed, b(rings), b(fish), b(shuffle), ringPattern, style,
             b(camera), b(drops), b(weather), b(boards), b(mirror), b(kickFx), b(interludes), moments, momentRate, b(glimpses), b(only), momentLength, lyrics, lyricRate, lyricStyle, b(lyricClean),
-            glow, intensity, b(noFlash), b(lightTrails), b(flares), b(shatter), portal, b(skies), b(skins),
+            glow, intensity, b(noFlash), b(lightTrails), b(flares), b(shatter), portal, b(skies), b(skins), b(bends),
         ).joinToString(",")
 
     private fun b(v: Boolean) = if (v) 1 else 0
@@ -1172,6 +1175,7 @@ data class JourneyOptions(
                 portal = p.getOrNull(29)?.takeIf { it in 0..2 } ?: d.portal,
                 skies = p.getOrNull(30)?.let { it != 0 } ?: d.skies,
                 skins = p.getOrNull(31)?.let { it != 0 } ?: d.skins,
+                bends = p.getOrNull(32)?.let { it != 0 } ?: d.bends,
             )
         }
     }

@@ -319,6 +319,8 @@ class Moments(seed: Int = 61) {
             DemoEffect.GALAXYORBIT -> FEW_COLOURS
             else -> emptySet()
         }
+        /** Every look: none may start while something else has the picture. */
+        val ALL: Set<Int> = (1 until KINDS).toSet()
         private val BLOCKY = setOf(CRUNCH)
         private val FEW_COLOURS = setOf(COMIC)
         val LENGTH_LABELS = listOf("Short", "Normal", "Long")

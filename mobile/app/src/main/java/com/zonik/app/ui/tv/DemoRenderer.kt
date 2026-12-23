@@ -209,6 +209,8 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
     private var liveFrame = 0
     /** The scene in the ring just now: flying through it cuts straight to it. */
     private var gateScene: DemoEffect? = null
+    /** The bend a drop puts in the world. */
+    private val bend = WorldBend()
     private var glowProgram: Program? = null
     private var glowCurrent: Glow? = null
     private var glowNext: Glow? = null
@@ -640,6 +642,13 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
                 busy = journey.gate > 0f || next != null || sincePortal < 1.5f,
                 low = low, kick = kick, energy = motion.energy, back = JourneyDirector.backIn(shownNow),
             )
+            val bent = bend.update(
+                dt, (beatClock?.takeIf { it.hasTempo }?.beatMs ?: 500f) / 1000f, dropNow = director.dropAge == 0f,
+                kinds = if (o.bends && o.drops && effect == DemoEffect.JOURNEY) WorldBend.kindsFor(journeyInterludes) else emptyList(),
+                portal = journey.gate > 0f || next != null || !current.world,
+            )
+            if (bent) DebugLog.d("DemoRenderer", "${current.name} bends, kind ${bend.kind}")
+            if (bend.kind != WorldBend.NONE) director.straight()
             director.apply(camera, shotCam, path, camZ)
             board.update(dt, travel, JourneyWorld.of(shownNow).spawn, JourneyDirector.roomIn(shownNow), o.boards, titleText)
             rainFall = (rainFall + dt * 0.55) % 1.0
@@ -677,7 +686,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
             mode = o.moments, rate = o.momentRate, glimpses = o.glimpses, length = o.momentLength,
             noFlash = o.noFlash,
             busy = next != null || journey.gate > 0f || sincePortal < 1.5f,
-            avoid = Moments.spoiling(next ?: current),
+            avoid = if (bend.busy && current.world) Moments.ALL else Moments.spoiling(next ?: current),
         )
         if (moments.kind != momentKind) {
             momentKind = moments.kind
@@ -838,7 +847,8 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
             drawWith(scaler, e, wipe, incomingSide, fade, prevTex = glow, srcTex = pass.tex)
             glowReady = false
             // The fish over the world, before the other side of a transition reuses the buffer.
-            if (e.world && e == flockWorld) drawFlock(e, wipe, incomingSide, pass.tex)
+            // The fish are placed by the straight camera: they are gone while the world is bent.
+            if (e.world && e == flockWorld && bend.kind == WorldBend.NONE) drawFlock(e, wipe, incomingSide, pass.tex)
             blitScale = 1f
             return
         }
@@ -1202,6 +1212,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
                     else GLES20.glUniform4f(it, 0f, 1f, 0f, 0f)
                 }
             }
+            uniforms["uBend"]?.let { if (it >= 0) GLES20.glUniform4f(it, bend.kind.toFloat(), bend.amount, bend.age, bend.param) }
             uniforms["uBoard"]?.let {
                 if (it >= 0) {
                     board.pack(boardData, travel, phase * 3.0 * Math.PI, path)
@@ -1990,7 +2001,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
             "uPre", "uPer", "uCyc0", "uCyc1", "uCyc2", "uSkip", "uA", "uZ0",
             "uSpectrum", "uRings", "uWave", "uTitle", "uTitleAspect", "uPrev", "uPx", "uHeight", "uTunnel", "uBlitScale", "uRainbow", "uDrops", "uKicks",
             "uPath", "uPathOn", "uGate", "uSeed", "uCam", "uCell", "uMood", "uMarks",
-            "uMarkScr", "uCamRo", "uCamFw", "uCamRt", "uCamUp", "uLens", "uHistory", "uSky", "uFall", "uDrop", "uBoard", "uBoard2", "uKickFx", "uMoment", "uLyric", "uLyric2", "uWordAspect", "uFlip", "uDepthOut", "uHoops", "uFlockStyle", "uStyle", "uCovers", "uTrack", "uLive", "uLiveK",
+            "uMarkScr", "uCamRo", "uCamFw", "uCamRt", "uCamUp", "uLens", "uHistory", "uSky", "uFall", "uDrop", "uBend", "uBoard", "uBoard2", "uKickFx", "uMoment", "uLyric", "uLyric2", "uWordAspect", "uFlip", "uDepthOut", "uHoops", "uFlockStyle", "uStyle", "uCovers", "uTrack", "uLive", "uLiveK",
             "uC0", "uC1", "uC2", "uTex",
         )
 

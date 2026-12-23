@@ -207,6 +207,7 @@
 		{ key: 'journey_interludes', label: 'Journey fly into flat effects' },
 		{ key: 'journey_skies', label: 'Journey flat effects as skies' },
 		{ key: 'journey_skins', label: 'Journey patterns on walls and floors' },
+		{ key: 'journey_bends', label: 'Journey drops bend the world' },
 		{ key: 'moments_glimpses', label: 'Moments: world glimpses' },
 		{ key: 'lyrics_clean', label: 'Lyrics: clean (no explicit words)' },
 	];

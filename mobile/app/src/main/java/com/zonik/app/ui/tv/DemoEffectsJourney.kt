@@ -708,6 +708,42 @@ vec3 jMarkLook(vec3 q, vec3 n, vec3 rd, vec4 a, vec4 b, float hue) {
 // The director's lens: 1 normal, below it wider; 0 (unset, the web previews) is normal.
 float jLens() { return uLens > 0.0 ? uLens : 1.0; }
 
+// Where on the screen this pixel looks once the world is bent by a drop (WorldBend). Every bend
+// is mixed back to the straight look by its strength, so letting go of it unfolds the picture.
+vec2 jBend(vec2 p) {
+    float e = uBend.y;
+    if (uBend.x < 0.5 || e <= 0.0) return p;
+    float t = uBend.z;
+    float way = uBend.w < 0.5 ? -1.0 : 1.0;
+    float r = length(p);
+    if (uBend.x < 1.5) {
+        // Bass lens: a ball of glass, the middle close and the edges pulled in from far outside,
+        // growing on the kick, rings running out through it.
+        float k = smoothstep(0.0, 1.15 + 0.2 * uBeat + 0.45 * uKick, r);
+        vec2 q = p * mix(0.18, 1.75, k * k);
+        q += p / max(r, 0.05) * 0.06 * sin(r * 13.0 - t * 12.0) * smoothstep(0.1, 0.5, r);
+        return mix(p, q, e);
+    }
+    if (uBend.x < 2.5) {
+        // Kaleidoscope: six or eight wedges, turning, breathing with the bass.
+        float seg = TAU / (fract(uBend.w * 7.0) < 0.5 ? 6.0 : 8.0);
+        float a = fastAtan2(p.y, p.x) + way * t * 0.5;
+        a = abs(mod(a, seg) - seg * 0.5) + way * t * 0.25;
+        return mix(p, vec2(cos(a), sin(a)) * r * (0.95 - 0.25 * uLow), e);
+    }
+    if (uBend.x < 3.5) {
+        // Kaleido fractal: folded three times, each fold turning a little more.
+        vec2 q = p;
+        float turn = way * (0.5 + 0.22 * t);
+        for (int i = 0; i < 3; i++) q = rot(turn) * (abs(q) - vec2(0.42, 0.26) * (1.0 + 0.2 * uLow));
+        return mix(p, q * 1.3, e);
+    }
+    // Milkdrop: the middle wound up and letting go, the whole of it rolling like liquid.
+    vec2 q = rot(way * e * (2.2 - 0.6 * cos(t * 2.0)) * exp(-r * 1.6)) * p;
+    q += 0.13 * e * vec2(sin(q.y * 5.0 + t * 3.1), sin(q.x * 4.3 - t * 2.6));
+    return q + 0.05 * e * vec2(sin(q.y * 11.0 - t * 4.0), cos(q.x * 9.0 + t * 3.4)) * (0.6 + uKick);
+}
+
 // The camera's place, frame and this pixel's ray. On the TV the CPU works the camera out in
 // full precision and smooths it (JourneyCamera: position on the path, heading eased toward a
 // point further ahead, roll and bank folded into rt/up), so it never shakes with 16-bit noise
@@ -725,6 +761,7 @@ void jCamera(vec2 p, out vec3 ro, out vec3 fw, out vec3 rt, out vec3 up, out vec
         vec2 q = p;
         if (uSky.w > 0.5) q.x = abs(q.x);
         if (uSky.w > 1.5) q.y = abs(q.y);
+        q = jBend(q);
         sp = q;
         rd = normalize(fw * 1.3 * jLens() + rt * q.x + up * q.y);
         return;
