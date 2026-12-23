@@ -208,6 +208,7 @@ enum class DemoEffect(
     COASTER("Rollercoaster", JOURNEY_BODY, halfRes = true, variant = 35, world = true),
     VINYL("Vinyl canyon", JOURNEY_BODY, halfRes = true, variant = 36, world = true),
     MIRRORTUNNEL("Mirror tunnel", JOURNEY_BODY, halfRes = true, variant = 37, world = true),
+    LANDSCAPE("Pattern landscape", JOURNEY_BODY, halfRes = true, variant = 38, world = true),
     JOURNEY("Journey", JOURNEY_BODY, halfRes = true);
 
     val fragmentShader: String = HEADER + "#define VARIANT $variant\n" + body + FOOTER
@@ -617,6 +618,44 @@ vec3 shade(vec2 p) {
     return max(cur, old);
 }
 """ + FOOTER
+
+/**
+ * The pattern landscape's ground, from the flat effect in `uCur`: its colours a little softened,
+ * and in alpha how high the land is there. The height comes from the picture's broad shapes, by
+ * how much each stands out from what is round it, so fine detail makes no spikes and a picture
+ * that is bright all over still has hills. Drawn small, and blended over the last one so the
+ * ground rolls where the picture flickers.
+ *
+ * The rough kind (uGroundRough) skips all that: the picture's brightness is the height, spikes,
+ * towers and all.
+ */
+internal val GROUND_FRAGMENT: String = HEADER + """
+uniform sampler2D uCur;
+uniform float uGroundZoom;   // how much of the picture is used, from its middle: 1 all of it, more repeats it mirrored
+uniform float uGroundRough;
+float groundLum(vec3 c) { return max(c.r, max(c.g, c.b)) * 0.5 + dot(c, vec3(0.3, 0.55, 0.15)) * 0.5; }
+void main() {
+    vec2 uv = vPos * 0.5 * uGroundZoom + 0.5;
+    if (uGroundRough > 0.5) {
+        vec3 c = texture2D(uCur, clamp(1.0 - abs(mod(uv, 2.0) - 1.0), 0.003, 0.997)).rgb;
+        gl_FragColor = vec4(c, smoothstep(0.02, 0.8, max(c.r, max(c.g, c.b)) * 0.5 + dot(c, vec3(0.3, 0.55, 0.15)) * 0.7));
+        return;
+    }
+    vec3 col = texture2D(uCur, uv).rgb * 0.2;
+    float mid = 0.0;
+    float wide = 0.0;
+    vec2 d = vec2(1.0, 0.0);
+    for (int i = 0; i < 8; i++) {
+        vec2 o = d * vec2(0.5625, 1.0) * uGroundZoom;
+        col += texture2D(uCur, uv + o * 0.014).rgb * 0.1;
+        mid += groundLum(texture2D(uCur, uv + o * 0.045).rgb);
+        wide += groundLum(texture2D(uCur, uv + o * 0.17).rgb);
+        d = vec2(d.x - d.y, d.x + d.y) * 0.7071068;
+    }
+    float soft = groundLum(col) * 0.45 + mid * 0.06875;
+    gl_FragColor = vec4(col, clamp(0.06 + 0.6 * soft + 1.5 * (soft - wide * 0.125), 0.0, 1.0));
+}
+"""
 
 /**
  * The Journey's fish (JourneyFlock): small glowing dashes the CPU lays out on screen, two

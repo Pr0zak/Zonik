@@ -21,6 +21,8 @@ package com.zonik.app.ui.tv
  * 37. Mirror tunnel: mirrored walls that fold between a hexagon and a triangle, each ray followed
  *    through three reflections.
  *
+ * 38. Pattern landscape: the bright parts of a flat effect (LiveScene) rise into hills and towers.
+ *
  * The black hole is worked out in closed form: nothing is marched. In the mirror tunnel only the
  * first wall is marched to; the reflections are closed form.
  */
@@ -310,6 +312,25 @@ vec3 jRecord(vec3 rd, float hue) {
 }
 #endif
 
+#if VARIANT == 38
+// The flat effect lying over the land (GROUND_FRAGMENT): its colours, and the height in alpha.
+// One picture is 8.4 wide and half a cell long; past its edges, mirrored.
+vec4 jLandPic(vec3 q) {
+    vec2 uv = 1.0 - abs(mod(vec2(0.5 + q.x / 8.4, jCellPos(q).z / JCELL * 2.0), 2.0) - 1.0);
+    return texture2D(uLive, clamp(uv, 0.006, 0.994));
+}
+
+// How high the land is, 0..1: the picture's brightness, or low dunes while there is none. It
+// stays low along the path.
+float jLand(vec3 q, vec2 off) {
+    float dunes = 0.2 + 0.1 * sin(wrapA(1.7 * q.x)) * sin(wrapA(3.0 * q.z + jCam.y));
+    float h = dunes;
+    if (uLiveK.w > 0.0) h = mix(dunes, jLandPic(q).a, uLiveK.w);
+    return h * mix(0.28, 1.0, smoothstep(0.4, 1.8, abs(off.x)));
+}
+const float LANDH = 2.5;
+#endif
+
 vec3 jBackN(vec3 ro, vec3 rd, float hue) {
 #if VARIANT == 34
     return jHole(rd, hue);
@@ -317,6 +338,11 @@ vec3 jBackN(vec3 ro, vec3 rd, float hue) {
     return jFair(ro, rd, hue);
 #elif VARIANT == 36
     return jRecord(rd, hue);
+#elif VARIANT == 38
+    // Night over the land: stars, and a glow along the horizon that swells with the bass.
+    float el = max(rd.y, 0.0);
+    return colorAt(hue * 2.0 + 0.6) * 0.04 + vec3(1.0) * jStars(rd) * smoothstep(0.05, 0.25, el) * 0.7
+         + colorAt(hue * 2.0 + 0.1) * exp(-el * 7.0) * (0.2 + 0.4 * uLow + 0.2 * uBeat);
 #else
     // Down a tunnel: a glow at the far end that swells with the bass.
     return colorAt(hue * 2.0 + 0.3) * (0.02 + 0.1 * uLow + 0.1 * uKick);
@@ -327,7 +353,11 @@ vec3 jBackN(vec3 ro, vec3 rd, float hue) {
 float jRidge(float x) { return abs(fract(x / 3.2 + 0.5) - 0.5) * 2.0; }
 
 float jEnvN(vec3 q, vec2 off) {
-#if VARIANT == 32
+#if VARIANT == 38
+    float y = off.y + 1.3;
+    if (y > LANDH + 0.15) return y - LANDH;
+    return (y - LANDH * jLand(q, off) * (0.88 + 0.12 * uKick)) * 0.5;
+#elif VARIANT == 32
     return jSix(off, vec2(WALLR)) * 0.9;
 #elif VARIANT == 37
     return jSix(jFoldTurn(off, 1.0), jFoldAp(jFold())) * 0.9;
@@ -361,7 +391,18 @@ float jEnvN(vec3 q, vec2 off) {
 
 vec3 jShadeN(vec3 q, vec2 off, vec3 n, vec3 rd, float hue) {
     float facing = clamp(dot(n, -rd), 0.0, 1.0);
-#if VARIANT == 32 || VARIANT == 37
+#if VARIANT == 38
+    // The picture's own colours, lit from the side and from within: the higher, the brighter,
+    // with contour lines climbing on the beat.
+    float h = jLand(q, off);
+    vec3 pic = mix(colorAt(hue * 2.0 + h * 0.5) * 0.25, jLandPic(q).rgb, uLiveK.w);
+    float light = clamp(dot(n, normalize(vec3(-0.5, 0.6, -0.5))), 0.0, 1.0);
+    vec3 col = pic * (0.3 + 0.8 * light + 0.5 * h + 0.4 * uKick * h);
+    col /= 1.0 + 0.45 * max(col.r, max(col.g, col.b));    // bright pictures keep their colours
+    float line = exp(-abs(fract(h * 9.0 - uTime * 4.0) - 0.5) * 16.0);
+    col += colorAt(hue * 2.0 + h * 0.4 + 0.2) * line * (0.1 + 0.4 * uBeat) * smoothstep(0.02, 0.15, h);
+    return col + colorAt(hue * 2.0 + 0.5) * pow(1.0 - facing, 4.0) * 0.12;
+#elif VARIANT == 32 || VARIANT == 37
     return jWall(q, off, rd, hue);
 #elif VARIANT == 33
     float a = abs(fastAtan2(off.x, -off.y)) / PI;

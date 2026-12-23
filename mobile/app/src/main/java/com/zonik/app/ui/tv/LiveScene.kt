@@ -31,23 +31,32 @@ internal class LiveScene(private val random: kotlin.random.Random = kotlin.rando
     private var inWorld: DemoEffect? = null
     private var scene: DemoEffect? = null
     private var asSkin = false
+    private var pool: List<DemoEffect> = emptyList()
+
+    /** The pattern landscape's ground this time: spikes and towers, or (false) smooth hills. */
+    var rough = false
+        private set
+
+    /** How much of the picture the ground is made of: see GROUND_FRAGMENT. */
+    val groundZoom: Float get() = if (rough) 1.5f else if (effect in LAND_CLOSE) 0.45f else 1f
     private var age = 0f
 
     /**
      * One frame in [world]. [coming] is the scene the next change goes to (null when that is a
-     * world, or cannot be shown in the ring) and [msLeft] when. [skies] and [skins] are the
-     * effects that may be one; [ready] tells whether one's shader is compiled. [ringMs] is how long before the
+     * world, or cannot be shown in the ring) and [msLeft] when. [skies], [skins] and
+     * [lands] (the shape of the pattern landscape) are the effects that may be one; [ready] tells whether one's shader is compiled. [ringMs] is how long before the
      * change the ring goes up.
      */
     fun update(
         dt: Float, world: DemoEffect, coming: DemoEffect?, msLeft: Float, gateUp: Boolean,
-        skies: List<DemoEffect>, skins: List<DemoEffect> = emptyList(), ringMs: Float = LEAD_MS, ready: (DemoEffect) -> Boolean,
+        skies: List<DemoEffect>, skins: List<DemoEffect> = emptyList(), lands: List<DemoEffect> = emptyList(), ringMs: Float = LEAD_MS, ready: (DemoEffect) -> Boolean,
     ) {
         if (world != inWorld) {
             inWorld = world
             age = 0f
-            pick(world, skies, skins)
+            pick(world, skies, skins, lands)
         }
+        pool = if (world == DemoEffect.LANDSCAPE) lands else if (asSkin) skins else skies
         age += dt
         // Asked for in good time everywhere, drawn early only where there is a far end to see it at.
         val leadMs = if (world in END_WORLDS) LEAD_MS else ringMs
@@ -62,7 +71,7 @@ internal class LiveScene(private val random: kotlin.random.Random = kotlin.rando
         }
         gate = 0f
         end = 0f
-        val s = scene?.takeIf { it in (if (asSkin) skins else skies) && ready(it) }
+        val s = scene?.takeIf { it in pool && ready(it) }
         effect = s
         val leaving = if (coming != null) ((msLeft - leadMs) / FADE_OUT_MS).coerceIn(0f, 1f) else 1f
         val k = if (s == null) 0f else (age / FADE_IN_SEC).coerceIn(0f, 1f) * leaving
@@ -70,7 +79,14 @@ internal class LiveScene(private val random: kotlin.random.Random = kotlin.rando
         skin = if (asSkin) k else 0f
     }
 
-    private fun pick(world: DemoEffect, skies: List<DemoEffect>, skins: List<DemoEffect>) {
+    private fun pick(world: DemoEffect, skies: List<DemoEffect>, skins: List<DemoEffect>, lands: List<DemoEffect>) {
+        if (world == DemoEffect.LANDSCAPE) {
+            // It is made of one, so there always is one.
+            asSkin = true
+            scene = lands.ifEmpty { null }?.random(random)
+            rough = random.nextBoolean()
+            return
+        }
         val canSky = world in SKY_WORLDS && skies.isNotEmpty()
         val canSkin = world in SKIN_WORLDS && skins.isNotEmpty()
         asSkin = canSkin && (!canSky || random.nextFloat() < 0.5f)
@@ -96,6 +112,12 @@ internal class LiveScene(private val random: kotlin.random.Random = kotlin.rando
         /** As a sky or far away it is small or soft, and there for longer: about a third of the pixels. */
         const val SMALL_WIDTH = 384
         const val SMALL_HEIGHT = 216
+        /** The pattern landscape's ground, made from the small one (GROUND_FRAGMENT). */
+        const val LAND_WIDTH = 192
+        const val LAND_HEIGHT = 108
+        /** How far it moves toward the picture each frame. */
+        const val LAND_EASE = 0.22f
+        const val ROUGH_EASE = 0.6f
         /** How long before the change a coming scene starts to show at the far end of a tunnel. */
         const val LEAD_MS = 7_000f
         const val END_FADE_MS = 2_500f
@@ -131,6 +153,20 @@ internal class LiveScene(private val random: kotlin.random.Random = kotlin.rando
             DemoEffect.HEXRADAR, DemoEffect.TRIPULSE, DemoEffect.HEXFLIP, DemoEffect.CELLPULSE, DemoEffect.OPART,
             DemoEffect.SACRED, DemoEffect.MOIRE, DemoEffect.VORONOI, DemoEffect.PULSEGRID,
             DemoEffect.KALEIDOSCOPE, DemoEffect.APOLLONIAN, DemoEffect.APONEON, DemoEffect.APOPULSE, DemoEffect.APOGLASS,
+        )
+        /** Effects whose bright parts make good hills and towers. */
+        val LAND_SCENES = setOf(
+            DemoEffect.PLASMA, DemoEffect.ACIDPLASMA, DemoEffect.SMOOTHPLASMA, DemoEffect.JULIA, DemoEffect.JULIAPULSE,
+            DemoEffect.VORONOI, DemoEffect.TRUCHET, DemoEffect.HEXTRUCHET, DemoEffect.MAZE, DemoEffect.TUBES,
+            DemoEffect.CELLPULSE, DemoEffect.HEXPULSE, DemoEffect.KALEIDOSCOPE, DemoEffect.APOLLONIAN, DemoEffect.APOGLASS,
+            DemoEffect.WORMHOLE, DemoEffect.PULSEGRID, DemoEffect.KALISET, DemoEffect.OPART, DemoEffect.HYPNORINGS,
+            DemoEffect.SPECTRUMRINGS, DemoEffect.SPECTRUMSQUARES, DemoEffect.SACRED, DemoEffect.KIFS,
+        )
+        /** Those with fine, even detail: only the middle is used, twice the size, so it makes hills. */
+        val LAND_CLOSE = setOf(
+            DemoEffect.VORONOI, DemoEffect.TRUCHET, DemoEffect.HEXTRUCHET, DemoEffect.MAZE, DemoEffect.TUBES, DemoEffect.CELLPULSE,
+            DemoEffect.HEXPULSE, DemoEffect.PULSEGRID, DemoEffect.OPART, DemoEffect.KIFS, DemoEffect.SPECTRUMSQUARES, DemoEffect.SPECTRUMRINGS,
+            DemoEffect.APOGLASS,
         )
         /** Effects that read as a sky: clouds of colour, stars and slow fractals, not hard patterns. */
         val SKY_SCENES = setOf(

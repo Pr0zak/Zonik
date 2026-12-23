@@ -1007,6 +1007,7 @@ data class JourneyWorld(
                 DemoEffect.MIRRORTUNNEL -> ENCLOSED.copy(spawn = 12.0, speed = 0.8f, far = 13f)
                 DemoEffect.BLACKHOLE -> ENCLOSED.copy(spawn = 14.0, far = 15f)
                 DemoEffect.VINYL -> ENCLOSED.copy(spawn = 12.0, speed = 1.1f, bankOnly = true, far = 13f)
+                DemoEffect.LANDSCAPE -> JourneyWorld(intArrayOf(RING, TUNNEL), 13.0, 1.2f, true, 3.0 * Math.PI, 2.0, far = 13f)
                 DemoEffect.COASTER -> ENCLOSED.copy(spawn = 14.0, speed = 1.7f, bankOnly = true, far = 15f)
                 else -> ENCLOSED
             }

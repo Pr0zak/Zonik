@@ -206,6 +206,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
     private val live = LiveScene()
     private var liveTarget: Target? = null
     private var liveSmall: Target? = null
+    private var liveLand: Target? = null
     private var liveFrame = 0
     /** The scene in the ring just now: flying through it cuts straight to it. */
     private var gateScene: DemoEffect? = null
@@ -227,6 +228,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
 
     private var blit: Program? = null
     private var trailsProgram: Program? = null
+    private var groundProgram: Program? = null
     private var scratch: Target? = null
     private var slotCurrent: Slot? = null
     private var slotNext: Slot? = null
@@ -440,6 +442,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         compiler = c.takeIf { !compileHere }
         blit = buildPass(BLIT_FRAGMENT)
         trailsProgram = buildPass(TRAILS_FRAGMENT)
+        groundProgram = buildPass(GROUND_FRAGMENT)
         lyricProgram = buildPass(LYRIC_FRAGMENT)
         glowProgram = buildPass(GLOW_FRAGMENT)
         shatterProgram = buildPass(SHATTER_FRAGMENT)
@@ -456,6 +459,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         frozen = null
         liveTarget = null
         liveSmall = null
+        liveLand = null
         wallTexture = 0
         wallShown = 0
         wallDue = wall != null
@@ -531,7 +535,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         surfaceHeight = height.coerceAtLeast(1)
         listOfNotNull(scratch, slotCurrent?.prev, slotCurrent?.next, slotNext?.prev, slotNext?.next)
             .forEach { deleteTarget(it) }
-        (glowCurrent?.all().orEmpty() + glowNext?.all().orEmpty() + listOfNotNull(frozen, liveTarget, liveSmall)).forEach { deleteTarget(it) }
+        (glowCurrent?.all().orEmpty() + glowNext?.all().orEmpty() + listOfNotNull(frozen, liveTarget, liveSmall, liveLand)).forEach { deleteTarget(it) }
         // RGBA: a Journey world leaves its depth in alpha there for the fish (FLOCK_FRAGMENT).
         scratch = makeTarget(alpha = true)
         slotCurrent = Slot(makeTarget(), makeTarget())
@@ -541,6 +545,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         frozen = makeTarget()
         liveTarget = makeTarget(width = LiveScene.WIDTH, height = LiveScene.HEIGHT)
         liveSmall = makeTarget(width = LiveScene.SMALL_WIDTH, height = LiveScene.SMALL_HEIGHT)
+        liveLand = makeTarget(alpha = true, width = LiveScene.LAND_WIDTH, height = LiveScene.LAND_HEIGHT)
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
     }
 
@@ -597,7 +602,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         val id = buildProgram(vertex, fragment, DemoEffect.TUNNEL)
         return Program(
             id,
-            (UNIFORM_NAMES + listOf("uBlit", "uCur", "uGlow", "uGlowStep", "uShatter")).associateWith { GLES20.glGetUniformLocation(id, it) },
+            (UNIFORM_NAMES + listOf("uBlit", "uCur", "uGlow", "uGlowStep", "uShatter", "uGroundZoom", "uGroundRough")).associateWith { GLES20.glGetUniformLocation(id, it) },
             GLES20.glGetAttribLocation(id, "aPos")
         )
     }
@@ -1142,7 +1147,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
             u1("uPathOn", if (pathTexture != 0) 1f else 0f)
             // The live scene belongs to the world on screen, not to one being arrived in.
-            val scene = (if (live.gate > 0f) liveTarget else liveSmall)?.takeIf { live.effect != null && !drawingIncoming }
+            val scene = liveNow()?.takeIf { live.effect != null && !drawingIncoming }
             uniforms["uLiveK"]?.let {
                 if (it >= 0) {
                     if (scene == null) GLES20.glUniform4f(it, 0f, 0f, 0f, 0f)
@@ -1633,6 +1638,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
             dt, current, coming, journey.msLeft(System.currentTimeMillis()), gateUp = journey.gate > 0f,
             skies = if (o.skies) on.filter { it in LiveScene.SKY_SCENES && it.live } else emptyList(),
             skins = if (o.skins) on.filter { it in LiveScene.SKIN_SCENES && it.live } else emptyList(),
+            lands = on.filter { it in LiveScene.LAND_SCENES && it.live },
             ringMs = JourneySequencer.gateLeadMs(beatClock),
             // Only the scene coming up may jump the compile queue.
             ready = { if (it == coming) ready(it) else programs.containsKey(it) },
@@ -1643,20 +1649,56 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         if (live.gate > 0f) gateScene = live.effect
     }
 
-    /** Draws the live scene into its buffer: every frame in the ring, every other as a sky. */
+    /** The buffer the live scene is in just now: the bigger the sharper it has to be. */
+    private fun liveNow(): Target? = when {
+        live.gate > 0f -> liveTarget
+        current == DemoEffect.LANDSCAPE -> liveLand
+        else -> liveSmall
+    }
+
+    /** Draws the live scene into its buffer: every frame in the ring, every other otherwise. */
     private fun drawLive() {
         val e = live.effect ?: return
         val prog = programs[e] ?: return
         val inRing = live.gate > 0f
+        val land = !inRing && current == DemoEffect.LANDSCAPE
         val t = (if (inRing) liveTarget else liveSmall) ?: return
         liveFrame++
-        if (!inRing && liveFrame % 2 == 0) return
+        if (!inRing && liveFrame % 2 == 0) {
+            if (land) drawGround(t)
+            return
+        }
         drawingIncoming = false
         blitScale = 1f
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, t.fbo)
         if (inRing) GLES20.glViewport(0, 0, LiveScene.WIDTH, LiveScene.HEIGHT)
         else GLES20.glViewport(0, 0, LiveScene.SMALL_WIDTH, LiveScene.SMALL_HEIGHT)
         drawWith(prog, e, -1f, false, 1f, prevTex = 0, srcTex = 0)
+        if (land) drawGround(t)
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+        GLES20.glViewport(0, 0, surfaceWidth, surfaceHeight)
+    }
+
+    /** Eases the pattern landscape's ground a step toward the picture in [from]. */
+    private fun drawGround(from: Target) {
+        val prog = groundProgram ?: return
+        val to = liveLand ?: return
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, to.fbo)
+        GLES20.glViewport(0, 0, LiveScene.LAND_WIDTH, LiveScene.LAND_HEIGHT)
+        GLES20.glUseProgram(prog.id)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, from.tex)
+        prog.uniforms["uCur"]?.let { if (it >= 0) GLES20.glUniform1i(it, 0) }
+        prog.uniforms["uGroundZoom"]?.let { if (it >= 0) GLES20.glUniform1f(it, live.groundZoom) }
+        prog.uniforms["uGroundRough"]?.let { if (it >= 0) GLES20.glUniform1f(it, if (live.rough) 1f else 0f) }
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendColor(0f, 0f, 0f, if (live.rough) LiveScene.ROUGH_EASE else LiveScene.LAND_EASE)
+        GLES20.glBlendFunc(GLES20.GL_CONSTANT_ALPHA, GLES20.GL_ONE_MINUS_CONSTANT_ALPHA)
+        GLES20.glEnableVertexAttribArray(prog.aPos)
+        GLES20.glVertexAttribPointer(prog.aPos, 2, GLES20.GL_FLOAT, false, 0, quad)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        GLES20.glDisableVertexAttribArray(prog.aPos)
+        GLES20.glDisable(GLES20.GL_BLEND)
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
         GLES20.glViewport(0, 0, surfaceWidth, surfaceHeight)
     }

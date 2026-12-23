@@ -71,7 +71,7 @@ class LiveSceneTest {
         var skin = 0
         for (seed in 0 until 60) {
             val s = LiveScene(kotlin.random.Random(seed))
-            fun at(world: DemoEffect, left: Float) = s.update(5f, world, DemoEffect.WORMHOLE, left, false, skies, skins, 2_000f) { true }
+            fun at(world: DemoEffect, left: Float) = s.update(5f, world, DemoEffect.WORMHOLE, left, false, skies, skins, ringMs = 2_000f) { true }
             at(DemoEffect.CANYON, 30_000f)
             assertTrue(s.sky == 0f || s.skin == 0f)
             if (s.sky > 0f) sky++
@@ -94,5 +94,21 @@ class LiveSceneTest {
         assertTrue(DemoEffect.WORMHOLE.live && DemoEffect.HYPERCUBE.live)
         assertFalse(DemoEffect.MILKDROP.live || DemoEffect.GYROID.live || DemoEffect.JOURNEY.live)
         assertTrue(LiveScene.SKY_WORLDS.all { it.world } && LiveScene.SKY_SCENES.none { it.world })
+    }
+
+    @Test
+    fun `the pattern landscape always has a pattern, smooth some visits and rough others`() {
+        val lands = listOf(DemoEffect.PLASMA)
+        var rough = 0
+        for (seed in 0 until 40) {
+            val s = LiveScene(kotlin.random.Random(seed))
+            s.update(5f, DemoEffect.LANDSCAPE, DemoEffect.WORMHOLE, 30_000f, false, skies, emptyList(), lands, 2_000f) { true }
+            assertEquals(DemoEffect.PLASMA, s.effect)
+            assertEquals(1f, s.skin, 0f)
+            assertEquals(0f, s.sky, 0f)
+            if (s.rough) rough++
+        }
+        assertTrue("$rough rough", rough in 10..30)
+        assertTrue(LiveScene.LAND_SCENES.all { it.live } && LiveScene.LAND_SCENES.containsAll(LiveScene.LAND_CLOSE))
     }
 }

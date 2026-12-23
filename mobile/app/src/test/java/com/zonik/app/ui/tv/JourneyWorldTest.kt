@@ -23,12 +23,12 @@ class JourneyWorldTest {
         val open = setOf(DemoEffect.CANYON, DemoEffect.SEASTACKS, DemoEffect.NIGHTCITY,
             DemoEffect.STATION, DemoEffect.ASTEROIDS, DemoEffect.CAVES, DemoEffect.ABYSS,
             DemoEffect.LAVA, DemoEffect.REEF, DemoEffect.CYBER, DemoEffect.TUNDRA, DemoEffect.DEEP, DemoEffect.SYNTHWAVEROAD, DemoEffect.TESSERACT,
-            DemoEffect.SPEAKERCANYON, DemoEffect.NEONFOREST, DemoEffect.ISLANDS, DemoEffect.PINBALL, DemoEffect.RIBBONSKY, DemoEffect.HEXWORLD)
+            DemoEffect.SPEAKERCANYON, DemoEffect.NEONFOREST, DemoEffect.ISLANDS, DemoEffect.PINBALL, DemoEffect.RIBBONSKY, DemoEffect.HEXWORLD, DemoEffect.LANDSCAPE)
         for (e in JOURNEY_WORLDS) {
             val w = JourneyWorld.of(e)
             assertEquals(e.name, e in open, w.large.isNotEmpty())
             assertTrue(e.name, w.spawn >= 6.0)
         }
-        assertEquals(38, JOURNEY_WORLDS.size)
+        assertEquals(39, JOURNEY_WORLDS.size)
     }
 }

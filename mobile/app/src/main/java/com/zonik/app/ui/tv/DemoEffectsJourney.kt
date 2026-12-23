@@ -117,6 +117,9 @@ const float JCELLS = 7.0;
 #elif VARIANT == 32
 const float JCELL = 1.1780972;  // 6π / 16: rows of covers
 const float JCELLS = 16.0;
+#elif VARIANT == 38
+const float JCELL = 9.4247780;  // 6π / 2: two pictures of the landscape
+const float JCELLS = 2.0;
 #elif VARIANT == 10
 const float JCELL = 3.7699112;  // 6π / 5: side tunnels in the caves
 const float JCELLS = 5.0;
@@ -776,7 +779,7 @@ void jCamera(vec2 p, out vec3 ro, out vec3 fw, out vec3 rt, out vec3 up, out vec
     fw = normalize(vec3(jPath(1.2), 1.2) - ro);
     rt = normalize(cross(vec3(0.0, 1.0, 0.0), fw));
     up = cross(fw, rt);
-#if VARIANT == 3 || VARIANT == 5 || VARIANT == 6 || VARIANT == 7 || VARIANT == 11 || VARIANT == 12 || VARIANT == 13 || VARIANT == 15 || VARIANT == 16 || VARIANT == 17 || VARIANT == 26 || VARIANT == 27 || VARIANT == 28 || VARIANT == 29 || VARIANT == 31 || VARIANT == 35 || VARIANT == 36
+#if VARIANT == 3 || VARIANT == 5 || VARIANT == 6 || VARIANT == 7 || VARIANT == 11 || VARIANT == 12 || VARIANT == 13 || VARIANT == 15 || VARIANT == 16 || VARIANT == 17 || VARIANT == 26 || VARIANT == 27 || VARIANT == 28 || VARIANT == 29 || VARIANT == 31 || VARIANT == 35 || VARIANT == 36 || VARIANT == 38
     // A hall, the sky, a canyon, the sea, a city or the sea floor has a floor: bank gently, never roll over.
     sp = rot(0.25 * sin(wrapA(uSpin * PI)) + 0.08 * sin(wrapA(uTime * PI * 2.0)) + uMood.w) * p;
 #else
@@ -1466,7 +1469,11 @@ vec3 jEnvShade(vec3 q, vec2 off, vec3 ro, vec3 rd, float hue) {
     vec3 n = -rd;
 #else
     const vec2 k = vec2(1.0, -1.0);
+#if VARIANT == 38
+    const float h = 0.07;    // the ground comes from a small picture: wider than its pixels
+#else
     const float h = 0.02;
+#endif
     vec3 n = normalize(k.xyy * jEnv(q + k.xyy * h, off + k.xy * h) + k.yyx * jEnv(q + k.yyx * h, off + k.yy * h)
                      + k.yxy * jEnv(q + k.yxy * h, off + k.yx * h) + k.xxx * jEnv(q + k.xxx * h, off + k.xx * h));
 #endif
@@ -1904,6 +1911,9 @@ vec3 shade(vec2 p) {
         // Within about a pixel of the surface counts as on it: the last small steps show nothing.
         if (d < JEPS + 0.005 * t) { hit = true; break; }
         t += d;
+#if VARIANT == 38
+        t += 0.035 * t;    // longer steps far off, or rays along the hills never get there
+#endif
         steps += 1.0;
         if (t > tMax) break;
     }
@@ -1911,6 +1921,14 @@ vec3 shade(vec2 p) {
 #if VARIANT == 32 || VARIANT == 33 || VARIANT == 36 || VARIANT == 37
     // A ray skimming down these long walls runs out of steps before it lands: it is on the wall.
     if (t < JFAR) hit = true;
+#endif
+#if VARIANT == 38
+    // Skimming the hills: on them if the ground is about there, otherwise it went over.
+    if (!hit && t < JFAR) {
+        vec3 q = ro + rd * t;
+        vec2 off = q.xy - jPath(q.z);
+        hit = off.y + 1.3 < LANDH * 0.95 && jEnv(q, off) < 0.02 + 0.025 * t;
+    }
 #endif
     float tEnv = hit ? t : JFAR;
 #if VARIANT == 6 || VARIANT == 16 || VARIANT == 17
