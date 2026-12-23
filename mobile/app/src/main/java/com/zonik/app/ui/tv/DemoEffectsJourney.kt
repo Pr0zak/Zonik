@@ -935,6 +935,54 @@ vec3 jStyle(vec3 col, float hue) {
 // ring's plane, a glowing band and a halo, nearer than whatever the world shows there. Closed
 // form, so they cost a few operations a pixel and nothing in the march. Pulsing with the beat
 // and the kick, each lit by its own band of the spectrum.
+// Snares and hi-hats on whatever is t away. A snare cracks light over the walls round one spot,
+// racing out from it; a hat glints on scattered points. Both are placed round the path (angle and
+// place in the cell, folded so nothing jumps where the cell wraps).
+vec3 jHits(vec3 col, vec3 ro, vec3 rd, float t, float hue, float far) {
+    if (t >= far * 0.98 || uHit.x + uHit.y < 0.02) return col;
+    vec3 q = ro + rd * t;
+    vec2 off = q.xy - jPath(q.z);
+    float fog = 1.0 - smoothstep(far * 0.35, far * 0.9, t);
+    vec2 w = vec2(abs(fastAtan2(off.x, -off.y)) * 1.2, abs(fract(jCellPos(q).z / JCELL) - 0.5) * JCELL);
+    if (uHit.x > 0.02) {
+        // The spot: ahead, up one wall.
+        float side = uHit.z < 0.5 ? -1.0 : 1.0;
+        float sa = 0.6 + 1.8 * fract(uHit.z * 7.0);
+        vec2 sd = vec2(side * sin(sa), -cos(sa));
+        vec2 od = off / max(length(off), 0.05);
+        float away = length(vec2(length(od - sd) * 1.3, (q.z - 0.2 * far - 0.8) / (0.12 * far + 0.8)));
+        float reach = 0.9 + 2.2 * (1.0 - uHit.x);
+        float lit = smoothstep(reach, reach * 0.45, away) * uHit.x;
+        if (lit > 0.01) {
+            vec2 g = w * vec2(2.4, 1.5) + uHit.z * 9.0;
+            vec2 c = floor(g);
+            vec2 f = g - c;
+            float d1 = 9.0;
+            float d2 = 9.0;
+            for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+                vec2 o = vec2(float(i), float(j));
+                float h = hash(c + o);
+                vec2 e = o + vec2(h, fract(h * 17.0)) - f;
+                float d = dot(e, e);
+                if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+            }
+            float gap = sqrt(d2) - sqrt(d1);
+            vec3 c1 = colorAt(hue * 2.0 + 0.5);
+            col += (mix(c1, vec3(1.0), 0.65) * smoothstep(0.15, 0.03, gap) * 2.2 + c1 * exp(-gap * 5.0) * 0.9) * lit * fog;
+        }
+    }
+    if (uHit.y > 0.02) {
+        vec2 g = w * 11.0;
+        vec2 c = floor(g);
+        float h = hash(c + floor(uHit.w * 61.0));
+        vec2 e = g - c - 0.5;
+        // A four-pointed glint.
+        float s = exp(-dot(e, e) * 22.0) + 0.5 * exp(-abs(e.x * e.y) * 160.0 - dot(e, e) * 9.0);
+        col += mix(vec3(1.0), colorAt(h * 3.0), 0.35) * s * step(0.93, h) * uHit.y * fog * 1.5;
+    }
+    return col;
+}
+
 vec3 jHoops(vec3 col, vec3 ro, vec3 rd, float tHit, float hue, float far) {
     for (int i = 0; i < 6; i++) {
         vec4 a = uHoops[2 * i];
@@ -949,6 +997,12 @@ vec3 jHoops(vec3 col, vec3 ro, vec3 rd, float tHit, float hue, float far) {
         vec3 c = colorAt(hue * 2.0 + b.y);
         col = mix(col, c * (0.7 + 1.3 * lvl + 0.8 * uKick), smoothstep(b.x, b.x * 0.3, e) * fog);
         col += c * exp(-e / (b.x * 3.0)) * (0.12 + 0.6 * uBeat + 0.5 * uKick) * fog;
+        if (uHit.y > 0.02) {
+            // A hat: glints running round the ring.
+            vec2 o = ro.xy + rd.xy * t - a.yz;
+            float k = fract(fastAtan2(o.x, o.y) / TAU * 7.0 + uHit.w * 5.0 + b.y);
+            col += vec3(1.0) * exp(-abs(k - 0.5) * 26.0 - e / b.x) * uHit.y * fog;
+        }
     }
     return col;
 }
@@ -1997,6 +2051,7 @@ vec3 shade(vec2 p) {
     // The highway's lanes, dimmed where a structure stands in front of them.
     col += jCyber(ro, rd, hue) * (tHit < JFAR ? 0.35 : 1.0);
 #endif
+    col = jHits(col, ro, rd, tHit, hue, JFAR);
     col = jHoops(col, ro, rd, tHit, hue, JFAR);
     col = jBoard(col, ro, rd, tHit, hue, JFAR);
     // Rays that grazed something took more steps: a glow round its edges.
@@ -2089,6 +2144,7 @@ vec3 shade(vec2 p) {
     // Rays that grazed walls took more steps: a cheap stand-in for the glow between them.
     col += colorAt(hue * 2.0 + 0.15) * smoothstep(6.0, 20.0, steps) * 0.12 * (0.5 + 1.5 * uKick);
     col = mix(col, haze, smoothstep(1.5, 5.0, t));
+    col = jHits(col, ro, rd, hit ? t : 5.0, jCam.x + uSeed.x + uMood.x, 5.0);
     col = jHoops(col, ro, rd, hit ? t : 5.0, jCam.x + uSeed.x + uMood.x, 5.0);
 
     col = jStyle(col, jCam.x + uSeed.x + uMood.x);

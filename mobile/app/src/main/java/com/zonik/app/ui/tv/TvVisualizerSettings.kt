@@ -313,6 +313,9 @@ internal fun TvVisualizerSettingsContent(
                     SettingRow("Journey: time per world", JourneyOptions.LENGTH_LABELS[j.length]) {
                         actions.setJourney(j.copy(length = (j.length + 1) % 3))
                     }
+                    SettingRow("Journey: time in flat effects", JourneyOptions.LENGTH_LABELS[j.sceneLength]) {
+                        actions.setJourney(j.copy(sceneLength = (j.sceneLength + 1) % 3))
+                    }
                     SettingRow("Journey: speed", JourneyOptions.SPEED_LABELS[j.speed]) {
                         actions.setJourney(j.copy(speed = (j.speed + 1) % 3))
                     }
@@ -363,6 +366,9 @@ internal fun TvVisualizerSettingsContent(
                     }
                     SettingRow("Journey: drops bend the world", if (j.bends) "On" else "Off") {
                         actions.setJourney(j.copy(bends = !j.bends))
+                    }
+                    SettingRow("Journey: snares and hi-hats", if (j.drums) "On" else "Off") {
+                        actions.setJourney(j.copy(drums = !j.drums))
                     }
                     SettingRow("Moments", Moments.MODE_LABELS[j.moments]) {
                         actions.setJourney(j.copy(moments = (j.moments + 1) % Moments.MODE_LABELS.size))

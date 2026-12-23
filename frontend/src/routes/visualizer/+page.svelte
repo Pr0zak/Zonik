@@ -175,6 +175,7 @@
 		{ key: 'intensity', label: 'Intensity', slider: true },
 		{ key: 'glow', label: 'Glow', slider: true },
 		{ key: 'journey_length', label: 'Journey: time per world' },
+		{ key: 'journey_scene_length', label: 'Journey: time in flat effects' },
 		{ key: 'journey_speed', label: 'Journey: speed' },
 		{ key: 'journey_ring_pattern', label: 'Journey: ring patterns' },
 		{ key: 'journey_style', label: 'Journey: style' },
@@ -208,6 +209,7 @@
 		{ key: 'journey_skies', label: 'Journey flat effects as skies' },
 		{ key: 'journey_skins', label: 'Journey patterns on walls and floors' },
 		{ key: 'journey_bends', label: 'Journey drops bend the world' },
+		{ key: 'journey_drums', label: 'Journey snares and hi-hats' },
 		{ key: 'moments_glimpses', label: 'Moments: world glimpses' },
 		{ key: 'lyrics_clean', label: 'Lyrics: clean (no explicit words)' },
 	];

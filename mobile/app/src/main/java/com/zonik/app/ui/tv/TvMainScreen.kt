@@ -531,6 +531,7 @@ class TvViewModel @Inject constructor(
                 )
                 viz.enabled = true
                 visualizer = viz
+                drums = DrumListener(viz).start()
                 com.zonik.app.data.DebugLog.d(
                     "TvVM",
                     "Visualizer started (session=$sessionId, capture=${viz.captureSize}, rate=${viz.samplingRate}Hz)"
@@ -542,6 +543,7 @@ class TvViewModel @Inject constructor(
     }
 
     @Volatile private var latestWave: FloatArray? = null
+    @Volatile private var drums: DrumListener? = null
 
     /** Rolling peak swing of the waveform, so the scope keeps its size now captures are as-played. */
     private var wavePeak = 0.05f
@@ -570,6 +572,8 @@ class TvViewModel @Inject constructor(
     }
 
     fun stopVisualizer() {
+        drums?.stop()
+        drums = null
         try {
             visualizer?.release()
         } catch (_: Exception) {

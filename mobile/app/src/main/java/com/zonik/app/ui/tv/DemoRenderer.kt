@@ -367,6 +367,16 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
     private var mid = 0f
     private var high = 0f
     private var kick = 0f
+    // The light the latest snare and hat left, the hits already seen, and a value per hit.
+    private var snare = 0f
+    private var hat = 0f
+    private var snareSeed = 0f
+    private var hatSeed = 0f
+    private var snaresSeen = 0
+    private var hatsSeen = 0
+    private var snaresLogged = 0
+    private var hatsLogged = 0
+    private var looksLogged = 0
     private var lastOnset = 0f
 
     // Motion integrators. Wrapped into 0..2 (the mirrored texture's period) so precision holds
@@ -1218,6 +1228,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
                 }
             }
             uniforms["uBend"]?.let { if (it >= 0) GLES20.glUniform4f(it, bend.kind.toFloat(), bend.amount, bend.age, bend.param) }
+            uniforms["uHit"]?.let { if (it >= 0) GLES20.glUniform4f(it, snare, hat, snareSeed, hatSeed) }
             uniforms["uBoard"]?.let {
                 if (it >= 0) {
                     board.pack(boardData, travel, phase * 3.0 * Math.PI, path)
@@ -1312,6 +1323,32 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         GLES20.glDisableVertexAttribArray(prog.aPos)
     }
 
+    /** Snares and hats since the last frame: each lights up at once and fades. */
+    private fun hearDrums(dt: Float) {
+        snare *= exp(-dt * SNARE_DECAY)
+        hat *= exp(-dt * HAT_DECAY)
+        val s = DrumFeed.snares
+        val h = DrumFeed.hats
+        if (journeyOptions.drums) {
+            val soft = (if (journeyOptions.noFlash) 0.35f else 1f) * journeyOptions.gain
+            if (s != snaresSeen) {
+                // Squared, so what may not have been a snare hardly shows.
+                val k = DrumFeed.snareStrength
+                snare = maxOf(snare, (k * k * soft).coerceAtMost(1f))
+                snareSeed = (snareSeed + 0.618034f) % 1f
+            }
+            if (h != hatsSeen) {
+                hat = maxOf(hat, ((0.3f + 0.7f * DrumFeed.hatStrength) * soft).coerceAtMost(1f))
+                hatSeed = (hatSeed + 0.618034f) % 1f
+            }
+        } else {
+            snare = 0f
+            hat = 0f
+        }
+        snaresSeen = s
+        hatsSeen = h
+    }
+
     /** Eases the audio toward the latest capture and moves the scene forward by [dt]. */
     private fun advance(dt: Float) {
         var target = pulse
@@ -1340,6 +1377,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
             launchRing()
         }
         lastOnset = target.onset
+        hearDrums(dt)
         kick *= exp(-dt * KICK_DECAY)
         kickSwell += (kick * 0.6f - kickSwell) * (1f - exp(-dt * SWELL_RATE))
 
@@ -1604,6 +1642,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
             return
         }
         journey.lengthScale = journeyOptions.lengthScale
+        journey.sceneLength = journeyOptions.sceneLength
         journey.votes = votes
         journey.voteSeed = journeyLook.order
         if (moveOnDue) journey.moveOn()
@@ -1887,7 +1926,15 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
                 current == DemoEffect.MANDELBROT -> " (skip $skipCount, |λ| %.1f)".format(zoomTarget.lambdaMag)
                 else -> scaleOf(current)?.let { " (scale %.2f)".format(it.value) } ?: ""
             }
-            DebugLog.d("DemoRenderer", "${current.name} %.1f fps, %d kicks$extra".format(fps, kicksLogged))
+            DebugLog.d(
+                "DemoRenderer",
+                "${current.name} %.1f fps, %d kicks, %d snares, %d hats from %.0f looks a second$extra".format(
+                    fps, kicksLogged, DrumFeed.snares - snaresLogged, DrumFeed.hats - hatsLogged, (DrumFeed.looks - looksLogged) * 1e9 / elapsed
+                )
+            )
+            snaresLogged = DrumFeed.snares
+            hatsLogged = DrumFeed.hats
+            looksLogged = DrumFeed.looks
             kicksLogged = 0
             fpsWindowStartNs = now
             fpsFrames = 0
@@ -2021,6 +2068,9 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         const val FLARES = 0.55f
         /** How much of last frame's light a light trail keeps. */
         const val LIGHT_TRAILS = 0.93f
+        /** A snare's cracks are gone in about half a second, a hat's glints in a fifth. */
+        const val SNARE_DECAY = 6f
+        const val HAT_DECAY = 14f
         /** No flashing: how quickly the kick's swell follows it, per second. */
         const val SWELL_RATE = 5f
         /** The portal's surge: extra uPhase per second at its peak, and how long it lasts. */
@@ -2043,7 +2093,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
             "uPre", "uPer", "uCyc0", "uCyc1", "uCyc2", "uSkip", "uA", "uZ0",
             "uSpectrum", "uRings", "uWave", "uTitle", "uTitleAspect", "uPrev", "uPx", "uHeight", "uTunnel", "uBlitScale", "uRainbow", "uDrops", "uKicks",
             "uPath", "uPathOn", "uGate", "uSeed", "uCam", "uCell", "uMood", "uMarks",
-            "uMarkScr", "uCamRo", "uCamFw", "uCamRt", "uCamUp", "uLens", "uHistory", "uSky", "uFall", "uDrop", "uBend", "uBoard", "uBoard2", "uKickFx", "uMoment", "uLyric", "uLyric2", "uWordAspect", "uFlip", "uDepthOut", "uHoops", "uFlockStyle", "uStyle", "uCovers", "uTrack", "uLive", "uLiveK",
+            "uMarkScr", "uCamRo", "uCamFw", "uCamRt", "uCamUp", "uLens", "uHistory", "uSky", "uFall", "uDrop", "uBend", "uHit", "uBoard", "uBoard2", "uKickFx", "uMoment", "uLyric", "uLyric2", "uWordAspect", "uFlip", "uDepthOut", "uHoops", "uFlockStyle", "uStyle", "uCovers", "uTrack", "uLive", "uLiveK",
             "uC0", "uC1", "uC2", "uTex",
         )
 

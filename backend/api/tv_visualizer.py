@@ -52,6 +52,8 @@ DEFAULTS: dict = {
     "trails": False,
     # The Journey effect's own options (JourneyOptions in the app).
     "journey_length": 1,
+    # How long a flat effect between two worlds stays.
+    "journey_scene_length": 1,
     "journey_speed": 1,
     "journey_ring_pattern": 0,
     "journey_rings": True,
@@ -71,6 +73,8 @@ DEFAULTS: dict = {
     "journey_skins": True,
     # On a drop the world itself bends for two bars (needs journey_drops).
     "journey_bends": True,
+    # Snares crack light across the walls, hi-hats glint on them and on the rings.
+    "journey_drums": True,
     # Moments: short looks over every effect (Moments in the app).
     "moments": 2,
     "moments_rate": 1,
@@ -136,6 +140,7 @@ OPTIONS: dict = {
     "colors": [["ALBUM", "Album art"], ["RANDOM", "Random"], ["CYCLE", "Cycle"],
                ["MIXED", "Mixed"]],
     "journey_length": [[0, "Short"], [1, "Normal"], [2, "Long"]],
+    "journey_scene_length": [[0, "Short"], [1, "Normal"], [2, "Long"]],
     "journey_speed": [[0, "Calm"], [1, "Normal"], [2, "Fast"]],
     "journey_ring_pattern": [[0, "Mixed"], [1, "Straight"], [2, "Corkscrew"], [3, "Narrowing"],
                              [4, "Long runs"], [5, "Sweeping curve"]],

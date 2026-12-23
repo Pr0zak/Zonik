@@ -189,6 +189,8 @@ data class TvVisualizerConfig(
     @SerialName("journey_skies") val journeySkies: Boolean? = null,
     @SerialName("journey_skins") val journeySkins: Boolean? = null,
     @SerialName("journey_bends") val journeyBends: Boolean? = null,
+    @SerialName("journey_drums") val journeyDrums: Boolean? = null,
+    @SerialName("journey_scene_length") val journeySceneLength: Int? = null,
     val moments: Int? = null,
     @SerialName("moments_rate") val momentsRate: Int? = null,
     @SerialName("moments_glimpses") val momentsGlimpses: Boolean? = null,
@@ -214,7 +216,7 @@ data class TvVisualizerConfig(
         fun journey(o: com.zonik.app.ui.tv.JourneyOptions) = TvVisualizerConfig(
             journeyLength = o.length, journeySpeed = o.speed, journeyRingPattern = o.ringPattern,
             journeyRings = o.rings, journeyFish = o.fish, journeyShuffle = o.shuffle, journeyStyle = o.style,
-            journeyCamera = o.camera, journeyDrops = o.drops, journeyWeather = o.weather, journeyBoards = o.boards, journeyMirror = o.mirror, journeyKickFx = o.kickFx, journeyInterludes = o.interludes, journeySkies = o.skies, journeySkins = o.skins, journeyBends = o.bends,
+            journeyCamera = o.camera, journeyDrops = o.drops, journeyWeather = o.weather, journeyBoards = o.boards, journeyMirror = o.mirror, journeyKickFx = o.kickFx, journeyInterludes = o.interludes, journeySkies = o.skies, journeySkins = o.skins, journeyBends = o.bends, journeyDrums = o.drums, journeySceneLength = o.sceneLength,
             moments = o.moments, momentsRate = o.momentRate, momentsGlimpses = o.glimpses, journeyOnly = o.only, momentsLength = o.momentLength,
             lyrics = o.lyrics, lyricsRate = o.lyricRate, lyricsStyle = o.lyricStyle, lyricsClean = o.lyricClean,
             glow = o.glow, intensity = o.intensity, noFlash = o.noFlash, lightTrails = o.lightTrails, lensFlares = o.flares, dropShatter = o.shatter, journeyPortal = o.portal,

@@ -123,6 +123,9 @@ class JourneySequencer {
     /** How long each world lasts against normal (JourneyOptions): phrases and minimums scale. */
     var lengthScale = 1f
 
+    /** How long an interlude stays: 0 a short stop, 1 a proper visit, 2 as long as a world. */
+    var sceneLength = 1
+
     /** The viewer's more and less votes (EffectVotes), and what decides which tracks skip a "less". */
     var votes: Map<String, Int> = emptyMap()
     var voteSeed = 0
@@ -175,7 +178,8 @@ class JourneySequencer {
             return
         }
         var left = msLeft(nowMs)
-        if (left > MAX_PLAN_MS * lengthScale || left < -STALE_MS) {
+        // (An interlude has its own length, which short worlds do not cut.)
+        if (left > MAX_PLAN_MS * (if (afterInterlude != null) 1f else lengthScale) || left < -STALE_MS) {
             // A seek moved the music far from the plan.
             plan(clock, nowMs)
             left = msLeft(nowMs)
@@ -254,13 +258,13 @@ class JourneySequencer {
         val phrase = (PHRASE_BEATS * lengthScale).toInt().coerceAtLeast(8)
         val scene = afterInterlude != null
         val ms = when {
-            // A scene is a short stop: out on the drop if one is near, or after a few bars.
+            // A scene goes out on the drop if one is near by then, or at the end of its bars.
             scene && clock != null && clock.hasTempo -> {
-                val least = SCENE_MIN_MS * lengthScale
+                val least = SCENE_MIN_MS[sceneLength]
                 (if (clock.synced) clock.msToDrop(nowMs, least, least + SCENE_DROP_MS) else null)
-                    ?: clock.msToNextMultiple(nowMs, SCENE_BEATS, least)
+                    ?: clock.msToNextMultiple(nowMs, SCENE_BEATS[sceneLength], least)
             }
-            scene -> SCENE_FALLBACK_MS * lengthScale
+            scene -> SCENE_FALLBACK_MS[sceneLength]
             // The Rollercoaster has its own use for a drop (CoasterDrop): stay on for the dive.
             clock != null && clock.synced && world == DemoEffect.COASTER -> {
                 val drop = clock.msToDrop(nowMs, 0f, minMs + DROP_WINDOW_MS * lengthScale)
@@ -286,11 +290,11 @@ class JourneySequencer {
         const val PHRASE_BEATS = 32
         /** Every this many world changes, one goes by way of an interlude. */
         const val INTERLUDE_EVERY = 2
-        /** An interlude lasts at least this long, then to the next [SCENE_BEATS] boundary. */
-        const val SCENE_MIN_MS = 6_000f
-        const val SCENE_BEATS = 16
+        /** By [sceneLength]: an interlude lasts at least this long, then to the next [SCENE_BEATS] boundary. */
+        val SCENE_MIN_MS = floatArrayOf(6_000f, 16_000f, 30_000f)
+        val SCENE_BEATS = intArrayOf(16, 32, 32)
         const val SCENE_DROP_MS = 10_000f
-        const val SCENE_FALLBACK_MS = 10_000f
+        val SCENE_FALLBACK_MS = floatArrayOf(10_000f, 22_000f, 36_000f)
         const val KICK_WAIT_MS = 1_500f
         /** A plan further off than any the rules make (20 s + 30 s + a slow phrase) is stale. */
         const val MAX_PLAN_MS = 90_000f
@@ -1038,6 +1042,8 @@ data class JourneyWorld(
  * - [skies]: flat effects playing as the sky of the open worlds.
  * - [skins]: pattern effects covering walls and floors.
  * - [bends]: on a drop the world itself bends for two bars (needs [drops]).
+ * - [sceneLength]: how long those flat effects stay, 0 short to 2 long.
+ * - [drums]: snares crack light across the walls, hi-hats glint on them and on the rings.
  */
 data class JourneyOptions(
     val length: Int = 1,
@@ -1093,6 +1099,10 @@ data class JourneyOptions(
     val skins: Boolean = true,
     /** On a drop the world bends for two bars (WorldBend). */
     val bends: Boolean = true,
+    /** Snares and hi-hats light up the worlds (DrumHits). */
+    val drums: Boolean = true,
+    /** How long a flat effect on the way stays (JourneySequencer.sceneLength). */
+    val sceneLength: Int = 1,
 ) {
     /** What the glow slider means to the blit. */
     val glowAmount: Float get() = GLOW[glow.coerceIn(0, 4)]
@@ -1124,7 +1134,7 @@ data class JourneyOptions(
         listOf(
             length, speed, b(rings), b(fish), b(shuffle), ringPattern, style,
             b(camera), b(drops), b(weather), b(boards), b(mirror), b(kickFx), b(interludes), moments, momentRate, b(glimpses), b(only), momentLength, lyrics, lyricRate, lyricStyle, b(lyricClean),
-            glow, intensity, b(noFlash), b(lightTrails), b(flares), b(shatter), portal, b(skies), b(skins), b(bends),
+            glow, intensity, b(noFlash), b(lightTrails), b(flares), b(shatter), portal, b(skies), b(skins), b(bends), b(drums), sceneLength,
         ).joinToString(",")
 
     private fun b(v: Boolean) = if (v) 1 else 0
@@ -1177,6 +1187,8 @@ data class JourneyOptions(
                 skies = p.getOrNull(30)?.let { it != 0 } ?: d.skies,
                 skins = p.getOrNull(31)?.let { it != 0 } ?: d.skins,
                 bends = p.getOrNull(32)?.let { it != 0 } ?: d.bends,
+                drums = p.getOrNull(33)?.let { it != 0 } ?: d.drums,
+                sceneLength = p.getOrNull(34)?.takeIf { it in 0..2 } ?: d.sceneLength,
             )
         }
     }

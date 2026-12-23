@@ -150,6 +150,42 @@ class JourneyBoardTest {
 }
 
 class JourneyInterludeTest {
+    /** How long each interlude stayed, over ten minutes at 128 BPM. */
+    private fun stays(sceneLength: Int, lengthScale: Float): List<Long> {
+        val seq = JourneySequencer()
+        seq.interludes = listOf(DemoEffect.WORMHOLE, DemoEffect.JULIA)
+        seq.showsInGate = { true }
+        seq.sceneLength = sceneLength
+        seq.lengthScale = lengthScale
+        val clock = BeatClock(128f, BeatGrid(128f, 0f, 4, emptyList())).also { it.syncPosition(0, 0) }
+        val worlds = JOURNEY_WORLDS.take(4)
+        var current = worlds.first()
+        var since = 0L
+        val out = mutableListOf<Long>()
+        for (t in 0L until 600_000L step 50) {
+            seq.update(current, worlds, JourneySequencer.FIXED_ORDER, clock, t, 0f, 1f, false)
+            val w = seq.world!!
+            if (w != current) {
+                if (!current.world) out += t - since
+                current = w
+                since = t
+            }
+        }
+        return out
+    }
+
+    @Test
+    fun `interludes last as long as their own setting says, however short the worlds are`() {
+        for (scale in listOf(0.5f, 1f, 2f)) {
+            val least = listOf(6_000L, 16_000L, 30_000L)
+            val most = listOf(14_000L, 32_000L, 46_000L)
+            for (n in 0..2) {
+                val s = stays(n, scale)
+                assertTrue("length $n, worlds x$scale: $s", s.size >= 3 && s.all { it in least[n] - 100..most[n] })
+            }
+        }
+    }
+
     @Test
     fun `every other change stops in an interlude, then goes on to the next world without a gate`() {
         val seq = JourneySequencer()
@@ -183,7 +219,7 @@ class JourneyInterludeTest {
     }
 
     @Test
-    fun `a scene that can show in the gate has one, is known ahead, and is a short stop`() {
+    fun `a scene that can show in the gate has one, is known ahead, and stays a while`() {
         val seq = JourneySequencer()
         seq.interludes = listOf(DemoEffect.WORMHOLE, DemoEffect.JULIA)
         seq.showsInGate = { true }
@@ -203,7 +239,7 @@ class JourneyInterludeTest {
                     assertTrue("gate $gate", gate > 0f)
                     assertEquals(told, w)
                 } else if (!current.world) {
-                    assertTrue("stayed ${t - since}", t - since in 6_000..16_000)
+                    assertTrue("stayed ${t - since}", t - since in 16_000..32_000)
                 }
                 current = w
                 since = t
