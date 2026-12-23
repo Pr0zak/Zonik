@@ -2,12 +2,12 @@ package com.zonik.app.ui.tv
 
 /**
  * A flat effect playing inside a Journey world: in the ring the flight is about to go through,
- * at the far end of a tunnel, or as the sky. The renderer draws it small into a texture of its
+ * at the far end of a tunnel, as the sky, or as a skin on the walls and floors. The renderer draws it small into a texture of its
  * own every frame (a few milliseconds even for a slow one) and the world's shader reads it as
- * `uLive`, as strongly as [gate], [end] and [sky] say (`uLiveK`).
+ * `uLive`, as strongly as [gate], [end], [sky] and [skin] say (`uLiveK`).
  *
- * Only one plays at a time. A scene coming up in the ring takes over from the sky, which fades
- * out just before.
+ * Only one plays at a time, so a world has a sky or a skin, not both. A scene coming up in the
+ * ring takes over from it once it has faded out.
  */
 internal class LiveScene(private val random: kotlin.random.Random = kotlin.random.Random.Default) {
     /** The effect to draw, or null for none. */
@@ -23,42 +23,62 @@ internal class LiveScene(private val random: kotlin.random.Random = kotlin.rando
     var sky = 0f
         private set
 
-    private var skyWorld: DemoEffect? = null
-    private var skyScene: DemoEffect? = null
-    private var skyAge = 0f
+    /** How much of the walls and floors is it. */
+    var skin = 0f
+        private set
+
+    /** What plays in the world itself, picked on arrival: a sky, a skin or nothing. */
+    private var inWorld: DemoEffect? = null
+    private var scene: DemoEffect? = null
+    private var asSkin = false
+    private var age = 0f
 
     /**
      * One frame in [world]. [coming] is the scene the next change goes to (null when that is a
-     * world, or cannot be shown in the ring) and [msLeft] when. [skies] are the effects that may
-     * be a sky; [ready] tells whether one's shader is compiled. [ringMs] is how long before the
+     * world, or cannot be shown in the ring) and [msLeft] when. [skies] and [skins] are the
+     * effects that may be one; [ready] tells whether one's shader is compiled. [ringMs] is how long before the
      * change the ring goes up.
      */
     fun update(
         dt: Float, world: DemoEffect, coming: DemoEffect?, msLeft: Float, gateUp: Boolean,
-        skies: List<DemoEffect>, ringMs: Float = LEAD_MS, ready: (DemoEffect) -> Boolean,
+        skies: List<DemoEffect>, skins: List<DemoEffect> = emptyList(), ringMs: Float = LEAD_MS, ready: (DemoEffect) -> Boolean,
     ) {
-        if (world != skyWorld) {
-            skyWorld = world
-            skyAge = 0f
-            skyScene = if (world in SKY_WORLDS && skies.isNotEmpty() && random.nextFloat() < SKY_CHANCE) skies.random(random) else null
+        if (world != inWorld) {
+            inWorld = world
+            age = 0f
+            pick(world, skies, skins)
         }
-        skyAge += dt
+        age += dt
         // Asked for in good time everywhere, drawn early only where there is a far end to see it at.
         val leadMs = if (world in END_WORLDS) LEAD_MS else ringMs
-        val compiled = coming != null && msLeft < LEAD_MS + SKY_FADE_MS && ready(coming)
+        val compiled = coming != null && msLeft < LEAD_MS + FADE_OUT_MS && ready(coming)
         if (coming != null && compiled && msLeft < leadMs) {
             effect = coming
             gate = if (gateUp) 1f else 0f
             end = if (world in END_WORLDS) ((LEAD_MS - msLeft) / END_FADE_MS).coerceIn(0f, 1f) else 0f
             sky = 0f
+            skin = 0f
             return
         }
         gate = 0f
         end = 0f
-        val s = skyScene?.takeIf { it in skies && ready(it) }
+        val s = scene?.takeIf { it in (if (asSkin) skins else skies) && ready(it) }
         effect = s
-        val leaving = if (coming != null) ((msLeft - leadMs) / SKY_FADE_MS).coerceIn(0f, 1f) else 1f
-        sky = if (s == null) 0f else (skyAge / SKY_IN_SEC).coerceIn(0f, 1f) * leaving
+        val leaving = if (coming != null) ((msLeft - leadMs) / FADE_OUT_MS).coerceIn(0f, 1f) else 1f
+        val k = if (s == null) 0f else (age / FADE_IN_SEC).coerceIn(0f, 1f) * leaving
+        sky = if (asSkin) 0f else k
+        skin = if (asSkin) k else 0f
+    }
+
+    private fun pick(world: DemoEffect, skies: List<DemoEffect>, skins: List<DemoEffect>) {
+        val canSky = world in SKY_WORLDS && skies.isNotEmpty()
+        val canSkin = world in SKIN_WORLDS && skins.isNotEmpty()
+        asSkin = canSkin && (!canSky || random.nextFloat() < 0.5f)
+        scene = when {
+            !canSky && !canSkin || random.nextFloat() >= CHANCE -> null
+            asSkin -> skins.random(random)
+            else -> skies.random(random)
+        }
     }
 
     fun clear() {
@@ -66,7 +86,8 @@ internal class LiveScene(private val random: kotlin.random.Random = kotlin.rando
         gate = 0f
         end = 0f
         sky = 0f
-        skyWorld = null
+        skin = 0f
+        inWorld = null
     }
 
     companion object {
@@ -78,10 +99,10 @@ internal class LiveScene(private val random: kotlin.random.Random = kotlin.rando
         /** How long before the change a coming scene starts to show at the far end of a tunnel. */
         const val LEAD_MS = 7_000f
         const val END_FADE_MS = 2_500f
-        const val SKY_FADE_MS = 1_500f
-        const val SKY_IN_SEC = 4f
-        /** The worlds keep their own sky the rest of the time. */
-        const val SKY_CHANCE = 0.65f
+        const val FADE_OUT_MS = 1_500f
+        const val FADE_IN_SEC = 4f
+        /** The worlds keep their own look the rest of the time. */
+        const val CHANCE = 0.65f
 
         /** Tunnels with a light at the far end; the shader has the same list. */
         val END_WORLDS = setOf(
@@ -93,6 +114,23 @@ internal class LiveScene(private val random: kotlin.random.Random = kotlin.rando
             DemoEffect.CANYON, DemoEffect.NIGHTCITY, DemoEffect.STATION, DemoEffect.ASTEROIDS, DemoEffect.TUNDRA,
             DemoEffect.TESSERACT, DemoEffect.SPEAKERCANYON, DemoEffect.NEONFOREST, DemoEffect.ISLANDS,
             DemoEffect.PINBALL, DemoEffect.RIBBONSKY, DemoEffect.HEXWORLD, DemoEffect.COASTER, DemoEffect.VINYL,
+        )
+        /**
+         * Worlds with walls or a floor to put one on; the shader has the same list (jSkin). Not
+         * the temples, whose carved edges fill the picture already, nor the city's street, the
+         * snow or the hexagon tiles, where a pattern breaks up into speckle.
+         */
+        val SKIN_WORLDS = setOf(
+            DemoEffect.GYROID, DemoEffect.SCHWARZ, DemoEffect.PILLARS, DemoEffect.ICETUNNEL, DemoEffect.ORGANIC,
+            DemoEffect.CRYSTALCAVE, DemoEffect.CLOCKWORK, DemoEffect.CANYON, DemoEffect.SEASTACKS, DemoEffect.STATION,
+            DemoEffect.CAVES, DemoEffect.NEONFOREST, DemoEffect.PINBALL,
+        )
+        /** Effects that read as a surface: patterns that fill the picture, with no one middle. */
+        val SKIN_SCENES = setOf(
+            DemoEffect.TRUCHET, DemoEffect.HEXTRUCHET, DemoEffect.MAZE, DemoEffect.TUBES, DemoEffect.HEXPULSE,
+            DemoEffect.HEXRADAR, DemoEffect.TRIPULSE, DemoEffect.HEXFLIP, DemoEffect.CELLPULSE, DemoEffect.OPART,
+            DemoEffect.SACRED, DemoEffect.MOIRE, DemoEffect.VORONOI, DemoEffect.PULSEGRID,
+            DemoEffect.KALEIDOSCOPE, DemoEffect.APOLLONIAN, DemoEffect.APONEON, DemoEffect.APOPULSE, DemoEffect.APOGLASS,
         )
         /** Effects that read as a sky: clouds of colour, stars and slow fractals, not hard patterns. */
         val SKY_SCENES = setOf(

@@ -358,6 +358,9 @@ internal fun TvVisualizerSettingsContent(
                     SettingRow("Journey: flat effects as skies", if (j.skies) "On" else "Off") {
                         actions.setJourney(j.copy(skies = !j.skies))
                     }
+                    SettingRow("Journey: patterns on walls and floors", if (j.skins) "On" else "Off") {
+                        actions.setJourney(j.copy(skins = !j.skins))
+                    }
                     SettingRow("Moments", Moments.MODE_LABELS[j.moments]) {
                         actions.setJourney(j.copy(moments = (j.moments + 1) % Moments.MODE_LABELS.size))
                     }

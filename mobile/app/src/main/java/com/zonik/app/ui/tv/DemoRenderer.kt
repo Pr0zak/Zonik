@@ -1136,7 +1136,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
             uniforms["uLiveK"]?.let {
                 if (it >= 0) {
                     if (scene == null) GLES20.glUniform4f(it, 0f, 0f, 0f, 0f)
-                    else GLES20.glUniform4f(it, live.gate, live.sky, live.end, 0f)
+                    else GLES20.glUniform4f(it, live.gate, live.sky, live.end, live.skin)
                 }
             }
             if (scene != null) {
@@ -1621,12 +1621,13 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         live.update(
             dt, current, coming, journey.msLeft(System.currentTimeMillis()), gateUp = journey.gate > 0f,
             skies = if (o.skies) on.filter { it in LiveScene.SKY_SCENES && it.live } else emptyList(),
+            skins = if (o.skins) on.filter { it in LiveScene.SKIN_SCENES && it.live } else emptyList(),
             ringMs = JourneySequencer.gateLeadMs(beatClock),
             // Only the scene coming up may jump the compile queue.
             ready = { if (it == coming) ready(it) else programs.containsKey(it) },
         )
         if (live.effect != before) {
-            DebugLog.d("DemoRenderer", "${current.name} shows ${live.effect?.name ?: "nothing"}" + if (live.sky > 0f) " as its sky" else "")
+            DebugLog.d("DemoRenderer", "${current.name} shows ${live.effect?.name ?: "nothing"}" + if (live.sky > 0f) " as its sky" else if (live.skin > 0f) " as its skin" else "")
         }
         if (live.gate > 0f) gateScene = live.effect
     }

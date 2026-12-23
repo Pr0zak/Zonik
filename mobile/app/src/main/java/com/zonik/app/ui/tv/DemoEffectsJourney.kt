@@ -523,6 +523,52 @@ vec3 jSurface(vec3 q, vec3 n, vec3 rd, float hue) {
     return mix(jSurfaceA(q, n, rd, hue), jSurfaceB(q, n, rd, hue), uMood.y);
 }
 
+// A flat effect playing inside this world (LiveScene): uLiveK says how much of it shows in the
+// ring ahead (x), in the sky (y), at the end of a tunnel (z) and as a skin on the walls and
+// floors (w); all 0 for none.
+uniform sampler2D uLive;
+uniform vec4 uLiveK;
+// The whole picture is 0..1; past its edges, mirrored.
+vec3 jLiveUv(vec2 uv) {
+    uv = 1.0 - abs(mod(uv, 2.0) - 1.0);
+    return texture2D(uLive, clamp(uv, 0.003, 0.997)).rgb;
+}
+
+// It as a skin over what the world made of its surface, col: wrapped round the path in the
+// tunnels, laid flat on floors, and on each face from its own side elsewhere. An even number
+// of pictures to a cell, so nothing jumps where the camera's place in the cell wraps.
+vec3 jSkin(vec3 col, vec3 q, vec2 off, vec3 n, vec3 rd) {
+#if VARIANT == 0 || VARIANT == 1 || VARIANT == 3 || VARIANT == 5 || VARIANT == 6 || VARIANT == 8 || VARIANT == 10 || VARIANT == 21 || VARIANT == 22 || VARIANT == 24 || VARIANT == 25 || VARIANT == 27 || VARIANT == 29
+    float k = uLiveK.w;
+    if (k <= 0.0) return col;
+#if VARIANT == 5
+    if (off.y < -1.2) return col;       // the river
+#elif VARIANT == 27
+    if (off.y > -1.2) return col;       // the trees
+#elif VARIANT == 29
+    if (off.y > -0.95 || abs(off.x) > 2.15) return col;   // bumpers and rails
+#endif
+    float v = jCellPos(q).z / JCELL * 2.0 * max(floor(JCELL / 2.1 + 0.5), 1.0);
+#if VARIANT == 0 || VARIANT == 21 || VARIANT == 22 || VARIANT == 24 || VARIANT == 25
+    vec3 pic = jLiveUv(vec2(abs(fastAtan2(off.x, -off.y)) / PI, v));
+#elif VARIANT == 27
+    vec3 pic = jLiveUv(vec2(q.x * 0.5, v));
+#elif VARIANT == 29
+    // Only the middle of the picture, twice the size: the table is seen nearly edge on.
+    vec3 pic = jLiveUv(0.25 + 0.5 * abs(mod(vec2(q.x * 0.5, v), 2.0) - 1.0));
+#else
+    vec3 w = n * n;
+    w *= w;
+    w /= w.x + w.y + w.z;
+    vec3 pic = jLiveUv(vec2(q.y * 0.5, v)) * w.x + jLiveUv(vec2(q.x * 0.5, v)) * w.y + jLiveUv(q.xy * vec2(0.5, 0.9)) * w.z;
+#endif
+    float facing = clamp(abs(dot(n, rd)), 0.0, 1.0);
+    return col * (1.0 - 0.6 * k) + pic * k * (0.35 + 0.55 * facing) * (0.8 + 0.35 * uBeat);
+#else
+    return col;
+#endif
+}
+
 // Landmarks: up to four objects the CPU places along the route (JourneyLandmarks), from small
 // orbs, crystals and cubes just off the path to giant rings, tunnels and hollow spheres the
 // camera flies through. Two vec4 each in uMarks: a = (z ahead of the camera, type, size,
@@ -702,16 +748,8 @@ void jCamera(vec2 p, out vec3 ro, out vec3 fw, out vec3 rt, out vec3 up, out vec
     rd = normalize(fw * 1.3 + rt * sp.x + up * sp.y);
 }
 
-// A flat effect playing inside this world (LiveScene): uLiveK says how much of it shows in the
-// ring ahead (x), in the sky (y) and at the end of a tunnel (z); all 0 for none.
-uniform sampler2D uLive;
-uniform vec4 uLiveK;
-// It at p, in the same screen coordinates its own shade() has; past its edges, mirrored.
-vec3 jLive(vec2 p) {
-    vec2 uv = vec2(p.x / uAspect, p.y) * 0.5 + 0.5;
-    uv = 1.0 - abs(mod(uv, 2.0) - 1.0);
-    return texture2D(uLive, clamp(uv, 0.003, 0.997)).rgb;
-}
+// The live scene at p, in the same screen coordinates its own shade() has.
+vec3 jLive(vec2 p) { return jLiveUv(vec2(p.x / uAspect, p.y) * 0.5 + 0.5); }
 
 // It as the sky in direction rd, its middle straight ahead along the flight. Over land it
 // starts at the horizon.
@@ -1383,6 +1421,8 @@ float jEnv(vec3 q, vec2 off) {
 #endif
 }
 
+vec3 jEnvLook(vec3 q, vec2 off, vec3 n, vec3 rd, float hue);
+
 vec3 jEnvShade(vec3 q, vec2 off, vec3 ro, vec3 rd, float hue) {
 #if VARIANT == 18
     // Thin bars of light: which way they face hardly shows, and it would cost four more looks.
@@ -1393,6 +1433,10 @@ vec3 jEnvShade(vec3 q, vec2 off, vec3 ro, vec3 rd, float hue) {
     vec3 n = normalize(k.xyy * jEnv(q + k.xyy * h, off + k.xy * h) + k.yyx * jEnv(q + k.yyx * h, off + k.yy * h)
                      + k.yxy * jEnv(q + k.yxy * h, off + k.yx * h) + k.xxx * jEnv(q + k.xxx * h, off + k.xx * h));
 #endif
+    return jSkin(jEnvLook(q, off, n, rd, hue), q, off, n, rd);
+}
+
+vec3 jEnvLook(vec3 q, vec2 off, vec3 n, vec3 rd, float hue) {
     float facing = clamp(dot(n, -rd), 0.0, 1.0);
 #if VARIANT >= 32
     return jShadeN(q, off, n, rd, hue);
@@ -1976,7 +2020,7 @@ vec3 shade(vec2 p) {
             // Where the tube cuts through the world: dark polished faces.
             col = colorAt(hue * 2.0 + 0.5) * (0.03 + 0.12 * clamp(dot(n, -rd), 0.0, 1.0));
         } else {
-            col = jSurface(q, n, rd, hue);
+            col = jSkin(jSurface(q, n, rd, hue), q, off, n, rd);
         }
         // Neon along the cut edges, lit by the spectrum: bass on the floor, treble overhead.
         float a = abs(fastAtan2(off.x, -off.y)) / PI;

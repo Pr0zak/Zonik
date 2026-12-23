@@ -28,7 +28,7 @@ class LiveSceneTest {
     @Test
     fun `an open world shows it only once the ring is up, and keeps its sky until then`() {
         val s = LiveScene(kotlin.random.Random(1))
-        fun at(left: Float) = s.update(0.1f, DemoEffect.ASTEROIDS, DemoEffect.WORMHOLE, left, left < 2_000f, skies, 2_000f) { true }
+        fun at(left: Float) = s.update(0.1f, DemoEffect.ASTEROIDS, DemoEffect.WORMHOLE, left, left < 2_000f, skies, ringMs = 2_000f) { true }
         at(5_000f)
         assertTrue(s.effect != DemoEffect.WORMHOLE)
         at(1_900f)
@@ -62,6 +62,31 @@ class LiveSceneTest {
             assertNull(s.effect)
         }
         assertTrue("$seen of 40", seen in 15..36)
+    }
+
+    @Test
+    fun `a world has a sky or a skin, never both, and the skin goes before the ring comes`() {
+        val skins = listOf(DemoEffect.MAZE)
+        var sky = 0
+        var skin = 0
+        for (seed in 0 until 60) {
+            val s = LiveScene(kotlin.random.Random(seed))
+            fun at(world: DemoEffect, left: Float) = s.update(5f, world, DemoEffect.WORMHOLE, left, false, skies, skins, 2_000f) { true }
+            at(DemoEffect.CANYON, 30_000f)
+            assertTrue(s.sky == 0f || s.skin == 0f)
+            if (s.sky > 0f) sky++
+            if (s.skin > 0f) {
+                skin++
+                assertEquals(DemoEffect.MAZE, s.effect)
+                at(DemoEffect.CANYON, 2_001f)
+                assertTrue("skin ${s.skin}", s.skin < 0.01f)
+            }
+            // A tunnel has no sky, only a skin.
+            at(DemoEffect.ICETUNNEL, 30_000f)
+            assertEquals(0f, s.sky, 0f)
+        }
+        assertTrue("$sky skies, $skin skins", sky > 5 && skin > 5)
+        assertTrue(LiveScene.SKIN_WORLDS.all { it.world } && LiveScene.SKIN_SCENES.all { it.live })
     }
 
     @Test
