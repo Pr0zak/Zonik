@@ -72,13 +72,10 @@ data class JourneyLook(
 val JOURNEY_WORLDS: List<DemoEffect> = DemoEffect.entries.filter { it.world }
 
 /**
- * Scenes the Journey can stop in for a phrase between two worlds (JourneySequencer.interludes):
- * the ones that are not a forward flight, so the break reads as a change of view.
+ * Scenes the Journey can stop in between two worlds (JourneySequencer.interludes): every flat
+ * effect. The TV leaves out the ones that are switched off.
  */
-val JOURNEY_INTERLUDES: List<DemoEffect> = listOf(
-    DemoEffect.TINYPLANET, DemoEffect.GALAXYORBIT, DemoEffect.SPECTRUMRIDGES, DemoEffect.ENDLESSZOOM,
-    DemoEffect.SCULPTURE, DemoEffect.STORMSEA, DemoEffect.EQCITY,
-)
+val JOURNEY_INTERLUDES: List<DemoEffect> = DemoEffect.entries.filter { !it.world && it != DemoEffect.JOURNEY }
 
 /**
  * The Journey's sequencer: which world it is in or flying to, when the next portal opens, and
@@ -94,18 +91,22 @@ val JOURNEY_INTERLUDES: List<DemoEffect> = listOf(
  * For the last bar before it (1.2 to 3 s), the gate is up and closing in, so the camera
  * passes through it as the portal opens.
  *
- * With [interludes], every [INTERLUDE_EVERY]th change stops in one of them for a phrase on the
- * way to the next world (no gate: those changes wipe rather than fly through a portal).
+ * With [interludes], every [INTERLUDE_EVERY]th change stops in one of them for a few bars on the
+ * way to the next world. Its gate goes up like a world's, with the scene playing inside it
+ * ([LiveScene]), when [showsInGate] says it can; one that cannot has no gate and wipes in.
  */
 class JourneySequencer {
     /** Scenes to stop in between worlds now and then; empty for none. */
     var interludes: List<DemoEffect> = emptyList()
     private var changes = 0
     private var interludeTurn = 0
+    /** Whether a scene can play inside the gate (it has to be compiled, and drawable small). */
+    var showsInGate: (DemoEffect) -> Boolean = { false }
     /** The world to go on to after the interlude on screen. */
     private var afterInterlude: DemoEffect? = null
-    /** The next change goes to an interlude, so no gate goes up for it. */
-    private var nextIsInterlude = false
+    /** The scene the next change goes to, or null when it goes to a world. */
+    var nextScene: DemoEffect? = null
+        private set
     /** The world to be in: the renderer flies to it whenever it differs from the one shown. */
     var world: DemoEffect? = null
         private set
@@ -135,7 +136,7 @@ class JourneySequencer {
     fun reset() {
         world = null
         afterInterlude = null
-        nextIsInterlude = false
+        nextScene = null
         changes = 0
         gate = 0f
         planned = false
@@ -187,7 +188,9 @@ class JourneySequencer {
             }
             left = -KICK_WAIT_MS - 1f
         }
-        val gateUp = !inInterlude && !nextIsInterlude
+        // A scene switched off while it was coming up: another in its place, or none.
+        nextScene?.let { if (it !in interludes) nextScene = pickScene(order) }
+        val gateUp = !inInterlude && nextScene?.let(showsInGate) != false
         gate = if (gateUp && left >= 0f && left <= gateLeadMs(clock)) left / 1000f * unitsPerSec else 0f
         if (left > 0f) return
         // Due. On a tempo the moment is the beat itself; without one, wait for a kick.
@@ -210,17 +213,26 @@ class JourneySequencer {
                 gate = 0f
                 return
             }
-            if (nextIsInterlude && interludes.isNotEmpty()) {
+            val scene = nextScene
+            if (scene != null) {
                 afterInterlude = nextWorld
-                world = interludes[interludeTurn++ % interludes.size]
+                interludeTurn++
+                world = scene
             } else {
                 world = nextWorld
             }
             changes++
         }
-        nextIsInterlude = afterInterlude == null && interludes.isNotEmpty() && (changes + 1) % INTERLUDE_EVERY == 0
+        nextScene = if (afterInterlude == null && (changes + 1) % INTERLUDE_EVERY == 0) pickScene(order) else null
         gate = 0f
         plan(clock, nowMs)
+    }
+
+    /** The next scene in this track's order, votes included. */
+    private fun pickScene(order: Int): DemoEffect? {
+        if (interludes.isEmpty()) return null
+        val route = EffectVotes.route(ordered(interludes, order), votes, voteSeed)
+        return route[interludeTurn % route.size]
     }
 
     /** Milliseconds until the planned portal (negative once it is due). */
@@ -240,7 +252,15 @@ class JourneySequencer {
         targetBeat = Double.NaN
         val minMs = MIN_WORLD_MS * lengthScale
         val phrase = (PHRASE_BEATS * lengthScale).toInt().coerceAtLeast(8)
+        val scene = afterInterlude != null
         val ms = when {
+            // A scene is a short stop: out on the drop if one is near, or after a few bars.
+            scene && clock != null && clock.hasTempo -> {
+                val least = SCENE_MIN_MS * lengthScale
+                (if (clock.synced) clock.msToDrop(nowMs, least, least + SCENE_DROP_MS) else null)
+                    ?: clock.msToNextMultiple(nowMs, SCENE_BEATS, least)
+            }
+            scene -> SCENE_FALLBACK_MS * lengthScale
             // The Rollercoaster has its own use for a drop (CoasterDrop): stay on for the dive.
             clock != null && clock.synced && world == DemoEffect.COASTER -> {
                 val drop = clock.msToDrop(nowMs, 0f, minMs + DROP_WINDOW_MS * lengthScale)
@@ -265,7 +285,12 @@ class JourneySequencer {
         const val FALLBACK_WORLD_MS = 24_000f
         const val PHRASE_BEATS = 32
         /** Every this many world changes, one goes by way of an interlude. */
-        const val INTERLUDE_EVERY = 3
+        const val INTERLUDE_EVERY = 2
+        /** An interlude lasts at least this long, then to the next [SCENE_BEATS] boundary. */
+        const val SCENE_MIN_MS = 6_000f
+        const val SCENE_BEATS = 16
+        const val SCENE_DROP_MS = 10_000f
+        const val SCENE_FALLBACK_MS = 10_000f
         const val KICK_WAIT_MS = 1_500f
         /** A plan further off than any the rules make (20 s + 30 s + a slow phrase) is stale. */
         const val MAX_PLAN_MS = 90_000f
@@ -1008,7 +1033,8 @@ data class JourneyWorld(
  * - [boards]: the album cover and track title on billboards (JourneyBoard).
  * - [mirror]: mirror bars, the picture folded in two or four for 24 beats.
  * - [kickFx]: colour split and a zoom punch on each kick.
- * - [interludes]: now and then a scene (a planet, the galaxy...) for a phrase between worlds.
+ * - [interludes]: every other change flies into a flat effect for a few bars on the way.
+ * - [skies]: flat effects playing as the sky of the open worlds.
  */
 data class JourneyOptions(
     val length: Int = 1,
@@ -1058,6 +1084,8 @@ data class JourneyOptions(
     val shatter: Boolean = true,
     /** How one Journey world opens into the next: 0 a mix, 1 an iris, 2 melting. */
     val portal: Int = 0,
+    /** Flat effects playing as the sky of the open worlds (LiveScene). */
+    val skies: Boolean = true,
 ) {
     /** What the glow slider means to the blit. */
     val glowAmount: Float get() = GLOW[glow.coerceIn(0, 4)]
@@ -1089,7 +1117,7 @@ data class JourneyOptions(
         listOf(
             length, speed, b(rings), b(fish), b(shuffle), ringPattern, style,
             b(camera), b(drops), b(weather), b(boards), b(mirror), b(kickFx), b(interludes), moments, momentRate, b(glimpses), b(only), momentLength, lyrics, lyricRate, lyricStyle, b(lyricClean),
-            glow, intensity, b(noFlash), b(lightTrails), b(flares), b(shatter), portal,
+            glow, intensity, b(noFlash), b(lightTrails), b(flares), b(shatter), portal, b(skies),
         ).joinToString(",")
 
     private fun b(v: Boolean) = if (v) 1 else 0
@@ -1139,6 +1167,7 @@ data class JourneyOptions(
                 flares = p.getOrNull(27)?.let { it != 0 } ?: d.flares,
                 shatter = p.getOrNull(28)?.let { it != 0 } ?: d.shatter,
                 portal = p.getOrNull(29)?.takeIf { it in 0..2 } ?: d.portal,
+                skies = p.getOrNull(30)?.let { it != 0 } ?: d.skies,
             )
         }
     }

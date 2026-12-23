@@ -352,8 +352,11 @@ internal fun TvVisualizerSettingsContent(
                     SettingRow("Journey: kick effects", if (j.kickFx) "On" else "Off") {
                         actions.setJourney(j.copy(kickFx = !j.kickFx))
                     }
-                    SettingRow("Journey: interludes", if (j.interludes) "On" else "Off") {
+                    SettingRow("Journey: fly into flat effects", if (j.interludes) "On" else "Off") {
                         actions.setJourney(j.copy(interludes = !j.interludes))
+                    }
+                    SettingRow("Journey: flat effects as skies", if (j.skies) "On" else "Off") {
+                        actions.setJourney(j.copy(skies = !j.skies))
                     }
                     SettingRow("Moments", Moments.MODE_LABELS[j.moments]) {
                         actions.setJourney(j.copy(moments = (j.moments + 1) % Moments.MODE_LABELS.size))

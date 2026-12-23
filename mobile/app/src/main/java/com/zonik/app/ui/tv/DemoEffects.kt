@@ -218,6 +218,9 @@ enum class DemoEffect(
      * screen's own pixels (letters, scanlines); the copper bars only have faint lines behind.
      */
     val scalable: Boolean = !feedback && (label == "Copper bars" || ("gl_FragCoord" !in body && "uPx" !in body))
+
+    /** Whether a Journey world can show it live, in a ring or as its sky ([LiveScene]). */
+    val live: Boolean get() = !world && scalable && this != JOURNEY
 }
 
 /**

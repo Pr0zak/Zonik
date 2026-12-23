@@ -151,7 +151,7 @@ class JourneyBoardTest {
 
 class JourneyInterludeTest {
     @Test
-    fun `every third change stops in an interlude, then goes on to the next world without a gate`() {
+    fun `every other change stops in an interlude, then goes on to the next world without a gate`() {
         val seq = JourneySequencer()
         seq.interludes = listOf(DemoEffect.TINYPLANET, DemoEffect.STORMSEA)
         val worlds = JOURNEY_WORLDS.take(4)
@@ -179,7 +179,40 @@ class JourneyInterludeTest {
         for (i in seen.indices) if (!seen[i].world && i + 1 < seen.size) assertTrue(seen[i + 1].world)
         assertEquals(0f, gateBeforeInterlude, 0f)
         val plain = seen.size - scenes.size
-        assertTrue("$plain worlds, ${scenes.size} interludes", scenes.size in plain / 3 - 1..plain / 3 + 1)
+        assertTrue("$plain worlds, ${scenes.size} interludes", scenes.size in plain / 2 - 1..plain / 2 + 1)
+    }
+
+    @Test
+    fun `a scene that can show in the gate has one, is known ahead, and is a short stop`() {
+        val seq = JourneySequencer()
+        seq.interludes = listOf(DemoEffect.WORMHOLE, DemoEffect.JULIA)
+        seq.showsInGate = { true }
+        val worlds = JOURNEY_WORLDS.take(4)
+        var current = worlds.first()
+        var gate = 0f
+        var told: DemoEffect? = null
+        var since = 0L
+        var scenes = 0
+        var t = 0L
+        repeat(10 * 60 * 10) {
+            seq.update(current, worlds, JourneySequencer.FIXED_ORDER, null, t, 1f, 1f, false)
+            val w = seq.world!!
+            if (w != current) {
+                if (!w.world) {
+                    scenes++
+                    assertTrue("gate $gate", gate > 0f)
+                    assertEquals(told, w)
+                } else if (!current.world) {
+                    assertTrue("stayed ${t - since}", t - since in 6_000..16_000)
+                }
+                current = w
+                since = t
+            }
+            gate = seq.gate
+            told = seq.nextScene
+            t += 100
+        }
+        assertTrue("$scenes", scenes >= 5)
     }
 
     private var lastGate = 0f

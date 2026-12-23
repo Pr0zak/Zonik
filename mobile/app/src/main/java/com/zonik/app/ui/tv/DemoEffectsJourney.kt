@@ -702,6 +702,33 @@ void jCamera(vec2 p, out vec3 ro, out vec3 fw, out vec3 rt, out vec3 up, out vec
     rd = normalize(fw * 1.3 + rt * sp.x + up * sp.y);
 }
 
+// A flat effect playing inside this world (LiveScene): uLiveK says how much of it shows in the
+// ring ahead (x), in the sky (y) and at the end of a tunnel (z); all 0 for none.
+uniform sampler2D uLive;
+uniform vec4 uLiveK;
+// It at p, in the same screen coordinates its own shade() has; past its edges, mirrored.
+vec3 jLive(vec2 p) {
+    vec2 uv = vec2(p.x / uAspect, p.y) * 0.5 + 0.5;
+    uv = 1.0 - abs(mod(uv, 2.0) - 1.0);
+    return texture2D(uLive, clamp(uv, 0.003, 0.997)).rgb;
+}
+
+// It as the sky in direction rd, its middle straight ahead along the flight. Over land it
+// starts at the horizon.
+vec3 jLiveSky(vec3 back, vec3 rd) {
+#if VARIANT == 5 || VARIANT == 7 || VARIANT == 8 || VARIANT == 9 || VARIANT == 15 || VARIANT == 18 || VARIANT == 26 || VARIANT == 27 || (VARIANT >= 28 && VARIANT <= 31) || VARIANT == 35 || VARIANT == 36
+    if (uLiveK.y <= 0.0) return back;
+    float k = uLiveK.y;
+#if VARIANT == 5 || VARIANT == 7 || VARIANT == 15 || VARIANT == 26 || VARIANT == 27 || VARIANT == 28 || VARIANT == 35 || VARIANT == 36
+    k *= smoothstep(-0.05, 0.15, rd.y);
+#endif
+    vec3 pic = jLive(rd.xy * 2.4 / (1.15 + rd.z));
+    return back * (1.0 - 0.6 * k) + pic * k * (0.7 + 0.2 * uBeat);
+#else
+    return back;
+#endif
+}
+
 // The portal gate: a ring round the path, uGate units ahead, drawn where nothing nearer hides
 // it. It sweeps out to the screen edge as the camera reaches it.
 vec3 jGate(vec3 col, vec2 sp, vec3 ro, vec3 fw, vec3 rt, vec3 up, bool hit, float t) {
@@ -715,6 +742,20 @@ vec3 jGate(vec3 col, vec2 sp, vec3 ro, vec3 fw, vec3 rt, vec3 up, bool hit, floa
     float seen = (hit && t < depth) ? 0.0 : 1.0;
     // The same colour as the iris rim that follows it, so gate and portal read as one ring.
     vec3 gc = vivid(uC0);
+    if (uLiveK.x > 0.0) {
+        // The next scene plays inside the ring: whole within it while it is small, and growing
+        // into its place on the screen as the ring opens past the edges, so flying through
+        // changes nothing. By then no wall may hide it.
+        vec2 d = sp - centre;
+        float open = max(seen, smoothstep(0.9, 0.4, depth));
+        float inside = smoothstep(radius, radius * 0.96, length(d)) * open * uLiveK.x;
+        if (inside > 0.0) {
+            vec3 pic = jLive(d * max(1.0, 1.0 / radius) + centre * smoothstep(0.8, 1.8, radius));
+            // shade() darkens the corners after this; the scene on its own does not have that.
+            col = mix(col, pic / clamp(1.3 - 0.3 * length(sp), 0.3, 1.0), inside);
+        }
+        return col + gc * open * (exp(-ringD * 120.0) * 1.4 + exp(-ringD * 14.0) * 0.25) * (0.7 + 0.8 * uBeat);
+    }
     col += gc * seen * (exp(-ringD * 120.0) * 1.4 + exp(-ringD * 14.0) * 0.25) * (0.7 + 0.8 * uBeat);
     col += gc * seen * smoothstep(radius, 0.0, length(sp - centre)) * 0.08;
     return col;
@@ -1813,7 +1854,7 @@ vec3 shade(vec2 p) {
     }
     float hue = jCam.x + uSeed.x + uMood.x;
     // Nothing of the sky shows through something near (the fog below starts at 0.55 of JFAR).
-    vec3 back = tEnv < JFAR * 0.55 ? vec3(0.0) : jBack(ro, rd, hue);
+    vec3 back = tEnv < JFAR * 0.55 ? vec3(0.0) : jLiveSky(jBack(ro, rd, hue), rd);
     vec3 col = back;
     float tHit = JFAR;
     if (objHit && to < tEnv) {
@@ -1916,6 +1957,8 @@ vec3 shade(vec2 p) {
     float farHue = (jCam.x + uSeed.x + uMood.x) * 2.0;
     haze = colorAt(farHue + 0.15) * (0.04 + glow0 * (0.3 + 0.5 * uLow + 0.3 * uBeat))
          + vec3(1.0, 0.95, 0.85) * glow0 * glow0 * glow0 * (0.2 + 0.7 * uKick);
+    // The scene coming up next, seen at the far end before its ring appears.
+    if (uLiveK.z > 0.0) haze = mix(haze, jLive(fo * 0.8) * 1.2, uLiveK.z * smoothstep(1.4, 0.9, length(fo)));
 #elif VARIANT == 3
     haze = colorAt((jCam.x + uSeed.x + uMood.x) * 2.0 + 0.15) * (0.06 + 0.22 * uLow);
 #endif

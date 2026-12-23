@@ -204,7 +204,8 @@
 		{ key: 'journey_boards', label: 'Journey cover billboards' },
 		{ key: 'journey_mirror', label: 'Journey mirror bars' },
 		{ key: 'journey_kick_fx', label: 'Journey kick effects' },
-		{ key: 'journey_interludes', label: 'Journey interludes' },
+		{ key: 'journey_interludes', label: 'Journey fly into flat effects' },
+		{ key: 'journey_skies', label: 'Journey flat effects as skies' },
 		{ key: 'moments_glimpses', label: 'Moments: world glimpses' },
 		{ key: 'lyrics_clean', label: 'Lyrics: clean (no explicit words)' },
 	];

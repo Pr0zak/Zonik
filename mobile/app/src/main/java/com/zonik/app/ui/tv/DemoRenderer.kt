@@ -202,6 +202,13 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         fun swap() { val t = prev; prev = next; next = t }
         fun all() = listOf(prev, next, across, down)
     }
+    /** The flat effect a Journey world is showing, and the small buffer it is drawn into. */
+    private val live = LiveScene()
+    private var liveTarget: Target? = null
+    private var liveSmall: Target? = null
+    private var liveFrame = 0
+    /** The scene in the ring just now: flying through it cuts straight to it. */
+    private var gateScene: DemoEffect? = null
     private var glowProgram: Program? = null
     private var glowCurrent: Glow? = null
     private var glowNext: Glow? = null
@@ -445,6 +452,8 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         glowCurrent = null
         glowNext = null
         frozen = null
+        liveTarget = null
+        liveSmall = null
         wallTexture = 0
         wallShown = 0
         wallDue = wall != null
@@ -520,7 +529,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         surfaceHeight = height.coerceAtLeast(1)
         listOfNotNull(scratch, slotCurrent?.prev, slotCurrent?.next, slotNext?.prev, slotNext?.next)
             .forEach { deleteTarget(it) }
-        (glowCurrent?.all().orEmpty() + glowNext?.all().orEmpty() + listOfNotNull(frozen)).forEach { deleteTarget(it) }
+        (glowCurrent?.all().orEmpty() + glowNext?.all().orEmpty() + listOfNotNull(frozen, liveTarget, liveSmall)).forEach { deleteTarget(it) }
         // RGBA: a Journey world leaves its depth in alpha there for the fish (FLOCK_FRAGMENT).
         scratch = makeTarget(alpha = true)
         slotCurrent = Slot(makeTarget(), makeTarget())
@@ -528,6 +537,8 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         glowCurrent = makeGlowSet()
         glowNext = makeGlowSet()
         frozen = makeTarget()
+        liveTarget = makeTarget(width = LiveScene.WIDTH, height = LiveScene.HEIGHT)
+        liveSmall = makeTarget(width = LiveScene.SMALL_WIDTH, height = LiveScene.SMALL_HEIGHT)
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
     }
 
@@ -651,6 +662,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         }
         advanceJourney()
         updateTransition(dt)
+        updateLive(dt)
         val o = journeyOptions
         shown = next ?: current
         val caught = shatter.update(
@@ -675,6 +687,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
             } else null
         }
 
+        drawLive()
         val incoming = next
         if (current != statsShown) {
             statsShown = current
@@ -742,10 +755,25 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
             return
         }
         if (!ready(requested)) return
+        if (requested == gateScene) {
+            // Through the ring: the scene already fills the screen, in these colours.
+            gateScene = null
+            current = requested
+            portal = false
+            sincePortal = 0f
+            waitedForBeat = 0f
+            glowCurrent?.let { clearTarget(it.prev) }
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+            GLES20.glViewport(0, 0, surfaceWidth, surfaceHeight)
+            DebugLog.d("DemoRenderer", "Effect -> ${current.name}, through the ring")
+            return
+        }
         waitedForBeat += dt
         // World to world is a portal: the Journey times its own (on the beat, or a drop), and
         // a rotation between two worlds flies through one too rather than wiping.
-        val toWorld = current.world && requested.world
+        // Out of a flat scene the middle opens onto the next world, timed the same way.
+        val outOfScene = effect == DemoEffect.JOURNEY && !current.world && requested.world
+        val toWorld = (current.world && requested.world) || outOfScene
         if (toWorld || kick > 0.9f || waitedForBeat >= BEAT_WAIT_SEC || fade < 1f) {
             next = requested
             portal = toWorld
@@ -760,6 +788,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
             val style = transitionStyle
             // "Mixed" picks at random, never the same wipe twice running.
             wipeKind = when {
+                outOfScene -> WIPE_IRIS
                 portal -> when (journeyOptions.portal) {
                     1 -> WIPE_IRIS
                     2 -> WIPE_LIQUID
@@ -1102,6 +1131,20 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
             uniforms["uPath"]?.let { if (it >= 0) GLES20.glUniform1i(it, 7) }
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
             u1("uPathOn", if (pathTexture != 0) 1f else 0f)
+            // The live scene belongs to the world on screen, not to one being arrived in.
+            val scene = (if (live.gate > 0f) liveTarget else liveSmall)?.takeIf { live.effect != null && !drawingIncoming }
+            uniforms["uLiveK"]?.let {
+                if (it >= 0) {
+                    if (scene == null) GLES20.glUniform4f(it, 0f, 0f, 0f, 0f)
+                    else GLES20.glUniform4f(it, live.gate, live.sky, live.end, 0f)
+                }
+            }
+            if (scene != null) {
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE6)
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, scene.tex)
+                uniforms["uLive"]?.let { if (it >= 0) GLES20.glUniform1i(it, 6) }
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            }
             // The gate belongs to the world being left, never the one arrived in.
             u1("uGate", if (drawingIncoming) 0f else journey.gate)
             u2("uSeed", look.journey.hue, look.journey.density)
@@ -1349,7 +1392,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
      * random point through a white flash, landing on a kick.
      */
     private fun advanceDive(dt: Float) {
-        val onScreen = current == DemoEffect.MANDELBROT || next == DemoEffect.MANDELBROT
+        val onScreen = current == DemoEffect.MANDELBROT || next == DemoEffect.MANDELBROT || live.effect == DemoEffect.MANDELBROT
         if (onScreen && !zoomOnScreen) {
             zoomTarget = MandelbrotTargets.random()
             zoomDepth = 0.0
@@ -1549,6 +1592,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         journey.voteSeed = journeyLook.order
         if (moveOnDue) journey.moveOn()
         moveOnDue = false
+        journey.showsInGate = { it.live && programs.containsKey(it) }
         journey.interludes = when {
             !journeyOptions.interludes -> emptyList()
             journeyOptions.noFlash -> journeyInterludes - FLASHING_EFFECTS
@@ -1559,6 +1603,50 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
             beatClock, System.currentTimeMillis(),
             kick, cruiseUnits, transitioning = next != null,
         )
+    }
+
+    /** What the world on screen shows of a flat effect this frame; see [LiveScene]. */
+    private fun updateLive(dt: Float) {
+        gateScene = null
+        // Through a portal the world left keeps what it had; one arrived in starts afresh.
+        if (next != null && current.world) return
+        if (!current.world || effect != DemoEffect.JOURNEY) {
+            live.clear()
+            return
+        }
+        val before = live.effect
+        val o = journeyOptions
+        val on = if (o.noFlash) journeyInterludes - FLASHING_EFFECTS else journeyInterludes
+        val coming = journey.nextScene?.takeIf { it.live }
+        live.update(
+            dt, current, coming, journey.msLeft(System.currentTimeMillis()), gateUp = journey.gate > 0f,
+            skies = if (o.skies) on.filter { it in LiveScene.SKY_SCENES && it.live } else emptyList(),
+            ringMs = JourneySequencer.gateLeadMs(beatClock),
+            // Only the scene coming up may jump the compile queue.
+            ready = { if (it == coming) ready(it) else programs.containsKey(it) },
+        )
+        if (live.effect != before) {
+            DebugLog.d("DemoRenderer", "${current.name} shows ${live.effect?.name ?: "nothing"}" + if (live.sky > 0f) " as its sky" else "")
+        }
+        if (live.gate > 0f) gateScene = live.effect
+    }
+
+    /** Draws the live scene into its buffer: every frame in the ring, every other as a sky. */
+    private fun drawLive() {
+        val e = live.effect ?: return
+        val prog = programs[e] ?: return
+        val inRing = live.gate > 0f
+        val t = (if (inRing) liveTarget else liveSmall) ?: return
+        liveFrame++
+        if (!inRing && liveFrame % 2 == 0) return
+        drawingIncoming = false
+        blitScale = 1f
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, t.fbo)
+        if (inRing) GLES20.glViewport(0, 0, LiveScene.WIDTH, LiveScene.HEIGHT)
+        else GLES20.glViewport(0, 0, LiveScene.SMALL_WIDTH, LiveScene.SMALL_HEIGHT)
+        drawWith(prog, e, -1f, false, 1f, prevTex = 0, srcTex = 0)
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+        GLES20.glViewport(0, 0, surfaceWidth, surfaceHeight)
     }
 
     /** What keeps [e] fast enough by drawing it smaller, or null when it is always drawn whole. */
@@ -1901,7 +1989,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
             "uPre", "uPer", "uCyc0", "uCyc1", "uCyc2", "uSkip", "uA", "uZ0",
             "uSpectrum", "uRings", "uWave", "uTitle", "uTitleAspect", "uPrev", "uPx", "uHeight", "uTunnel", "uBlitScale", "uRainbow", "uDrops", "uKicks",
             "uPath", "uPathOn", "uGate", "uSeed", "uCam", "uCell", "uMood", "uMarks",
-            "uMarkScr", "uCamRo", "uCamFw", "uCamRt", "uCamUp", "uLens", "uHistory", "uSky", "uFall", "uDrop", "uBoard", "uBoard2", "uKickFx", "uMoment", "uLyric", "uLyric2", "uWordAspect", "uFlip", "uDepthOut", "uHoops", "uFlockStyle", "uStyle", "uCovers", "uTrack",
+            "uMarkScr", "uCamRo", "uCamFw", "uCamRt", "uCamUp", "uLens", "uHistory", "uSky", "uFall", "uDrop", "uBoard", "uBoard2", "uKickFx", "uMoment", "uLyric", "uLyric2", "uWordAspect", "uFlip", "uDepthOut", "uHoops", "uFlockStyle", "uStyle", "uCovers", "uTrack", "uLive", "uLiveK",
             "uC0", "uC1", "uC2", "uTex",
         )
 

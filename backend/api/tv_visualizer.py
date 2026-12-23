@@ -65,6 +65,8 @@ DEFAULTS: dict = {
     "journey_mirror": True,
     "journey_kick_fx": False,
     "journey_interludes": True,
+    # Flat effects playing as the sky of the open worlds.
+    "journey_skies": True,
     # Moments: short looks over every effect (Moments in the app).
     "moments": 2,
     "moments_rate": 1,
