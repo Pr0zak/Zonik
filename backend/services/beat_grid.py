@@ -40,6 +40,10 @@ TIMEOUT_S = 180
 VERSION = 1
 
 _pool: ProcessPoolExecutor | None = None
+# The worker is replaced after this many tracks, because Essentia keeps some memory from each
+# (see SONGS_PER_WORKER in analyzer.py).
+TRACKS_PER_WORKER = 50
+_tracks_done = 0
 _in_flight: dict[str, asyncio.Task] = {}
 # One at a time, so a track's timeout runs from when its work starts, not from when it queued
 # behind another TV's request.
@@ -62,8 +66,9 @@ def _get_pool() -> ProcessPoolExecutor:
 
 
 def _reset_pool():
-    global _pool
+    global _pool, _tracks_done
     pool, _pool = _pool, None
+    _tracks_done = 0
     if pool is None:
         return
     for pid in list((getattr(pool, "_processes", None) or {}).keys()):
@@ -214,12 +219,15 @@ def compute_beat_grid(abs_path_str: str) -> dict:
 async def compute_async(abs_path: Path) -> dict:
     """The grid for one file. `status` "retry" means the worker died or ran out of time: not the
     file's fault, so the caller must not cache it."""
-    global _one_at_a_time
+    global _one_at_a_time, _tracks_done
     if _one_at_a_time is None:
         _one_at_a_time = asyncio.Semaphore(1)
     loop = asyncio.get_running_loop()
     try:
         async with _one_at_a_time:
+            if _tracks_done >= TRACKS_PER_WORKER:
+                _reset_pool()  # nothing runs in it: tracks go one at a time
+            _tracks_done += 1
             return await asyncio.wait_for(
                 loop.run_in_executor(_get_pool(), compute_beat_grid, str(abs_path)), timeout=TIMEOUT_S,
             )

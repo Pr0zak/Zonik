@@ -108,7 +108,7 @@ async def run_task(task_name: str, db: AsyncSession, job_id: str | None = None):
             await _run_unfavorites_playlist(db)
 
         elif task_name == "vibe_embeddings":
-            from backend.services.embeddings import generate_embedding_async
+            from backend.services.embeddings import generate_embedding_async, release_model_async
             from backend.models.embedding import TrackEmbedding
             batch_limit = count or 1000
             embedded_ids = select(TrackEmbedding.track_id)
@@ -161,6 +161,7 @@ async def run_task(task_name: str, db: AsyncSession, job_id: str | None = None):
             if not await save_rows(pending, "embeddings"):
                 embedded_count -= len(pending)
                 failed_files.append(f"{len(pending)} embeddings not saved: database busy")
+            await release_model_async()
             remaining = (await db.execute(
                 select(func.count(Track.id)).where(Track.id.notin_(select(TrackEmbedding.track_id)))
             )).scalar() or 0

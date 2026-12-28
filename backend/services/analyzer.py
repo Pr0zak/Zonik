@@ -25,6 +25,12 @@ _NEEDS_CONVERSION = {".opus"}
 # Workers = CPU count - 1 (leave one core for the event loop / HTTP serving).
 _analysis_pool: ProcessPoolExecutor | None = None
 
+# Essentia never gives all its memory back: one worker left running for 4.5 days (about 3,800
+# songs) reached 2 GB and starved the container on 2026-12-27. So the worker is replaced after
+# this many songs. ProcessPoolExecutor's own max_tasks_per_child can hang on Python 3.11.
+SONGS_PER_WORKER = 100
+_songs_taken = 0
+
 
 def _lower_priority():
     """Set worker process to low CPU priority (nice 15)."""
@@ -49,6 +55,24 @@ def get_analysis_pool() -> ProcessPoolExecutor:
     return _analysis_pool
 
 
+def _pool_for_song() -> ProcessPoolExecutor:
+    """The pool to analyse one song in; a fresh one once the current has had its share.
+
+    The old pool finishes the songs it already holds, then its worker exits."""
+    global _analysis_pool, _songs_taken
+    if _analysis_pool is not None and _songs_taken >= SONGS_PER_WORKER:
+        old, _analysis_pool = _analysis_pool, None
+        # shutdown() drops the pool's list of processes; keep it, so that a song that hangs in
+        # the old pool can still be killed.
+        old.retired_processes = dict(getattr(old, "_processes", None) or {})
+        old.shutdown(wait=False)
+        log.info(f"Analysis worker replaced after {_songs_taken} songs")
+    if _analysis_pool is None:
+        _songs_taken = 0
+    _songs_taken += 1
+    return get_analysis_pool()
+
+
 def _kill_pool_workers(pool: ProcessPoolExecutor):
     """Forcibly kill all worker processes in a pool.
 
@@ -57,10 +81,12 @@ def _kill_pool_workers(pool: ProcessPoolExecutor):
     spinning at 100% CPU forever.  SIGKILL is the only reliable way to stop them.
     """
     # _processes is an internal dict {pid: Process} — stable across Python 3.9+
-    procs = getattr(pool, "_processes", None)
+    procs = getattr(pool, "_processes", None) or getattr(pool, "retired_processes", None)
     if not procs:
         return
-    for pid in list(procs.keys()):
+    for pid, proc in list(procs.items()):
+        if not proc.is_alive():
+            continue  # its pid may belong to something else by now
         try:
             os.kill(pid, signal.SIGKILL)
             log.info(f"Killed hung analysis worker pid={pid}")
@@ -68,16 +94,16 @@ def _kill_pool_workers(pool: ProcessPoolExecutor):
             pass  # already dead
 
 
-def _reset_analysis_pool():
-    """Destroy broken pool and create a fresh one."""
+def _reset_analysis_pool(broken: ProcessPoolExecutor):
+    """Destroy the broken pool, and create a fresh one if it was still the current pool."""
     global _analysis_pool
-    if _analysis_pool is not None:
-        _kill_pool_workers(_analysis_pool)
-        try:
-            _analysis_pool.shutdown(wait=False, cancel_futures=True)
-        except Exception:
-            pass
-    _analysis_pool = None
+    _kill_pool_workers(broken)
+    try:
+        broken.shutdown(wait=False, cancel_futures=True)
+    except Exception:
+        pass
+    if _analysis_pool is broken:
+        _analysis_pool = None
     log.warning("Analysis pool reset after worker crash")
     return get_analysis_pool()
 
@@ -238,24 +264,25 @@ async def analyze_track_async(file_path: str) -> dict | None:
     """
     import asyncio
     loop = asyncio.get_event_loop()
+    pool = _pool_for_song()
     try:
         return await asyncio.wait_for(
-            loop.run_in_executor(get_analysis_pool(), analyze_track, file_path),
+            loop.run_in_executor(pool, analyze_track, file_path),
             timeout=120,
         )
     except BrokenProcessPool:
         log.error(f"Worker crashed analyzing {file_path} — resetting pool")
-        _reset_analysis_pool()
+        _reset_analysis_pool(pool)
         return None
     except asyncio.TimeoutError:
         log.warning(f"Analysis timed out (120s) for {file_path} — resetting pool")
-        _reset_analysis_pool()
+        _reset_analysis_pool(pool)
         return None
     except Exception as e:
         log.warning(f"Analysis async error for {file_path}: {e}")
         # Check if pool is still usable
         try:
-            get_analysis_pool().submit(_noop)
+            pool.submit(_noop)
         except BrokenProcessPool:
-            _reset_analysis_pool()
+            _reset_analysis_pool(pool)
         return None

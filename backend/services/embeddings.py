@@ -245,6 +245,16 @@ def generate_text_embedding(text: str) -> bytes | None:
         return None
 
 
+async def release_model_async() -> None:
+    """Unload the model at the end of a batch job, off the event loop. It holds about 1 GB and
+    the next use loads it again; one still in use is left alone."""
+    import asyncio
+    try:
+        await asyncio.get_running_loop().run_in_executor(None, unload_clap_model)
+    except Exception as e:
+        log.warning(f"CLAP model could not be unloaded: {e}")
+
+
 async def generate_embedding_async(file_path: str) -> bytes | None:
     """Async wrapper - runs in thread pool."""
     import asyncio

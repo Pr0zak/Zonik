@@ -184,7 +184,7 @@ async def start_embeddings(background_tasks: BackgroundTasks, force: bool = Fals
     job_id = str(uuid.uuid4())
 
     async def run_embeddings():
-        from backend.services.embeddings import generate_embedding_async
+        from backend.services.embeddings import generate_embedding_async, release_model_async
 
         async with async_session() as db:
             if force:
@@ -238,6 +238,7 @@ async def start_embeddings(background_tasks: BackgroundTasks, force: bool = Fals
                 log.error("Vibe embeddings job crashed: %s", e)
                 job.status = "failed"
                 job.result = json.dumps({"error": str(e)})
+            await release_model_async()
             job.finished_at = datetime.utcnow()
             await db.merge(job)
             await db.commit()
