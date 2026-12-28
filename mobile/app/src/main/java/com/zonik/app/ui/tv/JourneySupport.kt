@@ -100,7 +100,7 @@ val JOURNEY_INTERLUDES: List<DemoEffect> = DemoEffect.entries.filter { !it.world
  *
  * With [interludes], every [INTERLUDE_EVERY]th change stops in one of them for a few bars on the
  * way to the next world. Its gate goes up like a world's, with the scene playing inside it
- * ([LiveScene]), when [showsInGate] says it can; one that cannot has no gate and wipes in.
+ * ([LiveScene]), when [showsInGate] says it can. Every other change is hidden by a [WorldPass] instead.
  */
 class JourneySequencer {
     /** Scenes to stop in between worlds now and then; empty for none. */
@@ -399,7 +399,7 @@ class JourneyPath(val size: Int = 256) {
     var hills = 0f
         private set
 
-    /** Eases the hills in or out, over about half a second, while a portal hides the change. */
+    /** Eases the hills in or out, over about half a second, while a [WorldPass] hides the change. */
     fun easeHills(on: Boolean, dt: Float) {
         val target = if (on) 1f else 0f
         if (hills == target) return
@@ -1140,7 +1140,7 @@ data class JourneyOptions(
     val flares: Boolean = true,
     /** The picture freezes just before a drop and shatters on it. */
     val shatter: Boolean = true,
-    /** How one Journey world opens into the next: 0 a mix, 1 an iris, 2 melting. */
+    /** How the Journey gets from one world to the next: 0 a mix, or a place in WorldPass.KINDS, from 1. */
     val portal: Int = 0,
     /** Flat effects playing as the sky of the open worlds (LiveScene). */
     val skies: Boolean = true,
@@ -1195,7 +1195,7 @@ data class JourneyOptions(
         val SPEED_LABELS = listOf("Calm", "Normal", "Fast")
         val GLOW_LABELS = listOf("Off", "Soft", "Normal", "Strong", "Full")
         val INTENSITY_LABELS = listOf("Gentle", "Soft", "Normal", "Strong", "Full")
-        val PORTAL_LABELS = listOf("Mixed", "Iris", "Liquid melt")
+        val PORTAL_LABELS = listOf("Mixed", "Blend", "Light speed", "Fog", "Tunnel", "Dive", "Neon gates", "Vortex", "Cubes", "Bubbles")
         private val GLOW = floatArrayOf(0f, 0.3f, 0.6f, 0.95f, 1.35f)
         private val GAIN = floatArrayOf(0.35f, 0.7f, 1f, 1.3f, 1.65f)
         val STYLE_LABELS = listOf("Mixed", "As made", "Duotone", "Night")
@@ -1234,7 +1234,7 @@ data class JourneyOptions(
                 lightTrails = p.getOrNull(26)?.let { it != 0 } ?: d.lightTrails,
                 flares = p.getOrNull(27)?.let { it != 0 } ?: d.flares,
                 shatter = p.getOrNull(28)?.let { it != 0 } ?: d.shatter,
-                portal = p.getOrNull(29)?.takeIf { it in 0..2 } ?: d.portal,
+                portal = p.getOrNull(29)?.takeIf { it in PORTAL_LABELS.indices } ?: d.portal,
                 skies = p.getOrNull(30)?.let { it != 0 } ?: d.skies,
                 skins = p.getOrNull(31)?.let { it != 0 } ?: d.skins,
                 bends = p.getOrNull(32)?.let { it != 0 } ?: d.bends,

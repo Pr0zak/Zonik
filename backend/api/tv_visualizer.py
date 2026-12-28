@@ -100,7 +100,7 @@ DEFAULTS: dict = {
     "lens_flares": True,
     # The picture freezes just before a drop and shatters on it.
     "drop_shatter": True,
-    # How one Journey world opens into the next: 0 mixed, 1 iris, 2 liquid melt.
+    # How one Journey world turns into the next: 0 mixed, or 1 to 9 (OPTIONS).
     "journey_portal": 0,
     # More and less of an effect or world, from the TV remote: "NAME:n", n from -2 to 2.
     "effect_votes": [],
@@ -113,9 +113,9 @@ _MOOD_KEYS = ("journey_speed", "journey_length", "intensity", "glow", "light_tra
 MOODS: list[dict] = [
     {"name": name, "config": dict(zip(_MOOD_KEYS, values, strict=True))}
     for name, values in (
-        ("Calm", (0, 2, 1, 2, True, False, 1, 0, False, False, False, False, 2)),
+        ("Calm", (0, 2, 1, 2, True, False, 1, 0, False, False, False, False, 1)),
         ("Party", (2, 0, 4, 3, True, True, 3, 2, True, True, True, True, 0)),
-        ("Trippy", (1, 1, 3, 3, True, False, 3, 2, True, True, True, True, 2)),
+        ("Trippy", (1, 1, 3, 3, True, False, 3, 2, True, True, True, True, 7)),
         ("Cinema", (0, 2, 2, 2, False, True, 1, 1, True, False, False, False, 1)),
     )
 ]
@@ -149,7 +149,8 @@ OPTIONS: dict = {
     "journey_style": [[0, "Mixed"], [1, "As made"], [2, "Duotone"], [3, "Night"]],
     "glow": [[0, "Off"], [1, "Soft"], [2, "Normal"], [3, "Strong"], [4, "Full"]],
     "intensity": [[0, "Gentle"], [1, "Soft"], [2, "Normal"], [3, "Strong"], [4, "Full"]],
-    "journey_portal": [[0, "Mixed"], [1, "Iris"], [2, "Liquid melt"]],
+    "journey_portal": [[0, "Mixed"], [1, "Blend"], [2, "Light speed"], [3, "Fog"], [4, "Tunnel"], [5, "Dive"],
+                       [6, "Neon gates"], [7, "Vortex"], [8, "Cubes"], [9, "Bubbles"]],
     "moments": [[0, "Off"], [1, "Subtle"], [2, "Mixed"], [3, "Striking"]],
     "moments_rate": [[0, "Rare"], [1, "Normal"], [2, "Often"]],
     "moments_length": [[0, "Short"], [1, "Normal"], [2, "Long"]],

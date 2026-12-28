@@ -394,7 +394,7 @@ internal fun TvVisualizerSettingsContent(
                     SettingRow("Lyrics: clean", if (j.lyricClean) "On" else "Off") {
                         actions.setJourney(j.copy(lyricClean = !j.lyricClean))
                     }
-                    SettingRow("Moments: world glimpses", if (j.glimpses) "On" else "Off") {
+                    SettingRow("Moments: world glimpses (not in the Journey)", if (j.glimpses) "On" else "Off") {
                         actions.setJourney(j.copy(glimpses = !j.glimpses))
                     }
                     SettingRow("Clear more and less votes", if (state.votes.isEmpty()) "None" else "${state.votes.size}") {

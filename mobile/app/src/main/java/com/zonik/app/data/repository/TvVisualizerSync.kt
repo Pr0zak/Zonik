@@ -260,7 +260,7 @@ class TvVisualizerSync @Inject constructor(
             lightTrails = c.lightTrails ?: j.lightTrails,
             flares = c.lensFlares ?: j.flares,
             shatter = c.dropShatter ?: j.shatter,
-            portal = c.journeyPortal ?: j.portal,
+            portal = c.journeyPortal?.takeIf { it in com.zonik.app.ui.tv.JourneyOptions.PORTAL_LABELS.indices } ?: j.portal,
         )
         set(remote, j) { settings.setTvJourneyOptions(it.encode()) }
         if (changed > 0) DebugLog.d("TvSync", "Applied $changed visualizer settings from the server")

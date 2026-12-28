@@ -211,7 +211,7 @@
 		{ key: 'journey_bends', label: 'Journey drops bend the world' },
 		{ key: 'journey_drums', label: 'Journey snares and hi-hats' },
 		{ key: 'journey_song', label: 'Journey follows verses and choruses' },
-		{ key: 'moments_glimpses', label: 'Moments: world glimpses' },
+		{ key: 'moments_glimpses', label: 'Moments: world glimpses (not in the Journey)' },
 		{ key: 'lyrics_clean', label: 'Lyrics: clean (no explicit words)' },
 	];
 

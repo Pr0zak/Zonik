@@ -3,9 +3,8 @@ package com.zonik.app.ui.tv
 /**
  * The Journey worlds: procedural 3D spaces the camera flies through on one shared, winding
  * path. Each world is a `VARIANT` of [JOURNEY_BODY], and because they share the path, the camera
- * and the timing, a switch between two of them keeps the flight continuous: the renderer opens
- * an iris from the vanishing point as the camera passes a glowing gate, and the next world is
- * simply there on the other side.
+ * and the timing, a switch between two of them keeps the flight continuous: it is made in one
+ * frame, while light speed, fog, a tunnel or a dive hides both (WorldPass).
  *
  * 0. Gyroid flight: the gyroid sheet, sin x·cos y + sin y·cos z + sin z·cos x = 0.
  * 1. Schwarz chambers: the Schwarz-P sheet, cos x + cos y + cos z = 0: rounded cubic rooms,
@@ -84,12 +83,10 @@ package com.zonik.app.ui.tv
  * from `uPhase` itself.
  */
 internal const val JOURNEY_BODY_A = """
-// The distance to what this pixel shows, / 20, for the fish (see FLOCK_FRAGMENT): 1 for open
-// water. Only the worlds with fish (JourneyWorld.flock) write it.
-#if VARIANT == 6 || VARIANT == 11 || VARIANT == 13 || VARIANT == 16
+// The distance to what this pixel shows, / 20, for the fish (FLOCK_FRAGMENT) and for blending
+// two worlds (MIX_FRAGMENT): 1 for the sky and open water.
 #define J_DEPTH
 float gDepth;
-#endif
 const float JDEPTH = 20.0;     // JourneyFlock.DEPTH_RANGE
 const float JZ = 18.8495559;   // 6π: one wrap of the flight, the period of everything below
 const float TAU = 6.2831853;
@@ -818,7 +815,6 @@ vec3 jGate(vec3 col, vec2 sp, vec3 ro, vec3 fw, vec3 rt, vec3 up, bool hit, floa
     float radius = 0.5 * 1.3 * jLens() / depth;
     float ringD = abs(length(sp - centre) - radius);
     float seen = (hit && t < depth) ? 0.0 : 1.0;
-    // The same colour as the iris rim that follows it, so gate and portal read as one ring.
     vec3 gc = vivid(uC0);
     if (uLiveK.x > 0.0) {
         // The next scene plays inside the ring: whole within it while it is small, and growing
@@ -907,6 +903,16 @@ vec3 jWeather(vec3 col, vec2 p, float tHit, float hue, float far) {
     }
     vec3 haze = colorAt(hue * 2.0 + 0.6) * 0.1 + vec3(0.08);
     return mix(col, haze, smoothstep(0.0, far * 0.6, tHit) * 0.65);
+}
+
+// A haze while one world turns into the next (WorldPass), thicker low down and in slow drifts.
+vec3 jMist(vec3 col, vec2 p, vec3 rd, float t) {
+    if (uMist.w <= 0.0) return col;
+    float w = uMist.w;
+    float drift = 0.8 + 0.25 * sin(wrapA(rd.x * 5.0 + 2.0 * sin(rd.y * 4.0 + uSpin * PI))) - 0.3 * rd.y;
+    float k = 1.0 - exp(-t * w * w * 1.6 * drift);
+    k = max(k, smoothstep(0.65, 1.0, w));
+    return mix(col, uMist.rgb + uMistGlow * exp(-1.7 * length(p)) * (0.7 + 0.5 * uBeat), k);
 }
 
 // A drop moment (JourneyDirector): a beat in negative, a white flash and a shockwave going out.
@@ -2060,9 +2066,8 @@ vec3 shade(vec2 p) {
     col = jSkyGrade(col, p);
     col = jWeather(col, p, tHit, hue, JFAR);
     col = jGate(col, sp, ro, fw, rt, up, tHit < JFAR, tHit);
-#ifdef J_DEPTH
+    col = jMist(col, p, rd, tHit);
     gDepth = tHit < JFAR ? tHit / JDEPTH : 1.0;
-#endif
     col *= clamp(1.3 - 0.3 * length(p), 0.0, 1.0);
     return jDrop(col, p);
 }
@@ -2149,6 +2154,8 @@ vec3 shade(vec2 p) {
 
     col = jStyle(col, jCam.x + uSeed.x + uMood.x);
     col = jGate(col, sp, ro, fw, rt, up, hit, t);
+    col = jMist(col, p, rd, hit ? t : 5.0);
+    gDepth = hit ? t / JDEPTH : 1.0;
     col *= clamp(1.3 - 0.3 * length(p), 0.0, 1.0);
     return jDrop(col, p);
 }

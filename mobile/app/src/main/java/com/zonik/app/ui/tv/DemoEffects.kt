@@ -225,6 +225,35 @@ enum class DemoEffect(
 }
 
 /**
+ * One scene turning into the next (WorldPass), both already drawn, mixed by distance into a third
+ * buffer while still small: so a blend costs one glow and one scaling up to the screen, like any
+ * other frame.
+ */
+internal val MIX_FRAGMENT: String = HEADER + """
+uniform sampler2D uBlit;   // the next scene, its distances in alpha (J_DEPTH)
+uniform float uBlitScale;
+uniform sampler2D uFrom;   // the last one, the same
+// x 1 when either is a flat effect; y how far away the change has got to, as log2 of a distance;
+// z the last one's scale; w 0..1, how far the blend is.
+uniform vec4 uBlend;
+
+void main() {
+    vec2 uv = vPos * 0.5 + 0.5;
+    vec2 a = uPx / max(uBlend.z, 0.01);
+    vec2 b = uPx / max(uBlitScale, 0.01);
+    vec4 last = texture2D(uFrom, clamp(uv, a, 1.0 - a) * uBlend.z);
+    vec4 next = texture2D(uBlit, clamp(uv, b, 1.0 - b) * uBlitScale);
+    // Whatever is nearer in either of them decides, so nothing close turns before what is behind it.
+    float at = log2(max(min(last.a, next.a) * 20.0, 0.15));
+    // A flat effect is at no distance: the whole picture turns through the middle of the blend, the
+    // far parts of the world only a little before the near ones.
+    if (uBlend.x > 0.5) at = 2.1 + 0.4 * (at - 2.1);
+    float shown = max(smoothstep(uBlend.y - 1.0, uBlend.y + 1.0, at), smoothstep(0.85, 1.0, uBlend.w));
+    gl_FragColor = vec4(mix(last.rgb, next.rgb, shown), 1.0);
+}
+"""
+
+/**
  * Copies an offscreen buffer (`uBlit`) to the screen through the shared FOOTER, so a feedback
  * or trails effect still gets its wipe and fade at full resolution.
  */
@@ -458,7 +487,8 @@ void main() { gl_FragColor = texture2D(uCur, vPos * 0.5 + 0.5); }
 
 /**
  * How the picture breaks on a drop (DropShatter): the frozen frame in uPrev over the live one,
- * whole while it is held, then gone in one of fourteen ways. Premultiplied alpha; colour with no
+ * whole while it is held, then gone in one of seven ways, each with
+ * pieces flying in depth or the viewer rushing through (no wipes or flat patterns). Premultiplied alpha; colour with no
  * alpha adds light.
  */
 internal val SHATTER_FRAGMENT: String = HEADER + """
@@ -558,38 +588,6 @@ vec4 blocks(vec2 p, float t, float s) {
     return vec4(col * inside, inside);
 }
 
-// Strips torn sideways, their colours pulled apart.
-vec4 slices(vec2 p, float t, float s) {
-    float y = p.y * 6.0 + soft(vec2(floor(p.y * 9.0), s * 40.0)) * 2.0;
-    float row = floor(y);
-    float h = hash(vec2(row, s * 90.0));
-    float k = max(t - h * 0.35, 0.0);
-    float jit = (hash(vec2(row, floor(t * 24.0))) - 0.5) * 0.25 * smoothstep(0.0, 0.08, t);
-    float dx = (h > 0.5 ? 1.0 : -1.0) * k * k * 11.0 + jit * (1.0 - k);
-    float rgb = 0.03 + 0.12 * min(k * 3.0, 1.0);
-    vec2 q = vec2(p.x - dx, p.y);
-    float al = onPic(q);
-    vec3 col = vec3(pic(q + vec2(rgb, 0.0)).r, pic(q).g, pic(q - vec2(rgb, 0.0)).b);
-    float edge = min(fract(y), 1.0 - fract(y));
-    col += vivid(uC1) * exp(-edge * 26.0) * 0.6 * min(k * 5.0, 1.0);
-    return vec4(col * al, al);
-}
-
-// The picture runs down in drips.
-vec4 melting(vec2 p, float t, float s) {
-    float lane = p.x * 5.0 + s * 30.0;
-    float drip = 0.55 * soft(vec2(lane, 1.0)) + 0.45 * soft(vec2(lane * 3.1, 7.0));
-    float f = max(t * 1.35 - 0.35 * (1.0 - drip), 0.0);
-    float off = f * f * (2.0 + 2.2 * drip) * (1.0 + 0.35 * (p.y + 1.0) * t);
-    vec2 q = vec2(p.x + 0.05 * sin(p.y * 7.0 + lane) * min(f * 3.0, 1.0), p.y + off);
-    float top = 1.0 - q.y;
-    float al = smoothstep(0.0, 0.012, top);
-    vec3 col = pic(q) * (1.0 - 0.25 * min(f, 1.0));
-    // A wet edge along the top of what is left.
-    col += mix(vec3(1.0), vivid(uC0), 0.5) * exp(-top * 28.0) * 0.8 * smoothstep(0.0, 0.1, f);
-    return vec4(col * al, al);
-}
-
 // Wound into the middle, then flung back out as light.
 vec4 suckedIn(vec2 p, float t, float s) {
     float r = length(p);
@@ -622,69 +620,6 @@ vec4 flashed(vec2 p, float t) {
     return vec4(col, 0.0);
 }
 
-// Holes with glowing edges eat the picture.
-vec4 burning(vec2 p, float t, float s) {
-    vec2 q = p * 2.2 + s * 40.0;
-    float n = 0.6 * soft(q) + 0.28 * soft(q * 2.7 + 9.0) + 0.12 * soft(q * 7.0 + 3.0);
-    float d = n - (0.2 + t * 0.85) * smoothstep(0.0, 0.04, t);
-    float al = smoothstep(0.0, 0.015, d);
-    // Charred, then alight, toward the edge.
-    vec3 col = pic(p) * smoothstep(0.0, 0.16, d);
-    vec3 fire = mix(vec3(1.0, 0.85, 0.5), vivid(uC0), 0.45);
-    float edge = exp(-abs(d) * 45.0) * smoothstep(0.0, 0.08, t) * (1.0 - smoothstep(0.85, 1.0, t));
-    return vec4(col * al + fire * edge * 1.5, al);
-}
-
-// The middle of the hexagon a point is in, one apart.
-vec2 hexMid(vec2 q) {
-    const vec2 R = vec2(1.0, 1.7320508);
-    vec2 a = (floor(q / R) + 0.5) * R;
-    vec2 b = floor(q / R + 0.5) * R;
-    vec2 da = q - a, db = q - b;
-    return dot(da, da) < dot(db, db) ? a : b;
-}
-
-// A wave of hexagons turning over, each showing the new picture once it is edge on.
-vec4 hexagons(vec2 p, float t, float s) {
-    const float S = 0.22;
-    vec2 m = hexMid(p / S + s * 5.0);
-    vec2 mid = (m - s * 5.0) * S;
-    vec2 dir = turned(vec2(1.0, 0.0), s * B_TAU);
-    float k = clamp((t * 2.9 + 0.12 - (dot(mid, dir) * 0.5 + 0.9)) * 1.3, 0.0, 1.0);
-    if (k >= 1.0) return vec4(0.0);
-    vec2 l = p - mid;
-    float along = dot(l, dir);
-    l += dir * along * (1.0 / max(cos(k * PI * 0.5), 0.03) - 1.0);
-    float inside = step(length(hexMid((mid + l) / S + s * 5.0) - m), 0.1);
-    vec2 h = abs(l / S);
-    float rim = 0.5 - max(h.x, dot(h, vec2(0.5, 0.8660254)));
-    vec3 col = pic(mid + l) * (1.0 - 0.5 * k) + vivid(uC1) * exp(-abs(rim) * 24.0) * min(k * 4.0, 1.0) * 0.9;
-    return vec4(col * inside, 1.0 - (1.0 - inside) * smoothstep(0.0, 0.5, k));
-}
-
-// Torn in two along a ragged line, the halves pulled apart.
-vec4 torn(vec2 p, float t, float s) {
-    vec2 n = turned(vec2(1.0, 0.0), (s - 0.5) * 2.2);
-    vec2 along = vec2(-n.y, n.x);
-    // The tear runs down the page, then the halves go.
-    float run = smoothstep(0.0, 0.05, t * 14.0 - 2.1 - dot(p, along));
-    float k = max(t - 0.12, 0.0) / 0.88;
-    vec4 o = vec4(0.0);
-    for (int i = 0; i < 2; i++) {
-        float side = i == 0 ? 1.0 : -1.0;
-        vec2 q = turned(p - n * side * k * k * 2.9, side * k * 0.7);
-        float y = dot(q, along);
-        float line = 0.16 * (soft(vec2(y * 3.0, s * 30.0)) - 0.5) + 0.07 * (soft(vec2(y * 14.0, 5.0)) - 0.5);
-        float d = (dot(q, n) - line) * side;
-        float al = smoothstep(0.0, 0.008, d) * onPic(q);
-        // White paper shows along the tear.
-        float paper = (1.0 - smoothstep(0.0, 0.03 + 0.03 * soft(vec2(y * 20.0, side)), d)) * run;
-        vec3 col = mix(pic(q), vec3(0.95), paper);
-        o = max(o, vec4(col * al, al));
-    }
-    return k > 0.0 ? o : vec4(mix(pic(p), o.rgb, o.a), 1.0);
-}
-
 // The picture as pixels, blown outward.
 vec4 pixels(vec2 p, float t, float s) {
     const float S = 0.07;
@@ -703,19 +638,6 @@ vec4 pixels(vec2 p, float t, float s) {
     return vec4(col * al, al);
 }
 
-// A ring of water runs out from the middle and leaves the new picture behind it.
-vec4 rippled(vec2 p, float t, float s) {
-    vec2 c = (vec2(s, fract(s * 7.0)) - 0.5) * vec2(1.2, 0.7);
-    vec2 v = p - c;
-    float r = length(v);
-    float d = r - (t * 3.4 - 0.15);
-    float near = exp(-abs(d) * 4.0) * smoothstep(0.0, 0.1, t);
-    vec3 col = pic(p + v / max(r, 0.01) * sin(d * 26.0) * near * 0.1);
-    float al = smoothstep(0.0, 0.05, d);
-    float crest = exp(-abs(d) * 22.0) + 0.35 * exp(-abs(d + 0.2) * 26.0) + 0.2 * near * max(sin(d * 26.0), 0.0);
-    return vec4(col * al + mix(vec3(1.0), vivid(uC0), 0.5) * crest * smoothstep(0.0, 0.06, t), al);
-}
-
 // Straight at the viewer, smeared along the way.
 vec4 zoomed(vec2 p, float t, float s) {
     vec3 col = vec3(0.0);
@@ -731,26 +653,6 @@ vec4 zoomed(vec2 p, float t, float s) {
     return vec4(col / 6.0 * al * (1.0 + t), al);
 }
 
-// Drops of the new picture land and spread like ink.
-vec4 inked(vec2 p, float t, float s) {
-    float d = 9.0;
-    vec2 w = p + 0.16 * (vec2(soft(p * 4.0 + s * 20.0), soft(p * 4.0 + 50.0)) - 0.5) + 0.05 * (soft(p * 15.0) - 0.5);
-    for (int i = 0; i < 9; i++) {
-        float f = float(i);
-        vec2 c = (vec2(hash(vec2(f, s * 70.0)), hash(vec2(f + 20.0, s * 70.0))) * 2.0 - 1.0) * vec2(uAspect, 1.0) * 0.95;
-        float land = f * 0.055;
-        float g = max(t - land, 0.0);
-        // Fast at first, then creeping, then on to cover everything.
-        d = min(d, length(w - c) - 0.85 * sqrt(g) * step(0.001, g) - 1.6 * g * g);
-    }
-    float al = smoothstep(0.0, 0.02, d);
-    vec3 col = pic(p);
-    // The picture is stained just ahead of the edge.
-    col = mix(col, col * vivid(uC1) * 0.5, exp(-max(d, 0.0) * 12.0) * smoothstep(0.0, 0.05, t));
-    float rim = exp(-abs(d) * 50.0) * smoothstep(0.0, 0.05, t) * (1.0 - smoothstep(0.8, 1.0, t));
-    return vec4(col * al + vivid(uC1) * rim * 0.7, al);
-}
-
 void main() {
     vec2 p = vec2(vPos.x * uAspect, vPos.y);
     float t = uShatter.x;
@@ -761,17 +663,10 @@ void main() {
     if (k < 0.5) o = triangles(p, t, s);
     else if (k < 1.5) o = glass(p, t, s);
     else if (k < 2.5) o = blocks(p, t, s);
-    else if (k < 3.5) o = slices(p, t, s);
-    else if (k < 4.5) o = melting(p, t, s);
-    else if (k < 5.5) o = suckedIn(p, t, s);
-    else if (k < 6.5) o = flashed(p, t);
-    else if (k < 7.5) o = burning(p, t, s);
-    else if (k < 8.5) o = hexagons(p, t, s);
-    else if (k < 9.5) o = torn(p, t, s);
-    else if (k < 10.5) o = pixels(p, t, s);
-    else if (k < 11.5) o = rippled(p, t, s);
-    else if (k < 12.5) o = zoomed(p, t, s);
-    else o = inked(p, t, s);
+    else if (k < 3.5) o = suckedIn(p, t, s);
+    else if (k < 4.5) o = flashed(p, t);
+    else if (k < 5.5) o = pixels(p, t, s);
+    else o = zoomed(p, t, s);
     // Whatever is left goes in the last moments, so none ends with a jump.
     gl_FragColor = o * (1.0 - smoothstep(0.9, 1.0, t));
 }
@@ -1009,7 +904,7 @@ void main() {
  * Shared by every effect. highp where the GPU has it (the G31 does): the starfield's hash and
  * the metaball field both lose their shape in fp16.
  */
-private const val HEADER = """
+internal const val HEADER = """
 #ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
 #else
@@ -1098,6 +993,10 @@ uniform vec4 uBend;
 uniform vec4 uHit;
 // Verse and chorus over a world (SongShape): toward grey, or past full colour below 0; brighter.
 uniform vec2 uSong;
+// Fog between two worlds (WorldPass): its colour and how thick, 0..1; and the light deep inside it.
+// Both stay the same through the change, whatever colours the next world brings.
+uniform vec4 uMist;
+uniform vec3 uMistGlow;
 uniform vec4 uBoard;
 uniform vec4 uBoard2;
 // A moment over the finished frame (Moments, drawn by the blit): kind (0 none), 0..1 strength,

@@ -9,7 +9,7 @@ enum class VisualizerMood(val label: String, private val set: (JourneyOptions) -
     CALM("Calm", {
         it.copy(
             speed = 0, length = 2, intensity = 1, glow = 2, lightTrails = true, flares = false, moments = 1, momentRate = 0,
-            drops = false, mirror = false, kickFx = false, shatter = false, portal = 2,
+            drops = false, mirror = false, kickFx = false, shatter = false, portal = 1,
         )
     }),
     PARTY("Party", {
@@ -21,7 +21,7 @@ enum class VisualizerMood(val label: String, private val set: (JourneyOptions) -
     TRIPPY("Trippy", {
         it.copy(
             speed = 1, length = 1, intensity = 3, glow = 3, lightTrails = true, flares = false, moments = 3, momentRate = 2,
-            drops = true, mirror = true, kickFx = true, shatter = true, portal = 2,
+            drops = true, mirror = true, kickFx = true, shatter = true, portal = 7,
         )
     }),
     CINEMA("Cinema", {
@@ -114,8 +114,11 @@ class DropShatter(seed: Int = 83) {
     private var holdMs = 0f
     private var since = 99f
 
-    /** One frame; true when the picture now on screen should be caught. [dropNow]: a drop was heard. */
-    fun update(dt: Float, clock: BeatClock?, nowMs: Long, on: Boolean, dropNow: Boolean, noFlash: Boolean = false): Boolean {
+    /**
+     * One frame; true when the picture now on screen should be caught. [dropNow]: a drop was heard.
+     * [blocked]: none may start now, though one under way goes on.
+     */
+    fun update(dt: Float, clock: BeatClock?, nowMs: Long, on: Boolean, dropNow: Boolean, noFlash: Boolean = false, blocked: Boolean = false): Boolean {
         since += dt
         if (active) {
             if (holdMs > 0f) {
@@ -130,7 +133,7 @@ class DropShatter(seed: Int = 83) {
             }
             return false
         }
-        if (!on || since < MIN_GAP_SEC) return false
+        if (!on || blocked || since < MIN_GAP_SEC) return false
         val ahead = clock?.takeIf { it.hasTempo }?.let { it.msToDrop(nowMs, 30f, it.beatMs * HOLD_BEATS) }
         if (ahead == null && !dropNow) return false
         active = true
@@ -155,12 +158,11 @@ class DropShatter(seed: Int = 83) {
     companion object {
         const val HOLD_BEATS = 0.5f
         /**
-         * How long each break takes: triangles, glass from the middle, tumbling blocks, slices, melting,
-         * sucked in and burst, none (a flash and a ring), burning, hexagons flipping, a tear, pixels
-         * flying, a ripple, a zoom, ink.
+         * How long each break takes: triangles, glass from the middle, tumbling blocks, sucked in and
+         * burst, none (a flash and a ring), pixels flying, a zoom.
          */
-        val SECONDS = floatArrayOf(1.1f, 1.2f, 1.3f, 0.9f, 1.6f, 1.3f, 0.8f, 1.6f, 1.2f, 1.1f, 1.2f, 1.1f, 0.6f, 1.4f)
-        const val FLASH = 6
+        val SECONDS = floatArrayOf(1.1f, 1.2f, 1.3f, 1.3f, 0.8f, 1.2f, 0.6f)
+        const val FLASH = 4
         /** A drop heard and the grid's own drop are the same one. */
         const val MIN_GAP_SEC = 4f
     }
