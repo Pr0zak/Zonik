@@ -269,30 +269,97 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
     /** An effect something is waiting for, compiled before the rest. */
     @Volatile private var wanted: DemoEffect? = null
 
+    /**
+     * Worlds without the parts they are not using (LeanShader), by [LeanShader.key], each made
+     * when a visit first needs it; and when each was last drawn, so the oldest can go.
+     */
+    @Volatile private var lean = java.util.concurrent.ConcurrentHashMap<Int, Program>()
+    private val leanUsed = HashMap<Int, Long>()
+    @Volatile private var leanWanted = -1
+    private var blitLean: Program? = null
+    private var frameNumber = 0L
+
     /** Whether [e] can be drawn now; asks for it if not. */
     private fun ready(e: DemoEffect): Boolean {
         if (programs.containsKey(e)) return true
         wanted = e
+        compiler?.wake()
         if (compileHere) compileEffect(e, programs)
         return programs.containsKey(e)
     }
 
     private fun compileEffect(e: DemoEffect, into: MutableMap<DemoEffect, Program>) {
-        val id = buildProgram(DEMO_VERTEX, e.fragmentShader, e)
+        into[e] = compiled(e, e.fragmentShader)
+    }
+
+    private fun compiled(e: DemoEffect, source: String): Program {
+        val id = buildProgram(DEMO_VERTEX, source, e)
         // A uniform an effect does not use is compiled out and reports -1; skipped when drawing.
         val locations = UNIFORM_NAMES.associateWith { GLES20.glGetUniformLocation(id, it) }
         val attribute = GLES20.glGetAttribLocation(id, "aPos")
         // Made in one context and used in another: it must be complete before it is handed over.
         GLES20.glFinish()
-        into[e] = Program(id, locations, attribute)
+        return Program(id, locations, attribute)
     }
 
-    /** What the compiler should do next: what is waited for, the Journey's worlds, the rest. */
-    private fun nextToCompile(done: Map<DemoEffect, Program>): DemoEffect? {
-        wanted?.let { if (!done.containsKey(it)) return it }
-        return (sequenceOf(current) + journeyWorlds + journeyInterludes + DemoEffect.entries)
+    /**
+     * What the compiler should do next: what is waited for, the small shader of the world on
+     * screen, the Journey's worlds, the rest.
+     */
+    private fun nextToCompile(done: MutableMap<DemoEffect, Program>, small: MutableMap<Int, Program>): (() -> Unit)? {
+        wanted?.let { if (!done.containsKey(it)) return { compileEffect(it, done) } }
+        val first = current
+        if (!done.containsKey(first)) return { compileEffect(first, done) }
+        val key = leanWanted
+        if (key >= 0 && !small.containsKey(key)) {
+            return {
+                val e = LeanShader.effectOf(key)
+                small[key] = compiled(e, LeanShader.source(e, LeanShader.keepOf(key)))
+            }
+        }
+        return (journeyWorlds.asSequence() + journeyInterludes + DemoEffect.entries)
             .firstOrNull { it != DemoEffect.JOURNEY && !done.containsKey(it) }
+            ?.let { e -> { compileEffect(e, done) } }
     }
+
+    /**
+     * The world [e]'s shader without what it is not using, or null while something that is only
+     * in the full one shows (or until it is compiled). See LeanShader.
+     */
+    private fun leanFor(e: DemoEffect, wipe: Float, incomingSide: Boolean): Program? {
+        if (!e.world || compileHere || wipe >= 0f || pass.mist > 0f) return null
+        if (bend.kind != WorldBend.NONE || (!incomingSide && live.gate > 0f && journey.gate > 0f)) return null
+        if (JourneyDirector.roomIn(e) && board.showing(travel)) return null
+        val look = (if (incomingSide) lookNext else lookCurrent).journey
+        val keep = LeanShader.keep(
+            weather = JourneyDirector.weatherIn(e, look.weather) != JourneyDirector.WEATHER_NONE,
+            style = look.style != 0,
+            live = !incomingSide && live.effect != null && (live.sky > 0f || live.end > 0f || live.skin > 0f),
+        )
+        val key = LeanShader.key(e, keep)
+        val small = lean[key]
+        if (small == null) {
+            if (leanWanted != key) {
+                leanWanted = key
+                compiler?.wake()
+            }
+            return null
+        }
+        leanUsed[key] = frameNumber
+        if (lean.size > LEAN_KEPT) {
+            lean.keys.minByOrNull { leanUsed[it] ?: Long.MAX_VALUE }?.let { old ->
+                lean.remove(old)?.let { GLES20.glDeleteProgram(it.id) }
+                leanUsed.remove(old)
+                // Asked for again when it is next needed, even if it was the last one asked for.
+                if (leanWanted == old) leanWanted = -1
+            }
+        }
+        return small
+    }
+
+    /** The pass that puts [e] on the screen: the small one unless a moment or a wipe needs more. */
+    private fun scalerFor(e: DemoEffect, wipe: Float): Program? =
+        if (wipe < 0f && moments.postKind == 0 && !(e.world && journeyOptions.kickFx)) blitLean ?: blit else blit
 
     /** The screen is going away: stop compiling. */
     fun release() { compiler?.stop() }
@@ -465,10 +532,15 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         compiler?.stop()
         val mine = java.util.concurrent.ConcurrentHashMap<DemoEffect, Program>()
         programs = mine
-        val c = ShaderCompiler({ nextToCompile(mine) }, { compileEffect(it, mine) })
+        val small = java.util.concurrent.ConcurrentHashMap<Int, Program>()
+        lean = small
+        leanUsed.clear()
+        leanWanted = -1
+        val c = ShaderCompiler { nextToCompile(mine, small) }
         compileHere = !c.start()
         compiler = c.takeIf { !compileHere }
         blit = buildPass(BLIT_FRAGMENT)
+        blitLean = buildPass(LeanShader.blit)
         trailsProgram = buildPass(TRAILS_FRAGMENT)
         groundProgram = buildPass(GROUND_FRAGMENT)
         lyricProgram = buildPass(LYRIC_FRAGMENT)
@@ -651,6 +723,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         val now = System.nanoTime()
         val dt = if (lastFrameNs == 0L) 1f / 60f else ((now - lastFrameNs) / 1e9f).coerceIn(0f, 0.1f)
         lastFrameNs = now
+        frameNumber++
         logFps(now)
 
         if (!ready(current)) {
@@ -924,7 +997,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         // Both sides of a blend are kept until they are mixed (blendSide), so each has a buffer.
         val blending = pass.active && next != null
         val buffer = if (blending && incomingSide) scratchNext else scratch
-        val scaler = blit
+        val scaler = scalerFor(e, wipe)
         val trailsPass = trailsProgram
         val trailed = trails || e.trails
         val own = scaleOf(e)?.value ?: if (e.halfRes) 0.5f else 1f
@@ -956,7 +1029,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, buffer.fbo)
             GLES20.glViewport(0, 0, w, h)
             depthOut = e.world && (blending || JourneyWorld.of(e).flock)
-            drawWith(prog, e, passWipe, incomingSide, 1f, prevTex = 0, srcTex = 0)
+            drawWith(leanFor(e, passWipe, incomingSide) ?: prog, e, passWipe, incomingSide, 1f, prevTex = 0, srcTex = 0)
             depthOut = false
             blitScale = w / surfaceWidth.toFloat()
             if (blending) {
@@ -1047,7 +1120,7 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         }
         val into = mixTarget ?: return
         val mix = mixProgram ?: return
-        val scaler = blit ?: return
+        val scaler = scalerFor(e, -1f) ?: return
         val size = if (current.world && e.world) scale else pass.flatSharpness
         val w = (surfaceWidth * size).roundToInt().coerceAtLeast(1)
         val h = (surfaceHeight * w / surfaceWidth.toFloat()).roundToInt().coerceAtLeast(1)
@@ -2302,6 +2375,8 @@ class DemoRenderer(initial: DemoEffect) : GLSurfaceView.Renderer {
         const val WAY_ON = 0.5f
         /** They are drawn this many times smaller than the screen. */
         const val WAY_SMALLER = 3
+        /** How many of the worlds' small shaders (LeanShader) are kept: a few visits' worth. */
+        const val LEAN_KEPT = 16
         const val FPS_LOG_INTERVAL_NS = 10_000_000_000L
 
         val QUAD = floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)

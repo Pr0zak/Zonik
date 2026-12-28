@@ -282,6 +282,9 @@ class JourneyBoard(seed: Int = 53) {
     }
 
     /** `uBoard` (z ahead, centre x, centre y, half width) and `uBoard2` (kind, 0, 0, 0) into [out]. */
+    /** Whether one is ahead of the camera at [travel]. */
+    fun showing(travel: Double): Boolean = !z.isNaN() && z - travel >= 0.05
+
     fun pack(out: FloatArray, travel: Double, camZ: Double, path: JourneyPath) {
         java.util.Arrays.fill(out, 0f)
         if (z.isNaN()) return

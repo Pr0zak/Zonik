@@ -540,7 +540,7 @@ vec3 jLiveUv(vec2 uv) {
 vec3 jSkin(vec3 col, vec3 q, vec2 off, vec3 n, vec3 rd) {
 #if VARIANT == 0 || VARIANT == 1 || VARIANT == 3 || VARIANT == 5 || VARIANT == 6 || VARIANT == 8 || VARIANT == 10 || VARIANT == 21 || VARIANT == 22 || VARIANT == 24 || VARIANT == 25 || VARIANT == 27 || VARIANT == 29
     float k = uLiveK.w;
-    if (k <= 0.0) return col;
+    if (LIVE_OFF || k <= 0.0) return col;
 #if VARIANT == 5
     if (off.y < -1.2) return col;       // the river
 #elif VARIANT == 27
@@ -712,7 +712,7 @@ float jLens() { return uLens > 0.0 ? uLens : 1.0; }
 // is mixed back to the straight look by its strength, so letting go of it unfolds the picture.
 vec2 jBend(vec2 p) {
     float e = uBend.y;
-    if (uBend.x < 0.5 || e <= 0.0) return p;
+    if (BEND_OFF || e <= 0.0) return p;
     float t = uBend.z;
     float way = uBend.w < 0.5 ? -1.0 : 1.0;
     float r = length(p);
@@ -792,7 +792,7 @@ vec3 jLive(vec2 p) { return jLiveUv(vec2(p.x / uAspect, p.y) * 0.5 + 0.5); }
 // starts at the horizon.
 vec3 jLiveSky(vec3 back, vec3 rd) {
 #if VARIANT == 5 || VARIANT == 7 || VARIANT == 8 || VARIANT == 9 || VARIANT == 15 || VARIANT == 18 || VARIANT == 26 || VARIANT == 27 || (VARIANT >= 28 && VARIANT <= 31) || VARIANT == 35 || VARIANT == 36
-    if (uLiveK.y <= 0.0) return back;
+    if (LIVE_OFF || uLiveK.y <= 0.0) return back;
     float k = uLiveK.y;
 #if VARIANT == 5 || VARIANT == 7 || VARIANT == 15 || VARIANT == 26 || VARIANT == 27 || VARIANT == 28 || VARIANT == 35 || VARIANT == 36
     k *= smoothstep(-0.05, 0.15, rd.y);
@@ -807,7 +807,7 @@ vec3 jLiveSky(vec3 back, vec3 rd) {
 // The portal gate: a ring round the path, uGate units ahead, drawn where nothing nearer hides
 // it. It sweeps out to the screen edge as the camera reaches it.
 vec3 jGate(vec3 col, vec2 sp, vec3 ro, vec3 fw, vec3 rt, vec3 up, bool hit, float t) {
-    if (uGate <= 0.0) return col;
+    if (GATE_OFF) return col;
     float gz = uGate;
     vec3 rel = vec3(jPath(gz), gz) - ro;
     float depth = max(dot(rel, fw), 0.05);
@@ -838,7 +838,7 @@ vec3 jGate(vec3 col, vec2 sp, vec3 ro, vec3 fw, vec3 rt, vec3 up, bool hit, floa
 // A billboard beside the path (JourneyBoard): the album cover in a glowing frame, or the
 // track's title in light. Closed form, like the rings: where the ray crosses the board's plane.
 vec3 jBoard(vec3 col, vec3 ro, vec3 rd, float tHit, float hue, float far) {
-    if (uBoard.w <= 0.0 || rd.z < 0.05) return col;
+    if (BOARD_OFF || rd.z < 0.05) return col;
     float t = uBoard.x / rd.z;
     if (t > tHit) return col;
     vec2 q = ro.xy + rd.xy * t - uBoard.yz;
@@ -872,7 +872,7 @@ vec3 jSkyGrade(vec3 col, vec2 p) {
 // uFall, phases worked out on the CPU, since 16-bit floats cannot keep a time that grows.
 vec3 jWeather(vec3 col, vec2 p, float tHit, float hue, float far) {
     float w = uSky.y;
-    if (w < 0.5) return col;
+    if (WEATHER_OFF) return col;
     if (w < 1.5) {
         col *= 0.88;
         for (int k = 0; k < 2; k++) {
@@ -907,7 +907,7 @@ vec3 jWeather(vec3 col, vec2 p, float tHit, float hue, float far) {
 
 // A haze while one world turns into the next (WorldPass), thicker low down and in slow drifts.
 vec3 jMist(vec3 col, vec2 p, vec3 rd, float t) {
-    if (uMist.w <= 0.0) return col;
+    if (MIST_OFF) return col;
     float w = uMist.w;
     float drift = 0.8 + 0.25 * sin(wrapA(rd.x * 5.0 + 2.0 * sin(rd.y * 4.0 + uSpin * PI))) - 0.3 * rd.y;
     float k = 1.0 - exp(-t * w * w * 1.6 * drift);
@@ -927,7 +927,7 @@ vec3 jDrop(vec3 col, vec2 p) {
 // world wears the album's colours; or night, darker and harder, with only the brightest light
 // left, and that pushed brighter.
 vec3 jStyle(vec3 col, float hue) {
-    if (uStyle < 0.5) return col;
+    if (STYLE_OFF) return col;
     float l = dot(col, vec3(0.3, 0.55, 0.15));
     if (uStyle < 1.5) {
         vec3 lo = colorAt(hue * 2.0 + 0.6) * 0.04;
@@ -2117,7 +2117,7 @@ vec3 shade(vec2 p) {
     haze = colorAt(farHue + 0.15) * (0.04 + glow0 * (0.3 + 0.5 * uLow + 0.3 * uBeat))
          + vec3(1.0, 0.95, 0.85) * glow0 * glow0 * glow0 * (0.2 + 0.7 * uKick);
     // The scene coming up next, seen at the far end before its ring appears.
-    if (uLiveK.z > 0.0) haze = mix(haze, jLive(fo * 0.8) * 1.2, uLiveK.z * smoothstep(1.4, 0.9, length(fo)));
+    if (!LIVE_OFF && uLiveK.z > 0.0) haze = mix(haze, jLive(fo * 0.8) * 1.2, uLiveK.z * smoothstep(1.4, 0.9, length(fo)));
 #elif VARIANT == 3
     haze = colorAt((jCam.x + uSeed.x + uMood.x) * 2.0 + 0.15) * (0.06 + 0.22 * uLow);
 #endif

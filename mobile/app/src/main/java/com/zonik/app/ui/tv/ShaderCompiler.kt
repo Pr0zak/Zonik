@@ -17,11 +17,13 @@ import com.zonik.app.data.DebugLog
  * driver keeps the results, so later starts were quick). Here the picture starts as soon as the
  * effect it needs is ready and the rest follow in the background.
  *
- * Made on the GL thread, from the renderer's current context. [next] picks what to compile next
- * (null when there is nothing left) and [build] compiles it; both run on this thread.
+ * Made on the GL thread, from the renderer's current context. [next] gives what to compile next, or
+ * null when there is nothing for now; it and what it gives run on this thread. The thread then
+ * waits for [wake], since a world's smaller shader (LeanShader) is only asked for once it is on.
  */
-internal class ShaderCompiler(private val next: () -> DemoEffect?, private val build: (DemoEffect) -> Unit) {
+internal class ShaderCompiler(private val next: () -> (() -> Unit)?) {
     @Volatile private var stopped = false
+    private val work = java.util.concurrent.Semaphore(0)
     private var display: EGLDisplay = EGL14.EGL_NO_DISPLAY
     private var context: EGLContext = EGL14.EGL_NO_CONTEXT
     private var surface: EGLSurface = EGL14.EGL_NO_SURFACE
@@ -52,16 +54,29 @@ internal class ShaderCompiler(private val next: () -> DemoEffect?, private val b
         return true
     }
 
-    fun stop() { stopped = true }
+    fun stop() {
+        stopped = true
+        work.release()
+    }
+
+    /** There is something new to compile. */
+    fun wake() { if (work.availablePermits() == 0) work.release() }
 
     private fun run() {
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
         val started = System.currentTimeMillis()
         var n = 0
+        var told = false
         if (EGL14.eglMakeCurrent(display, surface, surface, context)) {
             while (!stopped) {
-                val e = next() ?: break
-                build(e)
+                val job = next()
+                if (job == null) {
+                    if (!told) DebugLog.d("ShaderCompiler", "$n shaders ready in ${System.currentTimeMillis() - started} ms")
+                    told = true
+                    work.acquire()
+                    continue
+                }
+                job()
                 n++
             }
             EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
@@ -70,7 +85,6 @@ internal class ShaderCompiler(private val next: () -> DemoEffect?, private val b
         }
         EGL14.eglDestroySurface(display, surface)
         EGL14.eglDestroyContext(display, context)
-        DebugLog.d("ShaderCompiler", "$n effects ready in ${System.currentTimeMillis() - started} ms")
     }
 
     private fun choose(attributes: IntArray, ok: (EGLConfig) -> Boolean): EGLConfig? {

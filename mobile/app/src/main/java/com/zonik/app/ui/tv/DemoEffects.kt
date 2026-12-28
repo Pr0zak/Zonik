@@ -268,7 +268,7 @@ vec3 bAt(vec2 uv) {
     return texture2D(uBlit, clamp(uv, m, 1.0 - m) * uBlitScale).rgb;
 }
 float bLum(vec3 c) { return dot(c, vec3(0.3, 0.55, 0.15)); }
-bool isM(float k) { return abs(uMoment.x - k) < 0.5; }
+bool isM(float k) { return !MOMENT_OFF && abs(uMoment.x - k) < 0.5; }
 // How strongly the picture changes at uv: a cheap edge finder (two pairs of reads).
 float bEdge(vec2 uv) {
     vec2 d = uPx / max(uBlitScale, 0.01) * 1.5;
@@ -280,7 +280,7 @@ float bEdge(vec2 uv) {
 vec3 look(vec2 p) {
     vec2 uv = vPos * 0.5 + 0.5;
     // Liquid melt: the picture bends like glass along the melting edge.
-    if (uWipe >= 0.0 && uWipeKind > 19.5) uv += vec2(sin(p.y * 9.0), 1.0) * gSeam * 0.035;
+    if (!WIPE_OFF && uWipeKind > 19.5) uv += vec2(sin(p.y * 9.0), 1.0) * gSeam * 0.035;
     float e = uMoment.y;
     vec2 c = uv - 0.5;
     // Moments that move the picture: a kaleidoscope burst (six-way, snapped on), big pixels.
@@ -345,7 +345,7 @@ vec3 look(vec2 p) {
         for (int i = 0; i < 6; i++) col += bAt(0.5 + c * (1.0 - e * 0.05 * float(i)));
         col /= 6.0;
         col += col * col * e * 0.6;
-    } else if (uKickFx > 0.5 && uKick > 0.05) {
+    } else if (!KICKFX_OFF && uKick > 0.05) {
         // On a kick: a small zoom punch and the colours split outward from the middle. The
         // zoom pulls in further than the split reaches out, so it never reads past the edge.
         uv = 0.5 + c * (1.0 - 0.035 * uKick);
@@ -354,7 +354,7 @@ vec3 look(vec2 p) {
     } else {
         col = bAt(uv);
     }
-    if (uMoment.x < 0.5 || e <= 0.0) return col;
+    if (MOMENT_OFF || e <= 0.0) return col;
     float l = bLum(col);
     if (isM(1.0)) {
         // Hue swing: turned round the grey axis and back.
@@ -1026,6 +1026,41 @@ float gSeam;
 
 const float PI = 3.14159265;
 
+// What is off just now. LeanShader compiles a world with these set to true for what it does not
+// use, and the compiler then leaves the code out.
+#ifdef NO_EXTRAS
+#define WIPE_OFF true
+#define MOMENT_OFF true
+#define KICKFX_OFF true
+#define BOARD_OFF true
+#define GATE_OFF true
+#define MIST_OFF true
+#define BEND_OFF true
+#else
+#define WIPE_OFF (uWipe < 0.0)
+#define MOMENT_OFF (uMoment.x < 0.5)
+#define KICKFX_OFF (uKickFx < 0.5)
+#define BOARD_OFF (uBoard.w <= 0.0)
+#define GATE_OFF (uGate <= 0.0)
+#define MIST_OFF (uMist.w <= 0.0)
+#define BEND_OFF (uBend.x < 0.5)
+#endif
+#ifdef NO_WEATHER
+#define WEATHER_OFF true
+#else
+#define WEATHER_OFF (uSky.y < 0.5)
+#endif
+#ifdef NO_STYLE
+#define STYLE_OFF true
+#else
+#define STYLE_OFF (uStyle < 0.5)
+#endif
+#ifdef NO_LIVE
+#define LIVE_OFF true
+#else
+#define LIVE_OFF false
+#endif
+
 // A loop through the cover's three colours, so an effect coloured by a cycling value never
 // hits a seam.
 vec3 pal(float f) {
@@ -1206,7 +1241,7 @@ float wipeMask(vec2 frag, vec2 p) {
 void main() {
     vec2 p = vec2(vPos.x * uAspect, vPos.y);
     float seam = 0.0;
-    if (uWipe >= 0.0) {
+    if (!WIPE_OFF) {
         float m = wipeMask(gl_FragCoord.xy, p);
         bool isIncoming = m < uWipe;
         if (isIncoming != (uWipeSide > 0.5)) discard;
