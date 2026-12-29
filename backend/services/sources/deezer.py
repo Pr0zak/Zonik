@@ -8,7 +8,7 @@ we pace at 4/s. Charts follow the server's IP country.
 from __future__ import annotations
 
 from backend.config import get_settings
-from backend.services.sources import SourceClient, norm_title, same_artist, _fold
+from backend.services.sources import note_no_answer, SourceClient, norm_title, same_artist, _fold
 
 BASE = "https://api.deezer.com"
 MAX_TTL_S = 24 * 3600
@@ -18,6 +18,8 @@ def _body_error(data) -> str | None:
     # Deezer reports quota and query errors with HTTP 200 and an "error" object.
     if isinstance(data, dict) and isinstance(data.get("error"), dict):
         e = data["error"]
+        if e.get("code") in (4, 700):  # over the quota, or busy: not an answer about the track
+            note_no_answer()
         return f"{e.get('type', 'error')} code {e.get('code')}: {e.get('message', '')}"
     return None
 

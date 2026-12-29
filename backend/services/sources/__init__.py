@@ -18,6 +18,7 @@ import time
 import tomllib
 import unicodedata
 from collections import OrderedDict
+from contextvars import ContextVar
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable
@@ -33,6 +34,26 @@ _now: Callable[[], float] = time.monotonic
 
 async def _sleep(seconds: float) -> None:
     await asyncio.sleep(seconds)
+
+
+class Patience:
+    """What a background batch sets around its lookups: a request turned away is tried more
+    often, with longer waits, and `failures` counts the ones that got no answer in the end, so
+    the batch can tell "no match" from "no answer". Page loads run without one and stay quick.
+    """
+    TRIES = 4
+
+    def __init__(self) -> None:
+        self.failures = 0
+
+
+patience: ContextVar[Patience | None] = ContextVar("zonik_source_patience", default=None)
+
+
+def note_no_answer() -> None:
+    p = patience.get()
+    if p is not None:
+        p.failures += 1
 
 
 # Longest single wait a rate-limit header may impose before we give up waiting.
@@ -101,7 +122,8 @@ class SourceClient:
     - `on_response(client, resp)`: hook to read rate-limit headers (sets `blocked_until`).
     - `headers_fn(url) -> dict`: extra headers per request (e.g. an auth token).
     - `retry_statuses`: statuses that mean "slow down": wait (Retry-After / Reset-In, else 2 s)
-      and retry once. MusicBrainz answers 503 when over its rate.
+      and retry once (more often inside a Patience). MusicBrainz answers 503 when over its rate,
+      and also whenever its servers are busy.
     - `transport`: tests set an httpx.MockTransport here.
     """
 
@@ -180,7 +202,9 @@ class SourceClient:
         hdrs = dict(self.headers_fn(url)) if self.headers_fn else {}
         if headers:
             hdrs.update(headers)
-        for attempt in (1, 2):
+        patient = patience.get()
+        tries = patient.TRIES if patient else 2
+        for attempt in range(1, tries + 1):
             await self._pace()
             self.requests += 1
             try:
@@ -190,6 +214,7 @@ class SourceClient:
             except Exception as e:  # network error, timeout
                 self.last_status = None
                 self._warn(method, url, type(e).__name__)
+                note_no_answer()
                 return None
             self.last_status = resp.status_code
             if self.on_response:
@@ -197,8 +222,8 @@ class SourceClient:
                     self.on_response(self, resp)
                 except Exception:
                     pass
-            if resp.status_code in self.retry_statuses and attempt == 1:
-                wait = _retry_after(resp)
+            if resp.status_code in self.retry_statuses and attempt < tries:
+                wait = max(_retry_after(resp), 2.0 ** (attempt - 1))
                 self.blocked_until = max(self.blocked_until, _now() + wait)
                 self._warn(method, url, f"HTTP {resp.status_code}, retrying in {wait:.0f}s")
                 continue
@@ -206,6 +231,8 @@ class SourceClient:
                 return None
             if resp.status_code != 200:
                 self._warn(method, url, f"HTTP {resp.status_code}")
+                if resp.status_code in self.retry_statuses or resp.status_code >= 500:
+                    note_no_answer()
                 return None
             try:
                 data = resp.json()

@@ -11,14 +11,19 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections import deque
+from datetime import datetime, timedelta
+from typing import Awaitable, Callable
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from backend.models.track import Track
 from backend.models.artist import Artist
 from backend.models.album import Album
+from backend.models.enrichment import TrackEnrichment
 from backend.services import music_data, sources
 from backend.services.sources import TTLCache
 from backend.services.artwork import fetch_and_cache_cover
@@ -58,7 +63,7 @@ def pick_genre(tags: list[str] | None) -> str | None:
     return None
 
 # Per-track timeout for the entire enrichment pipeline
-ENRICH_TRACK_TIMEOUT = 45
+ENRICH_TRACK_TIMEOUT = 90
 # Timeout for cover art fetch specifically (can be slow)
 COVER_ART_TIMEOUT = 20
 
@@ -115,6 +120,7 @@ async def _enrich_track(db: AsyncSession, track: Track) -> dict:
                 if track.album and not track.album.cover_art_path:
                     track.album.cover_art_path = cover_path
         except asyncio.TimeoutError:
+            sources.note_no_answer()
             log.warning(f"[enrich] Cover art fetch timed out for {track_label}")
         except Exception as e:
             log.warning(f"[enrich] Cover art failed for {track_label}: {e}")
@@ -129,9 +135,10 @@ async def _lookup_musicbrainz(track: Track, artist_name: str | None) -> dict:
     """MusicBrainz lookup — returns changes dict."""
     changes = {}
     if track.musicbrainz_id:
-        mb_data = await _musicbrainz_recording(track.musicbrainz_id)
-        if mb_data:
-            if not track.title or track.title == track.file_path.split("/")[-1]:
+        # Only a missing title is taken from it, so there is nothing to ask otherwise.
+        if not track.title or track.title == track.file_path.split("/")[-1]:
+            mb_data = await _musicbrainz_recording(track.musicbrainz_id)
+            if mb_data:
                 track.title = mb_data.get("title", track.title)
                 changes["title"] = track.title
     elif artist_name and track.title:
@@ -229,27 +236,104 @@ async def _lookup_music_data(track: Track, artist_name: str | None) -> dict:
     return changes
 
 
-async def enrich_batch(db: AsyncSession, track_ids: list[str]) -> dict:
-    """Enrich a batch of tracks. Returns summary stats."""
-    stats = {"processed": 0, "enriched": 0, "errors": 0}
+# The nightly job. The worker stops everything after an hour, so a run takes a set number of
+# tracks and also ends by itself after a while. What was tried is recorded in track_enrichment.
+ENRICH_PER_RUN = 300
+ENRICH_RUN_S = 40 * 60.0
+# A track without a match is tried again after this long (the sources grow); one a source did
+# not answer for, the next night.
+NO_MATCH_RETRY = timedelta(days=30)
+NO_ANSWER_RETRY = timedelta(hours=20)
+# This many tracks in a row without an answer: the sources are down, stop for tonight.
+GIVE_UP_AFTER = 15
 
-    from sqlalchemy.orm import selectinload
-    result = await db.execute(
-        select(Track).options(selectinload(Track.artist), selectinload(Track.album))
-        .where(Track.id.in_(track_ids))
-    )
-    tracks = result.scalars().all()
 
-    for track in tracks:
-        stats["processed"] += 1
+def _missing():
+    return Track.genre.is_(None) | Track.cover_art_path.is_(None)
+
+
+async def due_tracks(db: AsyncSession, limit: int, now: datetime | None = None) -> list[str]:
+    """Ids of up to [limit] tracks lacking a genre or cover that are due a try: the ones never
+    tried first, newest first, then the ones tried longest ago."""
+    now = now or datetime.utcnow()
+    tried = TrackEnrichment
+    return list((await db.execute(
+        select(Track.id)
+        .outerjoin(tried, tried.track_id == Track.id)
+        .where(_missing(), or_(
+            tried.track_id.is_(None),
+            tried.answered.is_(True) & (tried.tried_at < now - NO_MATCH_RETRY),
+            tried.answered.is_(False) & (tried.tried_at < now - NO_ANSWER_RETRY),
+        ))
+        .order_by(tried.tried_at.asc().nullsfirst(), Track.created_at.desc())
+        .limit(limit)
+    )).scalars().all())
+
+
+async def enrich_one(session_factory, track_id: str) -> tuple[dict, bool]:
+    """Enrich one track in a session of its own and record the try. Returns what changed, and
+    whether every source answered."""
+    patient = sources.Patience()
+    token = sources.patience.set(patient)
+    changes: dict = {}
+    answered = False
+    try:
+        async with session_factory() as db:
+            track = (await db.execute(
+                select(Track).options(selectinload(Track.artist), selectinload(Track.album))
+                .where(Track.id == track_id)
+            )).scalar_one_or_none()
+            if track is None:
+                return {}, True
+            changes = await asyncio.wait_for(enrich_track(db, track), ENRICH_TRACK_TIMEOUT)
+        answered = patient.failures == 0
+    except asyncio.TimeoutError:
+        log.warning(f"[enrich] Timed out ({ENRICH_TRACK_TIMEOUT}s): track {track_id}")
+    finally:
+        sources.patience.reset(token)
+    async with session_factory() as db:
+        if await db.get(Track, track_id) is not None:
+            await db.merge(TrackEnrichment(track_id=track_id, tried_at=datetime.utcnow(), answered=answered))
+            await db.commit()
+    return changes, answered
+
+
+async def enrich_batch(session_factory, limit: int = ENRICH_PER_RUN,
+                       on_progress: Callable[[int, int], Awaitable[None]] | None = None,
+                       deadline: float | None = None) -> dict:
+    """The scheduled job: enrich up to [limit] tracks that are due, until ENRICH_RUN_S or
+    [deadline] (time.monotonic) at the latest. Returns summary stats."""
+    async with session_factory() as db:
+        ids = await due_tracks(db, limit)
+    end = time.monotonic() + ENRICH_RUN_S
+    if deadline is not None:
+        end = min(end, deadline)
+    stats: dict = {"due": len(ids), "processed": 0, "enriched": 0, "no_match": 0, "no_answer": 0, "errors": 0}
+    silent = 0
+    for track_id in ids:
+        if time.monotonic() >= end:
+            stats["stopped"] = "Time limit reached; the rest are done in later runs"
+            break
         try:
-            changes = await enrich_track(db, track)
+            changes, answered = await enrich_one(session_factory, track_id)
+            silent = 0 if answered else silent + 1
             if changes:
                 stats["enriched"] += 1
+            elif answered:
+                stats["no_match"] += 1
+            if not answered:
+                stats["no_answer"] += 1
         except Exception as e:
-            log.error(f"Enrichment failed for {track.title}: {e}")
+            log.error(f"Enrichment failed for track {track_id}: {e}")
             stats["errors"] += 1
-
+        stats["processed"] += 1
+        if on_progress:
+            await on_progress(stats["processed"], len(ids))
+        if silent >= GIVE_UP_AFTER:
+            stats["stopped"] = "The music databases are not answering"
+            log.warning(f"[enrich] Stopping: no answer for {silent} tracks in a row")
+            break
+    log.info(f"[enrich] {stats}")
     return stats
 
 

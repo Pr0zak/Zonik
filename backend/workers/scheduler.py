@@ -81,12 +81,24 @@ async def run_task(task_name: str, db: AsyncSession, job_id: str | None = None):
             job.result = json.dumps(result)
 
         elif task_name == "enrichment":
-            from backend.services.enrichment import enrich_batch
-            query = select(Track.id).where(
-                (Track.genre.is_(None)) | (Track.cover_art_path.is_(None))
-            )
-            tracks = (await db.execute(query)).scalars().all()
-            result = await enrich_batch(db, tracks)
+            from backend.services.enrichment import ENRICH_PER_RUN, enrich_batch
+
+            async def on_enriched(current, total):
+                if current % 10 and current != total:
+                    return
+                async with async_session() as progress_db:
+                    from sqlalchemy import update as _update
+                    await progress_db.execute(
+                        _update(Job).where(Job.id == job_id).values(progress=current, total=total)
+                    )
+                    await progress_db.commit()
+                await broadcast_job_update({
+                    "id": job_id, "type": task_name, "status": "running",
+                    "progress": current, "total": total, "description": desc,
+                })
+            result = await enrich_batch(async_session, limit=count or ENRICH_PER_RUN,
+                                        on_progress=on_enriched, deadline=tick_deadline())
+            job.progress, job.total = result["processed"], result["due"]
             job.result = json.dumps(result)
 
         elif task_name == "top_charts":

@@ -17,7 +17,7 @@ router = APIRouter()
 # Default task definitions
 DEFAULT_TASKS = [
     {"task_name": "library_scan", "interval_hours": 24, "run_at": "03:00"},
-    {"task_name": "enrichment", "interval_hours": 24, "run_at": "03:30"},
+    {"task_name": "enrichment", "interval_hours": 24, "run_at": "03:30", "count": 300},
     {"task_name": "top_charts", "interval_hours": 24, "run_at": "04:00", "count": 50},
     {"task_name": "discover_similar", "interval_hours": 48, "run_at": "04:30", "count": 10},
     {"task_name": "playlist_weekly_top", "interval_hours": 168, "run_at": "06:00", "day_of_week": 0, "count": 50},
@@ -98,7 +98,7 @@ TASK_LABELS = {
 
 TASK_DESCRIPTIONS = {
     "library_scan": "Scans the music directory for new, changed and removed files and updates tags, artists, albums and cover art.",
-    "enrichment": "Fills in missing genre, year, cover art and artist pictures from MusicBrainz, Deezer and iTunes.",
+    "enrichment": "Fills in missing genre, year, cover art and artist pictures from MusicBrainz, Deezer and iTunes, a set number of tracks per run, newest first. Tracks with no match are tried again after 30 days.",
     "top_charts": "Fetches the Deezer and Apple Music charts and marks tracks already in the library.",
     "discover_similar": "Finds tracks similar to starred favorites using ListenBrainz data.",
     "playlist_weekly_top": "Builds a playlist from this week's chart tracks found in the library.",

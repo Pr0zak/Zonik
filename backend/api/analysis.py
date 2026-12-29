@@ -255,7 +255,7 @@ async def start_enrichment(background_tasks: BackgroundTasks):
     job_id = str(uuid.uuid4())
 
     async def run_enrichment():
-        from backend.services.enrichment import enrich_track, ENRICH_TRACK_TIMEOUT
+        from backend.services.enrichment import enrich_one
         import logging
         log = logging.getLogger("enrichment")
 
@@ -300,27 +300,12 @@ async def start_enrichment(background_tasks: BackgroundTasks):
                         log.debug("Enrichment cancel check failed: %s", e)
 
                 try:
-                    async with async_session() as track_db:
-                        result = await track_db.execute(
-                            select(Track).options(selectinload(Track.artist), selectinload(Track.album))
-                            .where(Track.id == track_id)
-                        )
-                        track = result.scalar_one_or_none()
-                        if not track:
-                            progress = i + 1
-                            continue
-
-                        track_label = f"{track.artist.name if track.artist else '?'} - {track.title}"
-                        changes = await asyncio.wait_for(
-                            enrich_track(track_db, track),
-                            timeout=ENRICH_TRACK_TIMEOUT,
-                        )
-                        if changes:
-                            enriched += 1
-                            log.info(f"[enrich] {track_label}: {list(changes.keys())}")
-                except asyncio.TimeoutError:
-                    errors += 1
-                    log.warning(f"[enrich] Timed out ({ENRICH_TRACK_TIMEOUT}s): track {track_id}")
+                    changes, answered = await enrich_one(async_session, track_id)
+                    if changes:
+                        enriched += 1
+                        log.info(f"[enrich] {track_id}: {list(changes.keys())}")
+                    if not answered:
+                        errors += 1
                 except Exception as e:
                     errors += 1
                     log.error(f"[enrich] Error on track {track_id}: {e}")

@@ -33,13 +33,13 @@
 	// Tasks with a "download what's missing" switch, and what the count field means per task.
 	const AUTO_DOWNLOAD = new Set(['upgrade_scan', 'recommendation_refresh', 'top_charts', 'discover_similar', 'remix_discovery']);
 	const COUNT_LABEL = {
-		lyrics_fetch: 'Tracks per run', audio_analysis: 'Tracks per run', vibe_embeddings: 'Tracks per run',
+		enrichment: 'Tracks per run', lyrics_fetch: 'Tracks per run', audio_analysis: 'Tracks per run', vibe_embeddings: 'Tracks per run',
 		top_charts: 'Chart size', upgrade_scan: 'Tracks per run',
 		discover_similar: 'Tracks per run', remix_discovery: 'Tracks per run',
 		playlist_weekly_top: 'Playlist length', playlist_weekly_discover: 'Playlist length',
 	};
 	// Tasks whose batch size the worker reads even when the stored count is empty, and its default.
-	const COUNT_DEFAULT = { audio_analysis: 450 };
+	const COUNT_DEFAULT = { audio_analysis: 450, enrichment: 300 };
 	// Task-specific fields match ScheduleControl's: 44 px tall and 16 px text on phones.
 	const FIELD = 'min-h-[44px] md:min-h-[32px] bg-[var(--surface-lowest)] border border-[var(--control-edge)] rounded-md px-2 text-base md:text-sm text-[var(--text-body)] focus:outline-none focus:border-[var(--s1)]';
 
